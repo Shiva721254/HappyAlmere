@@ -58,4 +58,14 @@ Connect to `sftp://ssh.strato.de` (port `22`) with FileZilla/WinSCP (enable **Fo
    Log out and back in to unlock `/admin/moderatie`.
 
 ## Step 6 — Open to Google Search (1-Line Flip)
-When ready for public search indexing, set `'allow_indexing' => true` in `app/config.local.php`, confirm `https://happyalmere.nl/robots.txt` advertises `Sitemap: https://happyalmere.nl/sitemap.xml`, and submit the sitemap in Google Search Console.
+When ready for public search indexing, set `'allow_indexing' => true` in `app/config.local.php`, confirm `https://happyalmere.nl/robots.txt` advertises `Sitemap: https://happyalmere.nl/sitemap.xml`, and submit the sitemap in your Google Search Console **Domain** property (`sc-domain:happyalmere.nl`).
+
+## Step 7 — Ongoing Operations (1-Command Deploy & Off-STRATO Backup)
+- **Deploy future updates safely (preserves remote `config.local.php`):**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\scripts\Deploy-Strato.ps1 -SshTarget "stu45915271@59923623.ssh.w1.strato.hosting"
+  ```
+- **Take an independent off-STRATO gzipped database backup (`artifacts/strato-backups/`):**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\scripts\Backup-StratoDb.ps1 -SshTarget "stu45915271@59923623.ssh.w1.strato.hosting"
+  ```
