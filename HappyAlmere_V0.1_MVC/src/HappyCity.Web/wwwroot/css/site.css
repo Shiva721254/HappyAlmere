@@ -1054,6 +1054,121 @@ nav a.nav-account:hover {
     color: #9e4c19;
 }
 
+.portal-form-card {
+    max-width: 680px;
+}
+
+.portal-list {
+    display: grid;
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+.portal-item h3 {
+    margin: 0.35rem 0 0.4rem;
+    font-size: 1.15rem;
+}
+
+.status-pill {
+    display: inline-block;
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 0.2rem 0.65rem;
+    border-radius: 999px;
+}
+
+.status-pending {
+    background: #fef3d6;
+    color: #7a4e08;
+    border: 1px solid #eed28e;
+}
+
+.status-approved {
+    background: #e5f5ec;
+    color: #145333;
+    border: 1px solid #b4dec5;
+}
+
+.status-rejected {
+    background: #fdece8;
+    color: #7c2414;
+    border: 1px solid #e7b5a5;
+}
+
+.status-withdrawn {
+    background: #f0f0ed;
+    color: #545b57;
+    border: 1px solid #d5d9d6;
+}
+
+.mod-note {
+    margin-top: 0.6rem !important;
+    padding: 0.6rem 0.85rem;
+    background: #fbf4e7;
+    border-left: 3px solid #c87d4b;
+    border-radius: 0.4rem;
+    font-size: 0.9rem;
+    color: var(--ink) !important;
+}
+
+.mod-actions {
+    display: grid;
+    gap: 0.65rem;
+    margin-top: 1rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--line);
+}
+
+.mod-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.mod-form input {
+    flex: 1;
+    min-width: min(100%, 220px);
+    padding: 0.65rem 0.8rem;
+    border: 1px solid #d5c7b2;
+    border-radius: 0.55rem;
+    font: inherit;
+}
+
+.audit-list {
+    display: grid;
+    gap: 0.45rem;
+    margin-top: 0.9rem;
+}
+
+.audit-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 0.9rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 0.65rem;
+    padding: 0.55rem 0.85rem;
+    font-size: 0.86rem;
+}
+
+.audit-action {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-weight: 700;
+    color: var(--green);
+}
+
+.audit-summary {
+    flex: 1;
+    min-width: 180px;
+}
+
+.audit-time {
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
 @media (min-width: 601px) {
     nav {
         width: auto;

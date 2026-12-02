@@ -19,9 +19,12 @@ services:
       IdentityFoundation__Enabled: ${HAPPYCITY_IDENTITY_ENABLED:-false}
       AccountsPortal__Enabled: ${HAPPYCITY_PORTAL_ENABLED:-false}
       AccountsPortal__AllowHttpLoopbackCookie: ${HAPPYCITY_PORTAL_ENABLED:-false}
+      AccountsPortal__BootstrapLocalAdminEmail: ${HAPPYCITY_LOCAL_ADMIN_EMAIL:-}
+      AccountsPortal__BootstrapLocalAdminSecret: ${HAPPYCITY_LOCAL_ADMIN_SECRET:-}
       ConnectionStrings__HappyCity: ${HAPPYCITY_RUNTIME_CONNECTION:?Set VerifyFull happy_app connection string}
       ConnectionStrings__HappyCityIdentity: ${HAPPYCITY_IDENTITY_CONNECTION:-}
       ConnectionStrings__HappyCityPortal: ${HAPPYCITY_PORTAL_CONNECTION:-}
+      ConnectionStrings__HappyCityCatalogModerator: ${HAPPYCITY_MODERATOR_CONNECTION:-}
     volumes:
       - postgres-tls:/var/lib/postgresql-tls:ro
       - web-keys:/home/app/.aspnet/DataProtection-Keys

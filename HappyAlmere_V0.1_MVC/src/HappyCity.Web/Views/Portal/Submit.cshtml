@@ -1,0 +1,70 @@
+@model HappyCity.Web.ViewModels.SubmitVenueFormModel
+@using HappyCity.Application.Portal
+@using HappyCity.Domain
+@{
+    ViewData["Title"] = "Nieuwe plek aanmelden";
+    ViewData["Description"] = "Meld gratis een lokale onderneming, activiteit of buurtinitiatief in Almere aan voor HappyAlmere.";
+}
+
+<section class="wrap section">
+    <div class="auth-card portal-form-card">
+        <p class="eyebrow page-eyebrow">Ondernemersportaal</p>
+        <h1>Nieuwe plek in Almere aanmelden</h1>
+        <p class="muted">Aanmelden is gratis en vrijblijvend. Onze redactie controleert elke inzending op feitelijkheid en neutraliteit voordat deze zichtbaar wordt.</p>
+
+        @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+        {
+            <div class="alert-error" role="alert">@Model.ErrorMessage</div>
+        }
+
+        <form method="post" asp-controller="Portal" asp-action="SubmitPost" class="stack-form">
+            <div class="form-field">
+                <label for="sub-title">Naam van de plek of onderneming</label>
+                <input id="sub-title" name="Title" required minlength="3" maxlength="120" value="@Model.Title" placeholder="Bijvoorbeeld: Koffiebar Weerwater">
+            </div>
+
+            <div class="form-field">
+                <label for="sub-category">Categorie</label>
+                <select id="sub-category" name="Category" required>
+                    <option value="@DiscoveryCategories.Activities" selected="@(Model.Category == DiscoveryCategories.Activities)">Activiteiten</option>
+                    <option value="@DiscoveryCategories.Food" selected="@(Model.Category == DiscoveryCategories.Food)">Eten &amp; drinken</option>
+                    <option value="@DiscoveryCategories.Savings" selected="@(Model.Category == DiscoveryCategories.Savings)">Besparen</option>
+                    <option value="@DiscoveryCategories.Services" selected="@(Model.Category == DiscoveryCategories.Services)">Diensten</option>
+                    <option value="@DiscoveryCategories.Shopping" selected="@(Model.Category == DiscoveryCategories.Shopping)">Winkelen</option>
+                </select>
+            </div>
+
+            <div class="form-field">
+                <label for="sub-district">Stadsdeel in Almere</label>
+                <select id="sub-district" name="District" required>
+                    @foreach (var dist in PortalSubmissionValidation.AlmereDistricts)
+                    {
+                        <option value="@dist" selected="@(Model.District == dist)">@dist</option>
+                    }
+                </select>
+            </div>
+
+            <div class="form-field">
+                <label for="sub-desc">Korte, feitelijke beschrijving (Nederlands)</label>
+                <textarea id="sub-desc" name="Description" required minlength="20" maxlength="520" placeholder="Beschrijf in 1-2 heldere zinnen wat bezoekers hier kunnen vinden of doen.">@Model.Description</textarea>
+                <span class="field-hint">Minimaal 20 en maximaal 520 tekens. Geen reclamekreetjes of telefoonnummers.</span>
+            </div>
+
+            <div class="form-field">
+                <label for="sub-domain">Officiële website (optioneel)</label>
+                <input id="sub-domain" name="OfficialDomain" maxlength="100" value="@Model.OfficialDomain" placeholder="voorbeeld.nl">
+                <span class="field-hint">Alleen de domeinnaam (bijv. kunstlinie.nl).</span>
+            </div>
+
+            <div class="form-field">
+                <label for="sub-note">Opmerking voor de redactie (optioneel, niet publiek)</label>
+                <input id="sub-note" name="ContactNote" maxlength="300" value="@Model.ContactNote" placeholder="Bijvoorbeeld: ik ben de eigenaar">
+            </div>
+
+            <div class="page-actions">
+                <button type="submit" class="button">Aanmelding indienen</button>
+                <a class="reset-link" asp-controller="Portal" asp-action="Index">Annuleren</a>
+            </div>
+        </form>
+    </div>
+</section>

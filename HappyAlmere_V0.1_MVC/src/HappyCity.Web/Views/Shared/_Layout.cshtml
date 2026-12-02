@@ -34,6 +34,11 @@
                 {
                     if (User.Identity?.IsAuthenticated == true)
                     {
+                        <a asp-controller="Portal" asp-action="Index">Portaal</a>
+                        if (User.IsInRole(HappyCity.Domain.PortalRoles.Admin))
+                        {
+                            <a asp-controller="AdminModeration" asp-action="Index">Moderatie</a>
+                        }
                         <a class="nav-account" asp-controller="Account" asp-action="Index">Mijn account</a>
                     }
                     else

@@ -1,3 +1,4 @@
+@inject HappyCity.Application.Portal.IPortalFeature PortalFeature
 @{
     ViewData["Title"] = "Voor ondernemers";
     ViewData["Description"] = "Gratis, onafhankelijke zichtbaarheid voor Almeerse ondernemers op HappyAlmere — zonder advertenties, spam of abonnementen.";
@@ -40,7 +41,15 @@
     </div>
 
     <div class="page-actions">
-        <a class="button" asp-action="Index">Terug naar overzicht</a>
+        @if (PortalFeature.IsEnabled)
+        {
+            <a class="button" asp-controller="Portal" asp-action="Submit">Plek aanmelden via portaal</a>
+            <a class="button-secondary" asp-action="Index">Terug naar overzicht</a>
+        }
+        else
+        {
+            <a class="button" asp-action="Index">Terug naar overzicht</a>
+        }
         <a class="reset-link" asp-action="Privacy" asp-fragment="correctie">Correctie- en privacybeleid</a>
     </div>
 </section>

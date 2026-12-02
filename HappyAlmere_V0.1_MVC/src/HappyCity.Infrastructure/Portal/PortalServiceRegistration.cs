@@ -22,6 +22,11 @@ public static class PortalServiceRegistration
             .UseNpgsql(connection, postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "portal")));
         services.AddScoped<IFavoriteRepository, PostgresFavoriteRepository>();
         services.AddScoped<IPortalAuditRepository, PostgresPortalAuditRepository>();
+        services.AddScoped<IBusinessPortalRepository, PostgresBusinessPortalRepository>();
+        var moderatorConn = configuration.GetConnectionString("HappyCityCatalogModerator");
+        if (!string.IsNullOrWhiteSpace(moderatorConn))
+            PostgresCatalogModerationPublisher.RequireModeratorConnection(moderatorConn);
+        services.AddSingleton<ICatalogModerationPublisher>(new PostgresCatalogModerationPublisher(moderatorConn));
         return services;
     }
 }

@@ -12,6 +12,11 @@
             <p class="muted">@Model.Email</p>
         </div>
         <div class="page-actions">
+            <a class="button" asp-controller="Portal" asp-action="Index">Ondernemersportaal</a>
+            @if (Model.IsAdmin)
+            {
+                <a class="button-secondary" asp-controller="AdminModeration" asp-action="Index">Moderatie-wachtrij</a>
+            }
             <a class="button-secondary" asp-controller="Home" asp-action="Index">Ontdek Almere</a>
             <form method="post" asp-controller="Account" asp-action="Logout" class="inline-form">
                 <button type="submit" class="button-secondary">Uitloggen</button>

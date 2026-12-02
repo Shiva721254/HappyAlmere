@@ -20,6 +20,7 @@ IDENTITY_MIGRATOR_SECRET="${IDENTITY_MIGRATOR_SECRET:?Set IDENTITY_MIGRATOR_SECR
 IDENTITY_APP_SECRET="${IDENTITY_APP_SECRET:?Set IDENTITY_APP_SECRET}"
 PORTAL_MIGRATOR_SECRET="${PORTAL_MIGRATOR_SECRET:?Set PORTAL_MIGRATOR_SECRET}"
 PORTAL_APP_SECRET="${PORTAL_APP_SECRET:?Set PORTAL_APP_SECRET}"
+CATALOG_MODERATOR_SECRET="${CATALOG_MODERATOR_SECRET:-}"
 
 docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U happy_migrator -d happyalmere \
   --set=id_mig="$IDENTITY_MIGRATOR_SECRET" \
@@ -85,5 +86,17 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   TO happy_portal_app;
 REVOKE ALL ON portal."__EFMigrationsHistory" FROM happy_portal_app;
 SQL
+
+if [ -n "$CATALOG_MODERATOR_SECRET" ]; then
+  docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U happy_migrator -d happyalmere \
+    --set=mod_secret="$CATALOG_MODERATOR_SECRET" <<'SQL'
+SELECT format('CREATE ROLE happy_catalog_moderator LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS', :'mod_secret')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'happy_catalog_moderator') \gexec
+GRANT CONNECT ON DATABASE happyalmere TO happy_catalog_moderator;
+GRANT USAGE ON SCHEMA catalog, discovery TO happy_catalog_moderator;
+GRANT SELECT ON catalog.cities, catalog.categories TO happy_catalog_moderator;
+GRANT SELECT, INSERT ON discovery.discovery_entries TO happy_catalog_moderator;
+SQL
+fi
 
 echo "Identity and Portal least-privilege bootstrap complete."
