@@ -1,21 +1,60 @@
 using HappyCity.Application;
+using HappyCity.Application.Portal;
 using HappyCity.Infrastructure;
 using HappyCity.Infrastructure.Identity;
+using HappyCity.Infrastructure.Portal;
+using HappyCity.Web.Portal;
 using HappyCity.Web.Security;
 using HappyCity.Web.CityContext;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+var accountsPortalEnabled = builder.Configuration.GetValue<bool>("AccountsPortal:Enabled");
+var allowHttpLoopbackCookie = accountsPortalEnabled
+    && builder.Configuration.GetValue<bool>("AccountsPortal:AllowHttpLoopbackCookie");
+builder.Services.AddSingleton<IPortalFeature>(new PortalFeature(accountsPortalEnabled, allowHttpLoopbackCookie));
 builder.Services.AddIdentityFoundation(builder.Configuration);
+if (accountsPortalEnabled)
+{
+    builder.Services.AddPortalPersistence(builder.Configuration);
+    builder.Services.Configure<IdentityOptions>(options =>
+    {
+        options.Password.RequiredLength = AccountValidation.MinimumPassphraseLength;
+        options.Password.RequireDigit = true;
+        options.Password.RequireLowercase = true;
+        options.Password.RequireUppercase = true;
+        options.Password.RequireNonAlphanumeric = false;
+        options.Lockout.AllowedForNewUsers = true;
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+    });
+    builder.Services.AddIdentityCore<ApplicationUser>()
+        .AddSignInManager<SignInManager<ApplicationUser>>();
+    builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
+        .AddCookie(IdentityConstants.ApplicationScheme, options =>
+        {
+            options.Cookie.Name = allowHttpLoopbackCookie ? "HappyAlmere.Auth.Local" : "__Host-HappyAlmere.Auth";
+            options.Cookie.HttpOnly = true;
+            options.Cookie.SameSite = SameSiteMode.Lax;
+            options.Cookie.SecurePolicy = allowHttpLoopbackCookie ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+            options.LoginPath = "/account/login";
+            options.AccessDeniedPath = "/account/denied";
+            options.SlidingExpiration = true;
+            options.ExpireTimeSpan = TimeSpan.FromDays(7);
+        });
+    builder.Services.AddAuthorization();
+    builder.Services.AddHttpContextAccessor();
+}
 builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 builder.Services.AddControllersWithViews(options =>
     options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
 builder.Services.AddAntiforgery(options =>
 {
-    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.SecurePolicy = allowHttpLoopbackCookie ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Strict;
 });
@@ -45,6 +84,15 @@ builder.Services.AddRateLimiter(options =>
         {
             PermitLimit = 120,
             Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        }));
+    options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.MapToIPv6().ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 15,
+            Window = TimeSpan.FromMinutes(5),
             QueueLimit = 0,
             AutoReplenishment = true
         }));
@@ -100,6 +148,11 @@ app.Use(async (context, next) =>
 app.UseStaticFiles();
 app.UseRouting();
 app.UseRateLimiter();
+if (accountsPortalEnabled)
+{
+    app.UseAuthentication();
+    app.UseAuthorization();
+}
 app.UseMiddleware<CityContextMiddleware>();
 app.MapGet("/healthz", () => Results.Json(new { status = "ok" }));
 app.MapControllerRoute(name: "default", pattern: "{controller=Home}/{action=Index}/{id?}");

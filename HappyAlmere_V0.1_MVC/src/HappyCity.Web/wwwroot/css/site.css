@@ -868,6 +868,192 @@ footer {
     margin-top: 1.5rem;
 }
 
+nav a.nav-account {
+    background: var(--ink);
+    color: var(--surface);
+    padding: 0.35rem 0.8rem;
+    border-radius: 0.55rem;
+}
+
+nav a.nav-account:hover {
+    background: var(--green);
+    text-decoration: none;
+}
+
+.auth-card {
+    background: #fffdf8;
+    border: 1px solid #eadfce;
+    border-radius: 1.1rem;
+    padding: clamp(1.4rem, 4vw, 2.25rem);
+    max-width: 520px;
+    margin: 0.75rem auto;
+    box-shadow: 0 4px 16px rgba(145, 86, 32, 0.08);
+}
+
+.auth-card h1 {
+    margin: 0 0 0.45rem;
+    font-size: clamp(1.65rem, 4vw, 2.15rem);
+    line-height: 1.15;
+}
+
+.stack-form {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    margin-top: 1.15rem;
+}
+
+.form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.form-field label {
+    font-weight: 700;
+    font-size: 0.92rem;
+    color: var(--ink);
+}
+
+.form-field input,
+.form-field select,
+.form-field textarea {
+    width: 100%;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid #d5c7b2;
+    border-radius: 0.6rem;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+}
+
+.form-field textarea {
+    min-height: 6.5rem;
+    resize: vertical;
+}
+
+.field-hint {
+    font-size: 0.82rem;
+    color: var(--muted);
+}
+
+.alert-error {
+    background: #fdf0ec;
+    border: 1px solid #e7b5a5;
+    color: #7c2414;
+    border-radius: 0.7rem;
+    padding: 0.75rem 1rem;
+    margin-top: 1rem;
+    font-weight: 600;
+    font-size: 0.93rem;
+}
+
+.alert-success {
+    background: #ebf6ef;
+    border: 1px solid #b5dec4;
+    color: #154e34;
+    border-radius: 0.7rem;
+    padding: 0.75rem 1rem;
+    margin-top: 1rem;
+    font-weight: 600;
+    font-size: 0.93rem;
+}
+
+.account-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+.account-header h1 {
+    margin: 0.15rem 0 0.2rem;
+    font-size: clamp(1.7rem, 4vw, 2.3rem);
+    line-height: 1.15;
+}
+
+.account-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+    gap: 1.1rem;
+    margin-top: 1.5rem;
+}
+
+.account-grid > * {
+    min-width: 0;
+}
+
+.danger-box {
+    background: #fff9f6;
+    border-color: #ecd1c5;
+}
+
+.button-danger {
+    background: #b03a24;
+    color: #ffffff;
+}
+
+.button-danger:hover {
+    background: #8f2d1b;
+}
+
+.inline-form,
+.favorite-form {
+    display: inline-block;
+    margin: 0;
+}
+
+.btn-favorite {
+    display: inline-block;
+    background: #fdf3e3;
+    color: #7d3612;
+    border: 1px solid #e6caa4;
+    padding: 0.8rem 1.15rem;
+    border-radius: 0.65rem;
+    font: inherit;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.btn-favorite:hover {
+    background: #fae5c3;
+    border-color: #c87d4b;
+}
+
+.btn-favorite.is-saved {
+    background: #9e4c19;
+    color: #ffffff;
+    border-color: #9e4c19;
+}
+
+.favorite-card-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+
+.favorite-remove-form {
+    margin: 0;
+    text-align: right;
+}
+
+.link-button {
+    background: transparent;
+    color: var(--muted);
+    padding: 0.2rem 0.35rem;
+    font-size: 0.84rem;
+    font-weight: 650;
+    text-decoration: underline;
+}
+
+.link-button:hover {
+    background: transparent;
+    color: #9e4c19;
+}
+
 @media (min-width: 601px) {
     nav {
         width: auto;

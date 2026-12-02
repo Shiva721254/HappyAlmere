@@ -15,4 +15,5 @@ public sealed record DiscoveryViewModel(
 
 public sealed record DiscoveryDetailViewModel(
     DiscoveryItem Item,
-    IReadOnlyList<DiscoveryItem> Related);
+    IReadOnlyList<DiscoveryItem> Related,
+    bool IsFavorite = false);

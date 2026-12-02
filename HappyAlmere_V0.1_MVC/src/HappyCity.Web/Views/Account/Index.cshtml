@@ -1,0 +1,94 @@
+@model HappyCity.Web.ViewModels.AccountDashboardViewModel
+@{
+    ViewData["Title"] = "Mijn account";
+    ViewData["Description"] = "Beheer je HappyAlmere-account, opgeslagen favorieten en privacy-instellingen.";
+}
+
+<section class="wrap section">
+    <div class="account-header">
+        <div>
+            <p class="eyebrow page-eyebrow">Ingelogd als @(Model.IsAdmin ? "Beheerder" : "Inwoner / Ondernemer")</p>
+            <h1>Mijn HappyAlmere</h1>
+            <p class="muted">@Model.Email</p>
+        </div>
+        <div class="page-actions">
+            <a class="button-secondary" asp-controller="Home" asp-action="Index">Ontdek Almere</a>
+            <form method="post" asp-controller="Account" asp-action="Logout" class="inline-form">
+                <button type="submit" class="button-secondary">Uitloggen</button>
+            </form>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.StatusMessage))
+    {
+        <div class="alert-success" role="status">@Model.StatusMessage</div>
+    }
+    @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+    {
+        <div class="alert-error" role="alert">@Model.ErrorMessage</div>
+    }
+
+    <section class="section">
+        <div class="section-head">
+            <h2>Mijn bewaarde plekken</h2>
+            <span class="tag">@Model.Favorites.Count @(Model.Favorites.Count == 1 ? "favoriet" : "favorieten")</span>
+        </div>
+
+        @if (Model.Favorites.Count == 0)
+        {
+            <div class="empty-state">
+                <p>Je hebt nog geen plekken in Almere bewaard.</p>
+                <a class="button" asp-controller="Home" asp-action="Index">Ontdek plekken in Almere</a>
+            </div>
+        }
+        else
+        {
+            <div class="cards detail-related">
+                @foreach (var item in Model.Favorites)
+                {
+                    <div class="favorite-card-wrap">
+                        <partial name="_DiscoveryCard" model="item" />
+                        <form method="post" asp-controller="Account" asp-action="ToggleFavorite" asp-route-slug="@item.Slug" class="favorite-remove-form">
+                            <input type="hidden" name="returnUrl" value="/account">
+                            <button type="submit" class="link-button">Verwijder uit favorieten</button>
+                        </form>
+                    </div>
+                }
+            </div>
+        }
+    </section>
+
+    <div class="account-grid">
+        <article class="info-card">
+            <h2>Wachtwoord wijzigen</h2>
+            <form method="post" asp-controller="Account" asp-action="ChangePassword" class="stack-form">
+                <div class="form-field">
+                    <label for="cur-pass">Huidig wachtwoord</label>
+                    <input id="cur-pass" name="currentPassphrase" type="password" required autocomplete="current-password" maxlength="128">
+                </div>
+                <div class="form-field">
+                    <label for="new-pass">Nieuw wachtwoord</label>
+                    <input id="new-pass" name="newPassphrase" type="password" required autocomplete="new-password" minlength="12" maxlength="128">
+                    <span class="field-hint">Minimaal 12 tekens met hoofdletter, kleine letter en cijfer.</span>
+                </div>
+                <div class="form-field">
+                    <label for="cnf-pass">Bevestig nieuw wachtwoord</label>
+                    <input id="cnf-pass" name="confirmPassphrase" type="password" required autocomplete="new-password" minlength="12" maxlength="128">
+                </div>
+                <button type="submit" class="button">Wachtwoord opslaan</button>
+            </form>
+        </article>
+
+        <article class="info-card danger-box">
+            <h2>Account verwijderen (AVG / GDPR)</h2>
+            <p class="muted">Wil je stoppen met HappyAlmere? Hiermee verwijder je direct je account en al je opgeslagen favorieten. Dit kan niet ongedaan worden gemaakt.</p>
+            <form method="post" asp-controller="Account" asp-action="DeleteAccount" class="stack-form">
+                <div class="form-field">
+                    <label for="del-pass">Bevestig met je wachtwoord</label>
+                    <input id="del-pass" name="confirmPassphrase" type="password" required autocomplete="current-password" maxlength="128">
+                </div>
+                <button type="submit" class="button-danger">Definitief verwijderen</button>
+            </form>
+        </article>
+    </div>
+</section>

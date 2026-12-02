@@ -1,0 +1,39 @@
+@model HappyCity.Web.ViewModels.RegisterFormModel
+@{
+    ViewData["Title"] = "Account aanmaken";
+    ViewData["Description"] = "Maak een gratis, privacyvriendelijk HappyAlmere-account aan zonder advertenties of tracking.";
+}
+
+<section class="wrap section">
+    <div class="auth-card">
+        <p class="eyebrow page-eyebrow">Gratis &amp; privacyvriendelijk</p>
+        <h1>Account aanmaken</h1>
+        <p class="muted">We vragen alleen je e-mailadres en een sterk wachtwoord. Je kunt je account op elk moment zelf direct verwijderen.</p>
+
+        @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+        {
+            <div class="alert-error" role="alert">@Model.ErrorMessage</div>
+        }
+
+        <form method="post" asp-controller="Account" asp-action="RegisterPost" class="stack-form">
+            <input type="hidden" name="ReturnUrl" value="@Model.ReturnUrl">
+            <div class="form-field">
+                <label for="reg-email">E-mailadres</label>
+                <input id="reg-email" name="Email" type="email" required autocomplete="email" maxlength="254" value="@Model.Email">
+            </div>
+            <div class="form-field">
+                <label for="reg-pass">Wachtwoord</label>
+                <input id="reg-pass" name="Passphrase" type="password" required autocomplete="new-password" minlength="12" maxlength="128">
+                <span class="field-hint">Minimaal 12 tekens, inclusief hoofdletter, kleine letter en cijfer.</span>
+            </div>
+            <div class="form-field">
+                <label for="reg-confirm">Herhaal wachtwoord</label>
+                <input id="reg-confirm" name="ConfirmPassphrase" type="password" required autocomplete="new-password" minlength="12" maxlength="128">
+            </div>
+            <div class="page-actions">
+                <button type="submit" class="button">Account aanmaken</button>
+                <a class="reset-link" asp-controller="Account" asp-action="Login" asp-route-returnUrl="@Model.ReturnUrl">Al een account? Inloggen</a>
+            </div>
+        </form>
+    </div>
+</section>

@@ -1,0 +1,34 @@
+@model HappyCity.Web.ViewModels.LoginFormModel
+@{
+    ViewData["Title"] = "Inloggen";
+    ViewData["Description"] = "Log in op je HappyAlmere-account om favoriete plekken in Almere te bewaren en beheren.";
+}
+
+<section class="wrap section">
+    <div class="auth-card">
+        <p class="eyebrow page-eyebrow">HappyAlmere Account</p>
+        <h1>Inloggen</h1>
+        <p class="muted">Bewaar je favoriete plekken in Almere of beheer je lokale vermeldingen.</p>
+
+        @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+        {
+            <div class="alert-error" role="alert">@Model.ErrorMessage</div>
+        }
+
+        <form method="post" asp-controller="Account" asp-action="LoginPost" class="stack-form">
+            <input type="hidden" name="ReturnUrl" value="@Model.ReturnUrl">
+            <div class="form-field">
+                <label for="login-email">E-mailadres</label>
+                <input id="login-email" name="Email" type="email" required autocomplete="email" maxlength="254" value="@Model.Email">
+            </div>
+            <div class="form-field">
+                <label for="login-pass">Wachtwoord</label>
+                <input id="login-pass" name="Passphrase" type="password" required autocomplete="current-password" maxlength="128">
+            </div>
+            <div class="page-actions">
+                <button type="submit" class="button">Inloggen</button>
+                <a class="reset-link" asp-controller="Account" asp-action="Register" asp-route-returnUrl="@Model.ReturnUrl">Nog geen account? Registreren</a>
+            </div>
+        </form>
+    </div>
+</section>

@@ -1,3 +1,4 @@
+@inject HappyCity.Application.Portal.IPortalFeature PortalFeature
 @{
     var pageTitle = ViewData["Title"]?.ToString() ?? "HappyAlmere";
     var pageDescription = ViewData["Description"]?.ToString()
@@ -25,10 +26,21 @@
         <div class="wrap nav">
             <a class="brand" asp-controller="Home" asp-action="Index">happy<span>almere.</span></a>
             <nav aria-label="Hoofdnavigatie">
-                <a asp-action="Index" asp-route-category="@DiscoveryCategories.Activities">Ontdekken</a>
-                <a asp-action="Index" asp-route-category="@DiscoveryCategories.Savings">Besparen</a>
-                <a asp-action="Index" asp-route-category="@DiscoveryCategories.Services">Diensten</a>
-                <a class="nav-cta" asp-action="Business">Ondernemers</a>
+                <a asp-controller="Home" asp-action="Index" asp-route-category="@DiscoveryCategories.Activities">Ontdekken</a>
+                <a asp-controller="Home" asp-action="Index" asp-route-category="@DiscoveryCategories.Savings">Besparen</a>
+                <a asp-controller="Home" asp-action="Index" asp-route-category="@DiscoveryCategories.Services">Diensten</a>
+                <a class="nav-cta" asp-controller="Home" asp-action="Business">Ondernemers</a>
+                @if (PortalFeature.IsEnabled)
+                {
+                    if (User.Identity?.IsAuthenticated == true)
+                    {
+                        <a class="nav-account" asp-controller="Account" asp-action="Index">Mijn account</a>
+                    }
+                    else
+                    {
+                        <a class="nav-account" asp-controller="Account" asp-action="Login">Inloggen</a>
+                    }
+                }
             </nav>
         </div>
     </header>

@@ -1,0 +1,15 @@
+@{
+    ViewData["Title"] = "Geen toegang";
+}
+
+<section class="wrap section">
+    <div class="not-found-card">
+        <p class="eyebrow page-eyebrow">403 · Geen toegang</p>
+        <h1>Je hebt geen rechten voor deze pagina</h1>
+        <p class="muted">Deze pagina is alleen beschikbaar voor geautoriseerde beheerders of eigenaren van de betreffende vermelding.</p>
+        <div class="page-actions">
+            <a class="button" asp-controller="Home" asp-action="Index">Terug naar overzicht</a>
+            <a class="reset-link" asp-controller="Account" asp-action="Index">Naar mijn account</a>
+        </div>
+    </div>
+</section>

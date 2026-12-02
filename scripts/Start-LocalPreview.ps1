@@ -20,6 +20,7 @@
 [CmdletBinding()]
 param(
     [switch]$WithAlmereSeed,
+    [switch]$WithPortal,
     [ValidateRange(1024, 65535)]
     [int]$Port = 8088,
     [switch]$Stop
@@ -84,8 +85,18 @@ try {
         $secretsMap['SCHEMA_MIGRATOR_SECRET'] = New-RandomHex
         $secretsMap['BACKUP_ROLE_SECRET'] = New-RandomHex
     }
+    if (-not $secretsMap.ContainsKey('IDENTITY_APP_SECRET')) {
+        $secretsMap['IDENTITY_MIGRATOR_SECRET'] = New-RandomHex
+        $secretsMap['IDENTITY_APP_SECRET'] = New-RandomHex
+        $secretsMap['PORTAL_MIGRATOR_SECRET'] = New-RandomHex
+        $secretsMap['PORTAL_APP_SECRET'] = New-RandomHex
+    }
     $secretsMap['HAPPYCITY_PREVIEW_PORT'] = "$Port"
     $secretsMap['HAPPYCITY_RUNTIME_CONNECTION'] = "Host=postgres;Port=5432;Database=happyalmere;Username=happy_app;Password=$($secretsMap['POSTGRES_APP_SECRET']);SSL Mode=VerifyFull;Root Certificate=/var/lib/postgresql-tls/server.crt"
+    $secretsMap['HAPPYCITY_IDENTITY_ENABLED'] = if ($WithPortal) { 'true' } else { 'false' }
+    $secretsMap['HAPPYCITY_PORTAL_ENABLED'] = if ($WithPortal) { 'true' } else { 'false' }
+    $secretsMap['HAPPYCITY_IDENTITY_CONNECTION'] = if ($WithPortal) { "Host=postgres;Port=5432;Database=happyalmere;Username=happy_identity_app;Password=$($secretsMap['IDENTITY_APP_SECRET']);SSL Mode=VerifyFull;Root Certificate=/var/lib/postgresql-tls/server.crt" } else { '' }
+    $secretsMap['HAPPYCITY_PORTAL_CONNECTION'] = if ($WithPortal) { "Host=postgres;Port=5432;Database=happyalmere;Username=happy_portal_app;Password=$($secretsMap['PORTAL_APP_SECRET']);SSL Mode=VerifyFull;Root Certificate=/var/lib/postgresql-tls/server.crt" } else { '' }
 
     $envLines = @(
         "HAPPYCITY_PREVIEW_PORT=$($secretsMap['HAPPYCITY_PREVIEW_PORT'])"
@@ -93,7 +104,15 @@ try {
         "POSTGRES_APP_SECRET=$($secretsMap['POSTGRES_APP_SECRET'])"
         "SCHEMA_MIGRATOR_SECRET=$($secretsMap['SCHEMA_MIGRATOR_SECRET'])"
         "BACKUP_ROLE_SECRET=$($secretsMap['BACKUP_ROLE_SECRET'])"
+        "IDENTITY_MIGRATOR_SECRET=$($secretsMap['IDENTITY_MIGRATOR_SECRET'])"
+        "IDENTITY_APP_SECRET=$($secretsMap['IDENTITY_APP_SECRET'])"
+        "PORTAL_MIGRATOR_SECRET=$($secretsMap['PORTAL_MIGRATOR_SECRET'])"
+        "PORTAL_APP_SECRET=$($secretsMap['PORTAL_APP_SECRET'])"
+        "HAPPYCITY_IDENTITY_ENABLED=$($secretsMap['HAPPYCITY_IDENTITY_ENABLED'])"
+        "HAPPYCITY_PORTAL_ENABLED=$($secretsMap['HAPPYCITY_PORTAL_ENABLED'])"
         "HAPPYCITY_RUNTIME_CONNECTION=$($secretsMap['HAPPYCITY_RUNTIME_CONNECTION'])"
+        "HAPPYCITY_IDENTITY_CONNECTION=$($secretsMap['HAPPYCITY_IDENTITY_CONNECTION'])"
+        "HAPPYCITY_PORTAL_CONNECTION=$($secretsMap['HAPPYCITY_PORTAL_CONNECTION'])"
     )
     [System.IO.File]::WriteAllText($envFile, ($envLines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
 
@@ -106,6 +125,24 @@ try {
         --context HappyCityDbContext `
         --output $migrationFile | Out-Null
     Assert-ExitZero 'dotnet ef migrations script --idempotent'
+
+    $identityMigrationFile = Join-Path $previewDir 'identity-migrations.sql'
+    $portalMigrationFile = Join-Path $previewDir 'portal-migrations.sql'
+    if ($WithPortal) {
+        $env:HAPPYCITY_IDENTITY_MIGRATION_CONNECTION = 'Host=127.0.0.1;Port=5432;Database=happyalmere;Username=happy_identity_migrator;SSL Mode=VerifyFull'
+        & dotnet ef migrations script --idempotent `
+            --project HappyAlmere_V0.1_MVC/src/HappyCity.Infrastructure `
+            --context HappyCityIdentityDbContext `
+            --output $identityMigrationFile | Out-Null
+        Assert-ExitZero 'dotnet ef migrations script Identity'
+
+        $env:HAPPYCITY_PORTAL_MIGRATION_CONNECTION = 'Host=127.0.0.1;Port=5432;Database=happyalmere;Username=happy_portal_migrator;SSL Mode=VerifyFull'
+        & dotnet ef migrations script --idempotent `
+            --project HappyAlmere_V0.1_MVC/src/HappyCity.Infrastructure `
+            --context HappyCityPortalDbContext `
+            --output $portalMigrationFile | Out-Null
+        Assert-ExitZero 'dotnet ef migrations script Portal'
+    }
 
     Write-Host "2/4 Starting isolated PostgreSQL 18 (VerifyFull TLS)..." -ForegroundColor Cyan
     & docker compose -p $projectName --env-file $envFile -f $composeFile up -d --wait postgres
@@ -167,13 +204,92 @@ ALTER DEFAULT PRIVILEGES FOR ROLE happy_owner IN SCHEMA catalog, discovery REVOK
     Assert-ExitZero 'apply least-privilege grants'
 
     if ($WithAlmereSeed) {
-        Write-Host "    Loading 30 curated Almere R1 draft listings (seed-almere-r1-draft.sql)..." -ForegroundColor Yellow
+        Write-Host "    Loading curated Almere R1 draft listings (seed-almere-r1-draft.sql)..." -ForegroundColor Yellow
         $seedFile = Join-Path $deployDir 'seed-almere-r1-draft.sql'
         & docker cp $seedFile "${pgContainer}:/tmp/seed-almere.sql" | Out-Null
-        Assert-ExitZero 'copy 30 Almere seed file into container'
+        Assert-ExitZero 'copy Almere seed file into container'
         & docker exec $pgContainer psql -X -v ON_ERROR_STOP=1 -U happy_migrator -d happyalmere -f /tmp/seed-almere.sql | Out-Null
-        Assert-ExitZero 'load 30 Almere draft listings'
+        Assert-ExitZero 'load Almere draft listings'
         & docker exec $pgContainer rm -f /tmp/seed-almere.sql | Out-Null
+    }
+
+    if ($WithPortal) {
+        Write-Host "    Bootstrapping Identity + Portal schemas and least-privilege roles..." -ForegroundColor Yellow
+        $portalRoleSql = @"
+DO `$`$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'happy_identity_owner') THEN
+    CREATE ROLE happy_identity_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'happy_portal_owner') THEN
+    CREATE ROLE happy_portal_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+  END IF;
+END `$`$;
+SELECT format('CREATE ROLE happy_identity_migrator LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS', :'id_mig')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'happy_identity_migrator') \gexec
+SELECT format('CREATE ROLE happy_identity_app LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS', :'id_app')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'happy_identity_app') \gexec
+SELECT format('CREATE ROLE happy_portal_migrator LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS', :'pt_mig')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'happy_portal_migrator') \gexec
+SELECT format('CREATE ROLE happy_portal_app LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS', :'pt_app')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'happy_portal_app') \gexec
+GRANT happy_identity_owner TO happy_identity_migrator;
+GRANT happy_portal_owner TO happy_portal_migrator;
+GRANT CONNECT ON DATABASE happyalmere TO happy_identity_migrator, happy_identity_app, happy_portal_migrator, happy_portal_app;
+CREATE SCHEMA IF NOT EXISTS identity AUTHORIZATION happy_identity_owner;
+CREATE SCHEMA IF NOT EXISTS portal AUTHORIZATION happy_portal_owner;
+REVOKE ALL ON SCHEMA identity FROM PUBLIC;
+REVOKE ALL ON SCHEMA portal FROM PUBLIC;
+GRANT USAGE, CREATE ON SCHEMA identity TO happy_identity_owner;
+GRANT USAGE ON SCHEMA identity TO happy_identity_app;
+GRANT USAGE, CREATE ON SCHEMA portal TO happy_portal_owner;
+GRANT USAGE ON SCHEMA portal TO happy_portal_app;
+"@
+        $portalRoleSql | & docker exec -i $pgContainer psql -X -v ON_ERROR_STOP=1 -U happy_migrator -d happyalmere `
+            --set="id_mig=$($secretsMap['IDENTITY_MIGRATOR_SECRET'])" `
+            --set="id_app=$($secretsMap['IDENTITY_APP_SECRET'])" `
+            --set="pt_mig=$($secretsMap['PORTAL_MIGRATOR_SECRET'])" `
+            --set="pt_app=$($secretsMap['PORTAL_APP_SECRET'])" | Out-Null
+        Assert-ExitZero 'bootstrap Identity & Portal roles'
+
+        $prevPgPass2 = $env:PGPASSWORD
+        try {
+            $env:PGPASSWORD = $secretsMap['IDENTITY_MIGRATOR_SECRET']
+            & docker cp $identityMigrationFile "${pgContainer}:/tmp/identity-migrations.sql" | Out-Null
+            & docker exec -e PGPASSWORD -e 'PGOPTIONS=-c role=happy_identity_owner' $pgContainer `
+                psql -X -v ON_ERROR_STOP=1 `
+                --dbname='host=localhost dbname=happyalmere user=happy_identity_migrator sslmode=verify-full sslrootcert=/var/lib/postgresql-tls/server.crt' `
+                -f /tmp/identity-migrations.sql | Out-Null
+            Assert-ExitZero 'apply Identity EF migrations'
+            & docker exec $pgContainer rm -f /tmp/identity-migrations.sql | Out-Null
+
+            $env:PGPASSWORD = $secretsMap['PORTAL_MIGRATOR_SECRET']
+            & docker cp $portalMigrationFile "${pgContainer}:/tmp/portal-migrations.sql" | Out-Null
+            & docker exec -e PGPASSWORD -e 'PGOPTIONS=-c role=happy_portal_owner' $pgContainer `
+                psql -X -v ON_ERROR_STOP=1 `
+                --dbname='host=localhost dbname=happyalmere user=happy_portal_migrator sslmode=verify-full sslrootcert=/var/lib/postgresql-tls/server.crt' `
+                -f /tmp/portal-migrations.sql | Out-Null
+            Assert-ExitZero 'apply Portal EF migrations'
+            & docker exec $pgContainer rm -f /tmp/portal-migrations.sql | Out-Null
+        }
+        finally {
+            $env:PGPASSWORD = $prevPgPass2
+        }
+
+        $portalGrants = @"
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+  identity.users, identity.roles, identity.user_roles,
+  identity.user_claims, identity.role_claims, identity.user_logins, identity.user_tokens
+  TO happy_identity_app;
+GRANT USAGE ON SEQUENCE identity.user_claims_id_seq, identity.role_claims_id_seq TO happy_identity_app;
+REVOKE ALL ON identity."__EFMigrationsHistory" FROM happy_identity_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+  portal.user_favorites, portal.business_submissions, portal.business_claims, portal.portal_audit_events
+  TO happy_portal_app;
+REVOKE ALL ON portal."__EFMigrationsHistory" FROM happy_portal_app;
+"@
+        $portalGrants | & docker exec -i $pgContainer psql -X -v ON_ERROR_STOP=1 -U happy_migrator -d happyalmere | Out-Null
+        Assert-ExitZero 'apply Identity & Portal least-privilege grants'
     }
 
     Write-Host "4/4 Building and starting non-root .NET 10 web container on http://localhost:$Port ..." -ForegroundColor Cyan
