@@ -91,12 +91,18 @@ try {
         $secretsMap['PORTAL_MIGRATOR_SECRET'] = New-RandomHex
         $secretsMap['PORTAL_APP_SECRET'] = New-RandomHex
     }
+    if (-not $secretsMap.ContainsKey('CATALOG_MODERATOR_SECRET')) {
+        $secretsMap['CATALOG_MODERATOR_SECRET'] = New-RandomHex
+        $secretsMap['HAPPYCITY_LOCAL_ADMIN_EMAIL'] = 'admin@happyalmere.local'
+        $secretsMap['HAPPYCITY_LOCAL_ADMIN_SECRET'] = 'AlmereAdm!' + (New-RandomHex).Substring(0, 12)
+    }
     $secretsMap['HAPPYCITY_PREVIEW_PORT'] = "$Port"
     $secretsMap['HAPPYCITY_RUNTIME_CONNECTION'] = "Host=postgres;Port=5432;Database=happyalmere;Username=happy_app;Password=$($secretsMap['POSTGRES_APP_SECRET']);SSL Mode=VerifyFull;Root Certificate=/var/lib/postgresql-tls/server.crt"
     $secretsMap['HAPPYCITY_IDENTITY_ENABLED'] = if ($WithPortal) { 'true' } else { 'false' }
     $secretsMap['HAPPYCITY_PORTAL_ENABLED'] = if ($WithPortal) { 'true' } else { 'false' }
     $secretsMap['HAPPYCITY_IDENTITY_CONNECTION'] = if ($WithPortal) { "Host=postgres;Port=5432;Database=happyalmere;Username=happy_identity_app;Password=$($secretsMap['IDENTITY_APP_SECRET']);SSL Mode=VerifyFull;Root Certificate=/var/lib/postgresql-tls/server.crt" } else { '' }
     $secretsMap['HAPPYCITY_PORTAL_CONNECTION'] = if ($WithPortal) { "Host=postgres;Port=5432;Database=happyalmere;Username=happy_portal_app;Password=$($secretsMap['PORTAL_APP_SECRET']);SSL Mode=VerifyFull;Root Certificate=/var/lib/postgresql-tls/server.crt" } else { '' }
+    $secretsMap['HAPPYCITY_MODERATOR_CONNECTION'] = if ($WithPortal) { "Host=postgres;Port=5432;Database=happyalmere;Username=happy_catalog_moderator;Password=$($secretsMap['CATALOG_MODERATOR_SECRET']);SSL Mode=VerifyFull;Root Certificate=/var/lib/postgresql-tls/server.crt" } else { '' }
 
     $envLines = @(
         "HAPPYCITY_PREVIEW_PORT=$($secretsMap['HAPPYCITY_PREVIEW_PORT'])"
@@ -108,11 +114,15 @@ try {
         "IDENTITY_APP_SECRET=$($secretsMap['IDENTITY_APP_SECRET'])"
         "PORTAL_MIGRATOR_SECRET=$($secretsMap['PORTAL_MIGRATOR_SECRET'])"
         "PORTAL_APP_SECRET=$($secretsMap['PORTAL_APP_SECRET'])"
+        "CATALOG_MODERATOR_SECRET=$($secretsMap['CATALOG_MODERATOR_SECRET'])"
         "HAPPYCITY_IDENTITY_ENABLED=$($secretsMap['HAPPYCITY_IDENTITY_ENABLED'])"
         "HAPPYCITY_PORTAL_ENABLED=$($secretsMap['HAPPYCITY_PORTAL_ENABLED'])"
+        "HAPPYCITY_LOCAL_ADMIN_EMAIL=$(if ($WithPortal) { $secretsMap['HAPPYCITY_LOCAL_ADMIN_EMAIL'] } else { '' })"
+        "HAPPYCITY_LOCAL_ADMIN_SECRET=$(if ($WithPortal) { $secretsMap['HAPPYCITY_LOCAL_ADMIN_SECRET'] } else { '' })"
         "HAPPYCITY_RUNTIME_CONNECTION=$($secretsMap['HAPPYCITY_RUNTIME_CONNECTION'])"
         "HAPPYCITY_IDENTITY_CONNECTION=$($secretsMap['HAPPYCITY_IDENTITY_CONNECTION'])"
         "HAPPYCITY_PORTAL_CONNECTION=$($secretsMap['HAPPYCITY_PORTAL_CONNECTION'])"
+        "HAPPYCITY_MODERATOR_CONNECTION=$($secretsMap['HAPPYCITY_MODERATOR_CONNECTION'])"
     )
     [System.IO.File]::WriteAllText($envFile, ($envLines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding($false)))
 
@@ -287,9 +297,16 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   portal.user_favorites, portal.business_submissions, portal.business_claims, portal.portal_audit_events
   TO happy_portal_app;
 REVOKE ALL ON portal."__EFMigrationsHistory" FROM happy_portal_app;
+SELECT format('CREATE ROLE happy_catalog_moderator LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS', :'mod_sec')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'happy_catalog_moderator') \gexec
+GRANT CONNECT ON DATABASE happyalmere TO happy_catalog_moderator;
+GRANT USAGE ON SCHEMA catalog, discovery TO happy_catalog_moderator;
+GRANT SELECT ON catalog.cities, catalog.categories TO happy_catalog_moderator;
+GRANT SELECT, INSERT ON discovery.discovery_entries TO happy_catalog_moderator;
 "@
-        $portalGrants | & docker exec -i $pgContainer psql -X -v ON_ERROR_STOP=1 -U happy_migrator -d happyalmere | Out-Null
-        Assert-ExitZero 'apply Identity & Portal least-privilege grants'
+        $portalGrants | & docker exec -i $pgContainer psql -X -v ON_ERROR_STOP=1 -U happy_migrator -d happyalmere `
+            --set="mod_sec=$($secretsMap['CATALOG_MODERATOR_SECRET'])" | Out-Null
+        Assert-ExitZero 'apply Identity, Portal & Moderator least-privilege grants'
     }
 
     Write-Host "4/4 Building and starting non-root .NET 10 web container on http://localhost:$Port ..." -ForegroundColor Cyan
@@ -317,6 +334,10 @@ REVOKE ALL ON portal."__EFMigrationsHistory" FROM happy_portal_app;
     Write-Host "=== HappyAlmere Local Preview READY ===" -ForegroundColor Green
     Write-Host "URL:             $url" -ForegroundColor Green
     Write-Host "Published items: $count" -ForegroundColor Green
+    if ($WithPortal) {
+        Write-Host "Accounts/Portal: $url/account/register   |   $url/portal   |   $url/admin/moderatie" -ForegroundColor Cyan
+        Write-Host "Local Admin:     $($secretsMap['HAPPYCITY_LOCAL_ADMIN_EMAIL'])  (ephemeral login saved in artifacts/local-preview/preview.env)" -ForegroundColor Yellow
+    }
     Write-Host "Try Dutch FTS:   $url/?q=wandelen   |   $url/?q=kringloop   |   $url/?category=eten" -ForegroundColor Cyan
     Write-Host "To stop cleanly: .\scripts\Start-LocalPreview.ps1 -Stop" -ForegroundColor DarkGray
 }

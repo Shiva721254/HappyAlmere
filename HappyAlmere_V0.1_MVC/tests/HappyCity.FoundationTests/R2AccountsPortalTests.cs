@@ -323,6 +323,9 @@ public sealed class R2AccountsPortalTests
     internal sealed class InMemoryRoleStore : IRoleStore<ApplicationRole>
     {
         private readonly ConcurrentDictionary<Guid, ApplicationRole> _roles = new();
+        public string ResolveDisplayName(string normalizedOrName) =>
+            _roles.Values.FirstOrDefault(r => string.Equals(r.NormalizedName, normalizedOrName, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(r.Name, normalizedOrName, StringComparison.OrdinalIgnoreCase))?.Name ?? normalizedOrName;
         public void Dispose() { }
         public Task<IdentityResult> CreateAsync(ApplicationRole role, CancellationToken cancellationToken) { _roles[role.Id] = role; return Task.FromResult(IdentityResult.Success); }
         public Task<IdentityResult> UpdateAsync(ApplicationRole role, CancellationToken cancellationToken) { _roles[role.Id] = role; return Task.FromResult(IdentityResult.Success); }
@@ -336,7 +339,7 @@ public sealed class R2AccountsPortalTests
         public Task<ApplicationRole?> FindByNameAsync(string normalizedRoleName, CancellationToken cancellationToken) => Task.FromResult(_roles.Values.FirstOrDefault(r => r.NormalizedName == normalizedRoleName));
     }
 
-    internal sealed class InMemoryUserStore :
+    internal sealed class InMemoryUserStore(InMemoryRoleStore? roleStore = null) :
         IUserPasswordStore<ApplicationUser>,
         IUserEmailStore<ApplicationUser>,
         IUserLockoutStore<ApplicationUser>,
@@ -378,7 +381,10 @@ public sealed class R2AccountsPortalTests
         public Task<string?> GetSecurityStampAsync(ApplicationUser user, CancellationToken cancellationToken) => Task.FromResult(user.SecurityStamp);
         public Task AddToRoleAsync(ApplicationUser user, string roleName, CancellationToken cancellationToken) { _userRoles.GetOrAdd(user.Id, _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(roleName); return Task.CompletedTask; }
         public Task RemoveFromRoleAsync(ApplicationUser user, string roleName, CancellationToken cancellationToken) { if (_userRoles.TryGetValue(user.Id, out var set)) set.Remove(roleName); return Task.CompletedTask; }
-        public Task<IList<string>> GetRolesAsync(ApplicationUser user, CancellationToken cancellationToken) => Task.FromResult<IList<string>>(_userRoles.TryGetValue(user.Id, out var set) ? set.ToList() : new List<string>());
+        public Task<IList<string>> GetRolesAsync(ApplicationUser user, CancellationToken cancellationToken) =>
+            Task.FromResult<IList<string>>(_userRoles.TryGetValue(user.Id, out var set)
+                ? set.Select(r => roleStore?.ResolveDisplayName(r) ?? r).ToList()
+                : new List<string>());
         public Task<bool> IsInRoleAsync(ApplicationUser user, string roleName, CancellationToken cancellationToken) => Task.FromResult(_userRoles.TryGetValue(user.Id, out var set) && set.Contains(roleName));
         public Task<IList<ApplicationUser>> GetUsersInRoleAsync(string roleName, CancellationToken cancellationToken) => Task.FromResult<IList<ApplicationUser>>(_users.Values.Where(u => _userRoles.TryGetValue(u.Id, out var set) && set.Contains(roleName)).ToList());
     }

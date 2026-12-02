@@ -1,0 +1,120 @@
+@model HappyCity.Web.ViewModels.PortalDashboardViewModel
+@using HappyCity.Domain
+@{
+    ViewData["Title"] = "Ondernemersportaal";
+    ViewData["Description"] = "Meld jouw lokale plek in Almere aan of volg de status van je aanmeldingen en wijzigingsverzoeken.";
+    string StatusLabel(string s) => s switch
+    {
+        PortalStatuses.Approved => "Goedgekeurd",
+        PortalStatuses.Rejected => "Afgewezen",
+        PortalStatuses.Withdrawn => "Ingetrokken",
+        _ => "In behandeling"
+    };
+}
+
+<section class="wrap section">
+    <div class="account-header">
+        <div>
+            <p class="eyebrow page-eyebrow">Ondernemers &amp; buurtinitiatieven</p>
+            <h1>Ondernemersportaal</h1>
+            <p class="muted">Meld een nieuwe plek in Almere aan of volg je lopende wijzigingsverzoeken. Elke aanmelding wordt redactioneel gecontroleerd.</p>
+        </div>
+        <div class="page-actions">
+            <a class="button" asp-controller="Portal" asp-action="Submit">+ Nieuwe plek aanmelden</a>
+            <a class="button-secondary" asp-controller="Account" asp-action="Index">Mijn account</a>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.StatusMessage))
+    {
+        <div class="alert-success" role="status">@Model.StatusMessage</div>
+    }
+
+    <section class="section">
+        <div class="section-head">
+            <h2>Mijn aangemelde plekken</h2>
+            <span class="tag">@Model.Submissions.Count @(Model.Submissions.Count == 1 ? "aanmelding" : "aanmeldingen")</span>
+        </div>
+
+        @if (Model.Submissions.Count == 0)
+        {
+            <div class="empty-state">
+                <p>Je hebt nog geen plekken aangemeld.</p>
+                <a class="button" asp-controller="Portal" asp-action="Submit">Eerste plek aanmelden</a>
+            </div>
+        }
+        else
+        {
+            <div class="portal-list">
+                @foreach (var sub in Model.Submissions)
+                {
+                    <article class="info-card portal-item">
+                        <div class="card-meta">
+                            <span class="eyebrow page-eyebrow">@sub.District · @sub.Category</span>
+                            <span class="status-pill status-@sub.Status">@StatusLabel(sub.Status)</span>
+                        </div>
+                        <h3>@sub.Title</h3>
+                        <p>@sub.Description</p>
+                        @if (!string.IsNullOrEmpty(sub.OfficialDomain))
+                        {
+                            <p class="muted">Website: @sub.OfficialDomain</p>
+                        }
+                        @if (!string.IsNullOrEmpty(sub.ModeratorNote))
+                        {
+                            <p class="mod-note">Redactienotitie: @sub.ModeratorNote</p>
+                        }
+                        <div class="page-actions">
+                            @if (sub.Status == PortalStatuses.Approved && !string.IsNullOrEmpty(sub.PublishedSlug))
+                            {
+                                <a class="reset-link" asp-controller="Home" asp-action="Detail" asp-route-slug="@sub.PublishedSlug">Bekijk live vermelding →</a>
+                            }
+                            @if (sub.Status == PortalStatuses.Pending)
+                            {
+                                <form method="post" asp-controller="Portal" asp-action="WithdrawSubmission" asp-route-id="@sub.Id" class="inline-form">
+                                    <button type="submit" class="link-button">Aanmelding intrekken</button>
+                                </form>
+                            }
+                        </div>
+                    </article>
+                }
+            </div>
+        }
+    </section>
+
+    <section class="section">
+        <div class="section-head">
+            <h2>Mijn claims &amp; wijzigingsverzoeken</h2>
+            <span class="tag">@Model.Claims.Count @(Model.Claims.Count == 1 ? "verzoek" : "verzoeken")</span>
+        </div>
+
+        @if (Model.Claims.Count == 0)
+        {
+            <p class="muted">Geen lopende claims. Open een bestaande vermelding in Almere om een eigenaarsclaim of tekstwijziging in te dienen.</p>
+        }
+        else
+        {
+            <div class="portal-list">
+                @foreach (var claim in Model.Claims)
+                {
+                    <article class="info-card portal-item">
+                        <div class="card-meta">
+                            <span class="eyebrow page-eyebrow">@claim.EntrySlug · @claim.ClaimantRole</span>
+                            <span class="status-pill status-@claim.Status">@StatusLabel(claim.Status)</span>
+                        </div>
+                        <p>@claim.ProposedChanges</p>
+                        @if (!string.IsNullOrEmpty(claim.ModeratorNote))
+                        {
+                            <p class="mod-note">Redactienotitie: @claim.ModeratorNote</p>
+                        }
+                        @if (claim.Status == PortalStatuses.Pending)
+                        {
+                            <form method="post" asp-controller="Portal" asp-action="WithdrawClaim" asp-route-id="@claim.Id" class="inline-form">
+                                <button type="submit" class="link-button">Verzoek intrekken</button>
+                            </form>
+                        }
+                    </article>
+                }
+            </div>
+        }
+    </section>
+</section>

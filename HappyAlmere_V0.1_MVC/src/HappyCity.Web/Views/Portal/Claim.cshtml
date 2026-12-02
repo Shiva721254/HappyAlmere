@@ -1,0 +1,33 @@
+@model HappyCity.Web.ViewModels.ClaimVenueFormModel
+@{
+    ViewData["Title"] = "Vermelding claimen of wijzigen";
+    ViewData["Description"] = "Dien als eigenaar of beheerder een claim of tekstwijziging in voor een vermelding op HappyAlmere.";
+}
+
+<section class="wrap section">
+    <div class="auth-card portal-form-card">
+        <p class="eyebrow page-eyebrow">Wijzigingsverzoek · @Model.EntrySlug</p>
+        <h1>@Model.EntryTitle</h1>
+        <p class="muted">Ben je eigenaar of vertegenwoordiger van deze plek? Geef aan wat er aangepast mag worden; onze redactie verwerkt het kosteloos.</p>
+
+        @if (!string.IsNullOrEmpty(Model.ErrorMessage))
+        {
+            <div class="alert-error" role="alert">@Model.ErrorMessage</div>
+        }
+
+        <form method="post" asp-controller="Portal" asp-action="ClaimPost" asp-route-slug="@Model.EntrySlug" class="stack-form">
+            <div class="form-field">
+                <label for="claim-role">Jouw rol bij deze plek</label>
+                <input id="claim-role" name="ClaimantRole" required minlength="2" maxlength="80" value="@Model.ClaimantRole" placeholder="Bijvoorbeeld: Eigenaar, Bedrijfsleider, Bestuurslid">
+            </div>
+            <div class="form-field">
+                <label for="claim-changes">Gewenste wijziging of toelichting</label>
+                <textarea id="claim-changes" name="ProposedChanges" required minlength="10" maxlength="800" placeholder="Beschrijf welke tekst, stadsdeel of website aangepast mag worden.">@Model.ProposedChanges</textarea>
+            </div>
+            <div class="page-actions">
+                <button type="submit" class="button">Verzoek indienen</button>
+                <a class="reset-link" asp-controller="Home" asp-action="Detail" asp-route-slug="@Model.EntrySlug">Terug naar vermelding</a>
+            </div>
+        </form>
+    </div>
+</section>

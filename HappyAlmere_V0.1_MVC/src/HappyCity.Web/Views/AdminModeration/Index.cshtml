@@ -1,0 +1,131 @@
+@model HappyCity.Web.ViewModels.AdminModerationViewModel
+@{
+    ViewData["Title"] = "Redactionele moderatie";
+    ViewData["Description"] = "Beheerwachtrij voor ingediende Almeerse plekken, eigenaarsclaims en auditlogboek.";
+}
+
+<section class="wrap section">
+    <div class="account-header">
+        <div>
+            <p class="eyebrow page-eyebrow">Beheerder · Redactie</p>
+            <h1>Moderatie-wachtrij</h1>
+            <p class="muted">Beoordeel ingediende plekken en wijzigingsverzoeken. Goedgekeurde aanmeldingen verschijnen direct op HappyAlmere.</p>
+        </div>
+        <div class="page-actions">
+            <a class="button-secondary" asp-controller="Portal" asp-action="Index">Ondernemersportaal</a>
+            <a class="button-secondary" asp-controller="Account" asp-action="Index">Mijn account</a>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(Model.StatusMessage))
+    {
+        <div class="alert-success" role="status">@Model.StatusMessage</div>
+    }
+
+    <section class="section">
+        <div class="section-head">
+            <h2>Nieuwe aanmeldingen in behandeling</h2>
+            <span class="tag">@Model.PendingSubmissions.Count</span>
+        </div>
+
+        @if (Model.PendingSubmissions.Count == 0)
+        {
+            <p class="muted">Geen openstaande aanmeldingen op dit moment.</p>
+        }
+        else
+        {
+            <div class="portal-list">
+                @foreach (var sub in Model.PendingSubmissions)
+                {
+                    <article class="info-card portal-item">
+                        <div class="card-meta">
+                            <span class="eyebrow page-eyebrow">@sub.District · @sub.Category</span>
+                            <span class="status-pill status-pending">In behandeling</span>
+                        </div>
+                        <h3>@sub.Title</h3>
+                        <p>@sub.Description</p>
+                        @if (!string.IsNullOrEmpty(sub.OfficialDomain))
+                        {
+                            <p class="muted">Website: @sub.OfficialDomain</p>
+                        }
+                        @if (!string.IsNullOrEmpty(sub.ContactNote))
+                        {
+                            <p class="muted">Opmerking indiener: @sub.ContactNote</p>
+                        }
+                        <div class="mod-actions">
+                            <form method="post" asp-controller="AdminModeration" asp-action="ApproveSubmission" asp-route-id="@sub.Id" class="mod-form">
+                                <input type="text" name="moderatorNote" maxlength="400" placeholder="Optionele notitie bij goedkeuring">
+                                <button type="submit" class="button">Goedkeuren &amp; publiceren</button>
+                            </form>
+                            <form method="post" asp-controller="AdminModeration" asp-action="RejectSubmission" asp-route-id="@sub.Id" class="mod-form">
+                                <input type="text" name="moderatorNote" maxlength="400" placeholder="Reden van afwijzing (zichtbaar voor indiener)">
+                                <button type="submit" class="button-danger">Afwijzen</button>
+                            </form>
+                        </div>
+                    </article>
+                }
+            </div>
+        }
+    </section>
+
+    <section class="section">
+        <div class="section-head">
+            <h2>Eigenaarsclaims &amp; wijzigingsverzoeken</h2>
+            <span class="tag">@Model.PendingClaims.Count</span>
+        </div>
+
+        @if (Model.PendingClaims.Count == 0)
+        {
+            <p class="muted">Geen openstaande claims op dit moment.</p>
+        }
+        else
+        {
+            <div class="portal-list">
+                @foreach (var claim in Model.PendingClaims)
+                {
+                    <article class="info-card portal-item">
+                        <div class="card-meta">
+                            <span class="eyebrow page-eyebrow">@claim.EntrySlug · @claim.ClaimantRole</span>
+                            <span class="status-pill status-pending">In behandeling</span>
+                        </div>
+                        <p>@claim.ProposedChanges</p>
+                        <div class="mod-actions">
+                            <form method="post" asp-controller="AdminModeration" asp-action="ApproveClaim" asp-route-id="@claim.Id" class="mod-form">
+                                <input type="text" name="moderatorNote" maxlength="400" placeholder="Notitie bij goedkeuring">
+                                <button type="submit" class="button">Claim goedkeuren</button>
+                            </form>
+                            <form method="post" asp-controller="AdminModeration" asp-action="RejectClaim" asp-route-id="@claim.Id" class="mod-form">
+                                <input type="text" name="moderatorNote" maxlength="400" placeholder="Reden van afwijzing">
+                                <button type="submit" class="button-danger">Afwijzen</button>
+                            </form>
+                        </div>
+                    </article>
+                }
+            </div>
+        }
+    </section>
+
+    <section class="section">
+        <div class="section-head">
+            <h2>Recent auditlogboek</h2>
+            <span class="tag">@Model.RecentAuditEvents.Count</span>
+        </div>
+        @if (Model.RecentAuditEvents.Count == 0)
+        {
+            <p class="muted">Nog geen auditgebeurtenissen.</p>
+        }
+        else
+        {
+            <div class="audit-list">
+                @foreach (var ev in Model.RecentAuditEvents)
+                {
+                    <div class="audit-row">
+                        <span class="audit-action">@ev.Action</span>
+                        <span class="audit-summary">@ev.Summary</span>
+                        <span class="audit-time">@ev.CreatedUtc.ToString("yyyy-MM-dd HH:mm") UTC</span>
+                    </div>
+                }
+            </div>
+        }
+    </section>
+</section>

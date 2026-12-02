@@ -33,6 +33,7 @@ if (accountsPortalEnabled)
         options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
     });
     builder.Services.AddIdentityCore<ApplicationUser>()
+        .AddRoles<ApplicationRole>()
         .AddSignInManager<SignInManager<ApplicationUser>>();
     builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
         .AddCookie(IdentityConstants.ApplicationScheme, options =>
@@ -156,6 +157,46 @@ if (accountsPortalEnabled)
 app.UseMiddleware<CityContextMiddleware>();
 app.MapGet("/healthz", () => Results.Json(new { status = "ok" }));
 app.MapControllerRoute(name: "default", pattern: "{controller=Home}/{action=Index}/{id?}");
+if (accountsPortalEnabled)
+{
+    var bootstrapEmail = builder.Configuration["AccountsPortal:BootstrapLocalAdminEmail"];
+    var bootstrapSecret = builder.Configuration["AccountsPortal:BootstrapLocalAdminSecret"];
+    if (!string.IsNullOrWhiteSpace(bootstrapEmail) && !string.IsNullOrWhiteSpace(bootstrapSecret))
+    {
+        using var scope = app.Services.CreateScope();
+        var roles = scope.ServiceProvider.GetRequiredService<RoleManager<ApplicationRole>>();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        if (!await roles.RoleExistsAsync(HappyCity.Domain.PortalRoles.Admin))
+        {
+            await roles.CreateAsync(new ApplicationRole
+            {
+                Id = Guid.NewGuid(),
+                Name = HappyCity.Domain.PortalRoles.Admin
+            });
+        }
+
+        var existingAdmin = await users.FindByEmailAsync(bootstrapEmail.Trim());
+        if (existingAdmin is null)
+        {
+            var adminId = Guid.NewGuid();
+            var adminUser = new ApplicationUser
+            {
+                Id = adminId,
+                UserName = adminId.ToString("N"),
+                Email = bootstrapEmail.Trim(),
+                EmailConfirmed = true,
+                LockoutEnabled = true
+            };
+            var created = await users.CreateAsync(adminUser, bootstrapSecret);
+            if (created.Succeeded)
+                await users.AddToRoleAsync(adminUser, HappyCity.Domain.PortalRoles.Admin);
+        }
+        else if (!await users.IsInRoleAsync(existingAdmin, HappyCity.Domain.PortalRoles.Admin))
+        {
+            await users.AddToRoleAsync(existingAdmin, HappyCity.Domain.PortalRoles.Admin);
+        }
+    }
+}
 app.Run();
 
 // Entry point for real-pipeline integration tests.
