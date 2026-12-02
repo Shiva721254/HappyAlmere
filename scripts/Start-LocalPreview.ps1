@@ -137,14 +137,17 @@ ALTER DEFAULT PRIVILEGES FOR ROLE happy_owner IN SCHEMA public REVOKE ALL ON TAB
         --set="backup_secret=$($secretsMap['BACKUP_ROLE_SECRET'])" | Out-Null
     Assert-ExitZero 'bootstrap database roles'
 
-    $migText = [System.IO.File]::ReadAllText($migrationFile)
     $prevPgPass = $env:PGPASSWORD
     try {
         $env:PGPASSWORD = $secretsMap['SCHEMA_MIGRATOR_SECRET']
-        $migText | & docker exec -i -e PGPASSWORD -e 'PGOPTIONS=-c role=happy_owner' $pgContainer `
+        & docker cp $migrationFile "${pgContainer}:/tmp/migrations.sql" | Out-Null
+        Assert-ExitZero 'copy EF migration script into container'
+        & docker exec -e PGPASSWORD -e 'PGOPTIONS=-c role=happy_owner' $pgContainer `
             psql -X -v ON_ERROR_STOP=1 `
-            --dbname='host=localhost dbname=happyalmere user=happy_schema_migrator sslmode=verify-full sslrootcert=/var/lib/postgresql-tls/server.crt' | Out-Null
+            --dbname='host=localhost dbname=happyalmere user=happy_schema_migrator sslmode=verify-full sslrootcert=/var/lib/postgresql-tls/server.crt' `
+            -f /tmp/migrations.sql | Out-Null
         Assert-ExitZero 'apply idempotent EF migrations'
+        & docker exec $pgContainer rm -f /tmp/migrations.sql | Out-Null
     }
     finally {
         $env:PGPASSWORD = $prevPgPass
@@ -165,9 +168,12 @@ ALTER DEFAULT PRIVILEGES FOR ROLE happy_owner IN SCHEMA catalog, discovery REVOK
 
     if ($WithAlmereSeed) {
         Write-Host "    Loading 30 curated Almere R1 draft listings (seed-almere-r1-draft.sql)..." -ForegroundColor Yellow
-        $seedSql = [System.IO.File]::ReadAllText((Join-Path $deployDir 'seed-almere-r1-draft.sql'))
-        $seedSql | & docker exec -i $pgContainer psql -X -v ON_ERROR_STOP=1 -U happy_migrator -d happyalmere | Out-Null
+        $seedFile = Join-Path $deployDir 'seed-almere-r1-draft.sql'
+        & docker cp $seedFile "${pgContainer}:/tmp/seed-almere.sql" | Out-Null
+        Assert-ExitZero 'copy 30 Almere seed file into container'
+        & docker exec $pgContainer psql -X -v ON_ERROR_STOP=1 -U happy_migrator -d happyalmere -f /tmp/seed-almere.sql | Out-Null
         Assert-ExitZero 'load 30 Almere draft listings'
+        & docker exec $pgContainer rm -f /tmp/seed-almere.sql | Out-Null
     }
 
     Write-Host "4/4 Building and starting non-root .NET 10 web container on http://localhost:$Port ..." -ForegroundColor Cyan
