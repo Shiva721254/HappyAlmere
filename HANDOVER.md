@@ -1,5 +1,22 @@
 # HappyAlmere implementation handover
 
+## R1-rc3 Local Release-Ready Handover (2 December 2026)
+
+This section supersedes prior candidate-status statements below; all historical handovers and retained failure records remain preserved verbatim below.
+
+- **Current `main` HEAD prior to this sync:** `52fe700` (tags: `r1-rc1` @ `a38107d`, `r1-rc2` @ `9d366ce`)
+- **Protected `develop` unchanged:** `c2964eeff4232dd1f925c63af06f8c97c751b161`
+- **Integrated milestones since `r1-rc1` (PRs #55–#61, all green on GitHub CI):**
+  1. **PR #55 (`672e392`) & PR #56 (`7b77bf6`):** Synced `r1-rc1` status docs and added 1-command local Docker CI (`scripts/Run-LocalCi.ps1`).
+  2. **PR #3 (`a38107d`, tag `r1-rc1`):** Owner-approved promotion of `integration/ha-001-v02` into protected `main`.
+  3. **PR #57 (`d3bf063`):** Isolated loopback local preview (`scripts/Start-LocalPreview.ps1` on `http://localhost:8088`) + opt-in curated Almere draft seed (`infrastructure/deploy/seed-almere-r1-draft.sql`).
+  4. **PR #58 (`9d366ce`, tag `r1-rc2`):** Clickable `/ontdek/{slug}` detail pages with related cards, dynamic Almere stadsdeel filter (`/?district=...`), and live Dutch FTS relevance ranking on `/`.
+  5. **PR #59 (`4e80dab`):** `/Home/Over` (`/over`), complete AVG/GDPR `Privacy.cshtml` + `#correctie` takedown section (`info@happyalmere.nl`), `Business.cshtml` FAQ, branded Dutch `404` page, SVG favicon (`/favicon.svg`), and `R1PolishTrustTests`.
+  6. **PR #60 (`649b8ba`):** Category visual palettes, strictly allowlisted official website buttons on `/ontdek/{slug}` (`DiscoveryPresentation`), hero quick-search chips, enriched Almere copy, and `R1VisualContentPolishTests`.
+  7. **PR #61 (`52fe700`):** 15 context-matched inline vector SVG venue icons (`_VenueIcon.cshtml`), warm sunlit card palette with frosted medallions, and UTF-8 `docker cp` SQL loading in `Start-LocalPreview.ps1`.
+- **Current final local polish (`feature/r1-rc3-final-polish`):** 3-way filter preservation (`q` + `category` + `district`), Dutch `<meta name="description">` & OpenGraph tags, expanded 34 Almere venues covering all stadsdelen (including `Almere Poort` & `Almere Oosterwold`), and synced `r1-rc3` documentation.
+- **Next step when owner is ready:** Provision staging host (`HA-009`: STRATO `happyalmere.nl` DNS + EU Docker host in Amsterdam), run off-box backup/restore drill, validate with real Almere users (`R01–R03`), and complete production release gates (`G01–G15` / `DEF-01–08`).
+
 ## R1-rc1 Engineering Complete Handover (23 November 2026)
 
 This section supersedes prior candidate-status statements below; all historical handovers and retained failure records remain preserved verbatim below.

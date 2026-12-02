@@ -3,6 +3,7 @@
 @{
     ViewData["Title"] = Model.Item.Title;
     var presentation = DiscoveryPresentation.ExtractSource(Model.Item.Description);
+    ViewData["Description"] = presentation.CleanDescription;
     var artClass = DiscoveryPresentation.CategoryArtClass(Model.Item.Category);
     var categoryLabel = DiscoveryPresentation.CategoryDisplayName(Model.Item.Category);
     var iconKey = DiscoveryPresentation.ResolveIconKey(Model.Item);
