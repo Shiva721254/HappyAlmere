@@ -134,7 +134,9 @@ try {
         $districts = repo_list_districts($pdo);
         $items = repo_search_entries($pdo, $category, $district, $query);
 
-        render_layout('Haal meer uit jouw Almere', view_home($items, $districts, $category, $district, $query));
+        render_layout('Haal meer uit jouw Almere', view_home($items, $districts, $category, $district, $query), [
+            'canonical_path' => '/',
+        ]);
         exit;
     }
 
@@ -152,6 +154,7 @@ try {
 
         render_layout((string) $item['title'], view_detail($item, $related, $isFavorite), [
             'description' => $src['clean'],
+            'canonical_path' => '/ontdek/' . rawurlencode($slug),
         ]);
         exit;
     }
@@ -160,18 +163,21 @@ try {
     if (in_array(strtolower($path), ['/over', '/home/over'], true) && ($method === 'GET' || $method === 'HEAD')) {
         render_layout('Over HappyAlmere', view_over(), [
             'description' => 'Lees hoe HappyAlmere als onafhankelijke, privacyvriendelijke stadsgids lokale plekken in alle stadsdelen van Almere verzamelt.',
+            'canonical_path' => '/over',
         ]);
         exit;
     }
     if (in_array(strtolower($path), ['/ondernemers', '/home/business'], true) && ($method === 'GET' || $method === 'HEAD')) {
         render_layout('Voor ondernemers', view_business(), [
             'description' => 'Gratis, onafhankelijke zichtbaarheid voor Almeerse ondernemers op HappyAlmere — zonder advertenties, spam of abonnementen.',
+            'canonical_path' => '/ondernemers',
         ]);
         exit;
     }
     if (in_array(strtolower($path), ['/privacy', '/home/privacy'], true) && ($method === 'GET' || $method === 'HEAD')) {
         render_layout('Privacy', view_privacy(), [
             'description' => 'Privacy- en correctiebeleid van HappyAlmere: geen trackingcookies, volledige AVG-transparantie en gratis correcties of verwijdering.',
+            'canonical_path' => '/privacy',
         ]);
         exit;
     }

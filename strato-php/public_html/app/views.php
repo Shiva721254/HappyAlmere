@@ -14,6 +14,10 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
     $robotsMeta = $allowIndexing ? 'index,follow' : 'noindex,nofollow';
     $portalOn = (bool) ($cfg['portal_enabled'] ?? true);
     $cssVer = @filemtime(__DIR__ . '/../assets/css/site.css') ?: 1;
+    $canonicalUrl = null;
+    if (empty($opts['noindex']) && !empty($opts['canonical_path']) && is_string($opts['canonical_path'])) {
+        $canonicalUrl = rtrim((string) $cfg['site_url'], '/') . $opts['canonical_path'];
+    }
     ?>
 <!doctype html>
 <html lang="nl">
@@ -22,6 +26,10 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="<?= e($robotsMeta) ?>">
     <meta name="description" content="<?= e($description) ?>">
+    <?php if ($canonicalUrl !== null): ?>
+    <link rel="canonical" href="<?= e($canonicalUrl) ?>">
+    <meta property="og:url" content="<?= e($canonicalUrl) ?>">
+    <?php endif; ?>
     <meta property="og:site_name" content="HappyAlmere">
     <meta property="og:locale" content="nl_NL">
     <meta property="og:type" content="website">
@@ -236,19 +244,31 @@ function view_detail(array $item, array $related, bool $isFavorite): string
     $iconKey = happy_resolve_icon_key($item);
     $svg = happy_render_venue_icon_svg($iconKey);
     $slug = (string) $item['slug'];
+    $baseUrl = rtrim((string) ($cfg['site_url'] ?? 'https://happyalmere.nl'), '/');
+    $detailCanonical = $baseUrl . '/ontdek/' . rawurlencode($slug);
 
     ob_start();
     ?>
 <section class="wrap section detail-page">
-    <nav class="detail-breadcrumb" aria-label="Broodkruimelpad">
-        <a href="/">← Terug naar overzicht</a>
+    <nav class="detail-breadcrumb" aria-label="Broodkruimelpad" itemscope itemtype="https://schema.org/BreadcrumbList">
+        <span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+            <a itemprop="item" href="/"><span itemprop="name">← Terug naar overzicht</span></a>
+            <meta itemprop="position" content="1">
+        </span>
         <span aria-hidden="true">·</span>
-        <a href="<?= e(happy_build_query_url(['category' => $item['category']])) ?>"><?= e($catLabel) ?></a>
+        <span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+            <a itemprop="item" href="<?= e(happy_build_query_url(['category' => $item['category']])) ?>"><span itemprop="name"><?= e($catLabel) ?></span></a>
+            <meta itemprop="position" content="2">
+        </span>
         <span aria-hidden="true">·</span>
-        <a href="<?= e(happy_build_query_url(['district' => $item['district']])) ?>"><?= e($item['district']) ?></a>
+        <span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+            <a itemprop="item" href="<?= e(happy_build_query_url(['district' => $item['district']])) ?>"><span itemprop="name"><?= e($item['district']) ?></span></a>
+            <meta itemprop="position" content="3">
+        </span>
     </nav>
 
-    <article class="detail-card">
+    <article class="detail-card" itemscope itemtype="https://schema.org/Place">
+        <meta itemprop="url" content="<?= e($detailCanonical) ?>">
         <div class="detail-art <?= e($artClass) ?>" aria-hidden="true">
             <span class="art-badge detail-art-badge" data-icon="<?= e($iconKey) ?>"><?= $svg ?></span>
         </div>
@@ -257,8 +277,13 @@ function view_detail(array $item, array $related, bool $isFavorite): string
                 <a class="detail-pill" href="<?= e(happy_build_query_url(['district' => $item['district']])) ?>"><?= e($item['district']) ?></a>
                 <a class="detail-pill" href="<?= e(happy_build_query_url(['category' => $item['category']])) ?>"><?= e($catLabel) ?></a>
             </div>
-            <h1><?= e($item['title']) ?></h1>
-            <p class="detail-description"><?= e($src['clean']) ?></p>
+            <h1 itemprop="name"><?= e($item['title']) ?></h1>
+            <p class="detail-description" itemprop="description"><?= e($src['clean']) ?></p>
+            <div itemprop="address" itemscope itemtype="https://schema.org/PostalAddress">
+                <meta itemprop="addressLocality" content="Almere">
+                <meta itemprop="addressRegion" content="Flevoland">
+                <meta itemprop="addressCountry" content="NL">
+            </div>
             <div class="detail-notice">
                 <p class="muted">Onafhankelijke lokale vermelding zonder betaalde plaatsing of tracking. Controleer altijd actuele openingstijden via de officiële bron.</p>
                 <p class="detail-correction">
@@ -271,7 +296,7 @@ function view_detail(array $item, array $related, bool $isFavorite): string
             </div>
             <div class="detail-actions">
                 <?php if ($src['url'] !== null && $src['domain'] !== null): ?>
-                    <a class="button" href="<?= e($src['url']) ?>" target="_blank" rel="noopener noreferrer">Officiële website (<?= e($src['domain']) ?>) ↗</a>
+                    <a class="button" itemprop="sameAs" href="<?= e($src['url']) ?>" target="_blank" rel="noopener noreferrer">Officiële website (<?= e($src['domain']) ?>) ↗</a>
                     <a class="button-secondary" href="<?= e(happy_build_query_url(['district' => $item['district']])) ?>">Meer in <?= e($item['district']) ?></a>
                 <?php else: ?>
                     <a class="button" href="<?= e(happy_build_query_url(['district' => $item['district']])) ?>">Meer in <?= e($item['district']) ?></a>

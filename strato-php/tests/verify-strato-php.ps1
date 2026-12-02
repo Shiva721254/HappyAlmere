@@ -53,17 +53,32 @@ $cfgCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/app/config.example.ph
 Assert-True ($appCode -eq '403') "/app/bootstrap.php blocked (403)"
 Assert-True ($cfgCode -eq '403') "/app/config.example.php blocked (403)"
 
-# 3. R1 Public routes, 34 spots, SVG icons, 3-way filters, detail official link, 404, robots, sitemap
+# 3. R1 Public routes, 34 spots, SVG icons, 3-way filters, detail official link, SEO canonical/Microdata, www 301, 404, robots, sitemap
+$wwwRaw = (curl.exe -sS -i -H "Host: www.happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+Assert-True ($wwwRaw -match 'HTTP/1\.[01] 301') "www.happyalmere.nl redirects with 301 permanent redirect"
+Assert-True ($wwwRaw -match 'Location:\s*https://happyalmere\.nl/ontdek/kunstlinie-almere') "www 301 preserves path to apex https://happyalmere.nl"
+
 $homeHtml = (curl.exe -sS "$BaseUrl/") -join "`n"
 Assert-True ($homeHtml -match '34 plekken') "Home renders all 34 Almere spots"
 Assert-True ($homeHtml -match 'class="venue-icon"') "Home renders inline SVG icons"
 Assert-True ($homeHtml -match 'Almere Oosterwold') "Home includes Almere Oosterwold district"
+Assert-True ($homeHtml -match '<link rel="canonical" href="http://localhost:8089/">') "Home renders canonical link"
+Assert-True ($homeHtml -match '<meta property="og:url" content="http://localhost:8089/">') "Home renders og:url"
+Assert-True (-not ($homeHtml -match '<script')) "Home has zero <script> tags (strict zero-JS CSP)"
 
 $detailHtml = (curl.exe -sS "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
 Assert-True ($detailHtml -match 'href="https://kunstlinie\.nl"') "Detail page renders allowlisted official link"
+Assert-True ($detailHtml -match '<link rel="canonical" href="http://localhost:8089/ontdek/kunstlinie-almere">') "Detail renders self-canonical link"
+Assert-True ($detailHtml -match 'itemtype="https://schema\.org/Place"') "Detail renders Schema.org Place Microdata"
+Assert-True ($detailHtml -match 'itemtype="https://schema\.org/BreadcrumbList"') "Detail renders Schema.org BreadcrumbList Microdata"
+Assert-True ($detailHtml -match 'itemtype="https://schema\.org/PostalAddress"') "Detail renders Schema.org PostalAddress Microdata"
 
 $searchHtml = (curl.exe -sS "$BaseUrl/?q=wandelen") -join "`n"
 Assert-True ($searchHtml -match 'Stadslandgoed De Kemphaan') "Search ?q=wandelen finds Kemphaan"
+Assert-True ($searchHtml -match '<link rel="canonical" href="http://localhost:8089/">') "Filtered search canonicalizes to / (prevents duplicate crawl traps)"
+
+$loginHtml = (curl.exe -sS "$BaseUrl/account/login") -join "`n"
+Assert-True (-not ($loginHtml -match '<link rel="canonical"')) "Private /account/login omits public canonical tag"
 
 $filteredHtml = (curl.exe -sS "$BaseUrl/?category=eten&district=Almere+Haven") -join "`n"
 Assert-True ($filteredHtml -match 'Restaurant Bakboord') "Combined category + district filter works"

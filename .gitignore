@@ -21,3 +21,5 @@ HappyAlmere_V0.1_MVC/HappyAlmere_Master_Business_Plan.pdf
 *.backup
 **/globals-no-passwords.sql
 strato-php/public_html/app/config.local.php
+strato-php/public_html/google*.html
+*.sql.gz
