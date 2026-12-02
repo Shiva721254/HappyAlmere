@@ -16,8 +16,12 @@ services:
       TrustedLocalCities__localhost: almere
       CityResolution__AllowLiveDomains: "false"
       TrustedProxy__Enabled: "false"
-      IdentityFoundation__Enabled: "false"
+      IdentityFoundation__Enabled: ${HAPPYCITY_IDENTITY_ENABLED:-false}
+      AccountsPortal__Enabled: ${HAPPYCITY_PORTAL_ENABLED:-false}
+      AccountsPortal__AllowHttpLoopbackCookie: ${HAPPYCITY_PORTAL_ENABLED:-false}
       ConnectionStrings__HappyCity: ${HAPPYCITY_RUNTIME_CONNECTION:?Set VerifyFull happy_app connection string}
+      ConnectionStrings__HappyCityIdentity: ${HAPPYCITY_IDENTITY_CONNECTION:-}
+      ConnectionStrings__HappyCityPortal: ${HAPPYCITY_PORTAL_CONNECTION:-}
     volumes:
       - postgres-tls:/var/lib/postgresql-tls:ro
       - web-keys:/home/app/.aspnet/DataProtection-Keys

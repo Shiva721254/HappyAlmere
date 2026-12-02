@@ -1,5 +1,6 @@
 @model HappyCity.Web.ViewModels.DiscoveryDetailViewModel
 @using HappyCity.Web.ViewModels
+@inject HappyCity.Application.Portal.IPortalFeature PortalFeature
 @{
     ViewData["Title"] = Model.Item.Title;
     var presentation = DiscoveryPresentation.ExtractSource(Model.Item.Description);
@@ -44,6 +45,22 @@
                 else
                 {
                     <a class="button" asp-action="Index" asp-route-district="@Model.Item.District">Meer in @Model.Item.District</a>
+                }
+                @if (PortalFeature.IsEnabled && !string.IsNullOrEmpty(Model.Item.Slug))
+                {
+                    if (User.Identity?.IsAuthenticated == true)
+                    {
+                        <form method="post" asp-controller="Account" asp-action="ToggleFavorite" asp-route-slug="@Model.Item.Slug" class="favorite-form">
+                            <input type="hidden" name="returnUrl" value="/ontdek/@Model.Item.Slug">
+                            <button type="submit" class="btn-favorite @(Model.IsFavorite ? "is-saved" : null)">
+                                @(Model.IsFavorite ? "♥ Bewaard in favorieten" : "♡ Bewaar als favoriet")
+                            </button>
+                        </form>
+                    }
+                    else
+                    {
+                        <a class="btn-favorite" asp-controller="Account" asp-action="Login" asp-route-returnUrl="/ontdek/@Model.Item.Slug">♡ Log in om te bewaren</a>
+                    }
                 }
                 <a class="reset-link" asp-action="Index">Alle plekken in Almere</a>
             </div>

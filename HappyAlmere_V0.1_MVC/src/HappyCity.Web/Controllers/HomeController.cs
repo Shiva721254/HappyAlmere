@@ -1,4 +1,6 @@
+using System.Security.Claims;
 using HappyCity.Application;
+using HappyCity.Application.Portal;
 using HappyCity.Domain;
 using HappyCity.Web.ViewModels;
 using HappyCity.Web.CityContext;
@@ -7,7 +9,11 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace HappyCity.Web.Controllers;
 
-public sealed class HomeController(IDiscoveryService discovery, ICityContext city) : Controller
+public sealed class HomeController(
+    IDiscoveryService discovery,
+    ICityContext city,
+    IPortalFeature portalFeature,
+    IServiceProvider services) : Controller
 {
     [HttpGet, EnableRateLimiting("search"), CityScoped]
     public async Task<IActionResult> Index(string? category, string? q, string? district, CancellationToken cancellationToken, string? cursor = null)
@@ -53,7 +59,19 @@ public sealed class HomeController(IDiscoveryService discovery, ICityContext cit
             .Take(3)
             .ToArray();
 
-        return View(new DiscoveryDetailViewModel(item, related));
+        var isFavorite = false;
+        if (portalFeature.IsEnabled && User.Identity?.IsAuthenticated == true)
+        {
+            var rawId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (Guid.TryParse(rawId, out var userId))
+            {
+                var favorites = services.GetService<IFavoriteRepository>();
+                if (favorites is not null)
+                    isFavorite = await favorites.IsFavoriteAsync(userId, city.CitySlug, item.Slug, cancellationToken);
+            }
+        }
+
+        return View(new DiscoveryDetailViewModel(item, related, isFavorite));
     }
 
     [HttpGet("/Home/Over"), HttpGet("/over")]
