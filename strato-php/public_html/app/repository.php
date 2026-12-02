@@ -307,3 +307,115 @@ function repo_decide_claim(PDO $pdo, int $id, int $adminUserId, string $decision
     }
     return $ok;
 }
+
+function repo_admin_list_entries(PDO $pdo, ?string $query, string $visibility = 'all'): array
+{
+    $where = ['1=1'];
+    $params = [];
+
+    if ($visibility === 'published') {
+        $where[] = 'is_published = 1';
+    } elseif ($visibility === 'hidden') {
+        $where[] = 'is_published = 0';
+    }
+
+    if ($query !== null && $query !== '') {
+        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $query) . '%';
+        $where[] = '(title LIKE ? OR slug LIKE ? OR district LIKE ? OR category LIKE ?)';
+        $params[] = $like;
+        $params[] = $like;
+        $params[] = $like;
+        $params[] = $like;
+    }
+
+    $sql = 'SELECT id, slug, category, title, description, district, is_published, created_at '
+        . 'FROM discovery_entries WHERE ' . implode(' AND ', $where)
+        . ' ORDER BY is_published DESC, id DESC LIMIT 250';
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    return $stmt->fetchAll();
+}
+
+function repo_admin_find_entry(PDO $pdo, int $id): ?array
+{
+    $stmt = $pdo->prepare('SELECT id, slug, category, title, description, district, is_published FROM discovery_entries WHERE id = ? LIMIT 1');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+function repo_admin_compose_description(string $cleanDescription, ?string $officialDomain): string
+{
+    $clean = trim($cleanDescription);
+    $domain = trim((string) ($officialDomain ?? ''));
+    if ($domain !== '' && happy_is_valid_public_domain($domain)) {
+        return rtrim($clean, '.') . '. Bron: ' . strtolower($domain) . '.';
+    }
+    return $clean;
+}
+
+function repo_admin_create_entry(
+    PDO $pdo,
+    int $adminUserId,
+    string $title,
+    string $category,
+    string $district,
+    string $cleanDescription,
+    ?string $officialDomain,
+    bool $isPublished
+): string {
+    $baseSlug = happy_slugify($title);
+    $slug = $baseSlug;
+    $suffix = 2;
+    while (true) {
+        $check = $pdo->prepare('SELECT 1 FROM discovery_entries WHERE slug = ? LIMIT 1');
+        $check->execute([$slug]);
+        if (!$check->fetchColumn()) {
+            break;
+        }
+        $slug = substr($baseSlug, 0, 88) . '-' . $suffix;
+        $suffix++;
+    }
+
+    $fullDesc = repo_admin_compose_description($cleanDescription, $officialDomain);
+    $pdo->prepare(
+        'INSERT INTO discovery_entries (slug, category, title, description, district, is_published) VALUES (?, ?, ?, ?, ?, ?)'
+    )->execute([$slug, $category, $title, $fullDesc, $district, $isPublished ? 1 : 0]);
+
+    repo_record_audit($pdo, $adminUserId, 'entry.created', 'Plek toegevoegd door beheerder: ' . $title . ' (/ontdek/' . $slug . ')');
+    return $slug;
+}
+
+function repo_admin_update_entry(
+    PDO $pdo,
+    int $adminUserId,
+    int $id,
+    string $title,
+    string $category,
+    string $district,
+    string $cleanDescription,
+    ?string $officialDomain,
+    bool $isPublished
+): bool {
+    $fullDesc = repo_admin_compose_description($cleanDescription, $officialDomain);
+    $stmt = $pdo->prepare(
+        'UPDATE discovery_entries SET title = ?, category = ?, district = ?, description = ?, is_published = ? WHERE id = ?'
+    );
+    $stmt->execute([$title, $category, $district, $fullDesc, $isPublished ? 1 : 0, $id]);
+    repo_record_audit($pdo, $adminUserId, 'entry.updated', 'Plek #' . $id . ' bijgewerkt: ' . $title);
+    return true;
+}
+
+function repo_admin_toggle_published(PDO $pdo, int $adminUserId, int $id): ?bool
+{
+    $entry = repo_admin_find_entry($pdo, $id);
+    if ($entry === null) {
+        return null;
+    }
+    $newState = ((int) $entry['is_published']) === 1 ? 0 : 1;
+    $pdo->prepare('UPDATE discovery_entries SET is_published = ? WHERE id = ?')->execute([$newState, $id]);
+    $action = $newState === 1 ? 'entry.published' : 'entry.unpublished';
+    $verb = $newState === 1 ? 'gepubliceerd' : 'verborgen';
+    repo_record_audit($pdo, $adminUserId, $action, 'Plek ' . $verb . ': ' . $entry['title'] . ' (' . $entry['slug'] . ')');
+    return $newState === 1;
+}

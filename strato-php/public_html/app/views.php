@@ -580,6 +580,7 @@ function view_account(array $user, array $favorites, ?string $status, ?string $e
             <a class="button" href="/portal">Ondernemersportaal</a>
             <?php if ($user['role'] === 'admin'): ?>
                 <a class="button-secondary" href="/admin/moderatie">Moderatie-wachtrij</a>
+                <a class="button-secondary" href="/admin/plekken">Beheer plekken</a>
             <?php endif; ?>
             <a class="button-secondary" href="/">Ontdek Almere</a>
             <form method="post" action="/account/logout" class="inline-form">
@@ -860,6 +861,7 @@ function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $
             <p class="muted">Beoordeel ingediende plekken en wijzigingsverzoeken. Goedgekeurde aanmeldingen verschijnen direct op HappyAlmere.</p>
         </div>
         <div class="page-actions">
+            <a class="button" href="/admin/plekken">Beheer alle plekken</a>
             <a class="button-secondary" href="/portal">Ondernemersportaal</a>
             <a class="button-secondary" href="/account">Mijn account</a>
         </div>
@@ -961,6 +963,148 @@ function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $
             </div>
         <?php endif; ?>
     </section>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_admin_entries(array $entries, ?string $query, string $visibility, ?string $status): string
+{
+    $csrf = happy_csrf_token();
+    $count = count($entries);
+    ob_start();
+    ?>
+<section class="wrap section">
+    <div class="account-header">
+        <div>
+            <p class="eyebrow page-eyebrow">Beheerder · Inhoudsbeheer</p>
+            <h1>Beheer Almeerse plekken</h1>
+            <p class="muted">Voeg nieuwe plekken toe, pas teksten aan bij correctieverzoeken of verberg een vermelding met één klik.</p>
+        </div>
+        <div class="page-actions">
+            <a class="button" href="/admin/plekken/nieuw">+ Nieuwe plek toevoegen</a>
+            <a class="button-secondary" href="/admin/moderatie">Moderatie-wachtrij</a>
+            <a class="button-secondary" href="/account">Mijn account</a>
+        </div>
+    </div>
+
+    <?php if ($status): ?><div class="alert-success" role="status"><?= e($status) ?></div><?php endif; ?>
+
+    <form method="get" action="/admin/plekken" class="mod-form" role="search">
+        <input type="text" name="q" maxlength="100" value="<?= e($query) ?>" placeholder="Zoek op titel, slug, wijk of categorie">
+        <select name="status" aria-label="Filter op zichtbaarheid">
+            <option value="all" <?= $visibility === 'all' ? 'selected' : '' ?>>Alle statussen</option>
+            <option value="published" <?= $visibility === 'published' ? 'selected' : '' ?>>Alleen live</option>
+            <option value="hidden" <?= $visibility === 'hidden' ? 'selected' : '' ?>>Alleen verborgen</option>
+        </select>
+        <button type="submit" class="button">Filteren</button>
+        <?php if (($query !== null && $query !== '') || $visibility !== 'all'): ?>
+            <a class="reset-link" href="/admin/plekken">Reset</a>
+        <?php endif; ?>
+    </form>
+
+    <section class="section">
+        <div class="section-head">
+            <h2>Vermeldingen</h2>
+            <span class="tag"><?= $count ?> <?= $count === 1 ? 'plek' : 'plekken' ?></span>
+        </div>
+
+        <?php if ($count === 0): ?>
+            <p class="muted">Geen vermeldingen gevonden voor dit filter.</p>
+        <?php else: ?>
+            <div class="portal-list">
+                <?php foreach ($entries as $entry): ?>
+                    <?php
+                        $isPub = ((int) $entry['is_published']) === 1;
+                        $src = happy_extract_source($entry['description'] ?? '');
+                    ?>
+                    <article class="info-card portal-item">
+                        <div class="card-meta">
+                            <span class="eyebrow page-eyebrow"><?= e($entry['district']) ?> · <?= e(happy_category_display_name($entry['category'])) ?></span>
+                            <span class="status-pill <?= $isPub ? 'status-approved' : 'status-withdrawn' ?>"><?= $isPub ? 'Live' : 'Verborgen' ?></span>
+                        </div>
+                        <h3><?= e($entry['title']) ?></h3>
+                        <p><?= e($src['clean']) ?></p>
+                        <p class="muted">Slug: <code>/ontdek/<?= e($entry['slug']) ?></code><?= $src['domain'] ? ' · Bron: ' . e($src['domain']) : '' ?></p>
+                        <div class="page-actions">
+                            <a class="button-secondary" href="/admin/plekken/<?= (int) $entry['id'] ?>/bewerken">Bewerken</a>
+                            <?php if ($isPub): ?>
+                                <a class="reset-link" href="/ontdek/<?= rawurlencode($entry['slug']) ?>">Bekijk live →</a>
+                            <?php endif; ?>
+                            <form method="post" action="/admin/plekken/<?= (int) $entry['id'] ?>/zichtbaarheid" class="inline-form">
+                                <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+                                <button type="submit" class="link-button"><?= $isPub ? 'Verbergen (unpublish)' : 'Weer live zetten' ?></button>
+                            </form>
+                        </div>
+                    </article>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </section>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_admin_entry_form(?int $entryId, array $input, ?string $error): string
+{
+    $csrf = happy_csrf_token();
+    $cats = happy_valid_categories();
+    $districts = happy_valid_districts();
+    $isEdit = $entryId !== null;
+    $action = $isEdit ? '/admin/plekken/' . $entryId . '/bewerken' : '/admin/plekken/nieuw';
+    $checked = !array_key_exists('isPublished', $input) || !empty($input['isPublished']);
+    ob_start();
+    ?>
+<section class="wrap section">
+    <div class="auth-card portal-form-card">
+        <p class="eyebrow page-eyebrow">Beheerder · Inhoudsbeheer</p>
+        <h1><?= $isEdit ? 'Vermelding bewerken' : 'Nieuwe plek toevoegen' ?></h1>
+        <p class="muted">Wijzigingen worden direct opgeslagen en gelogd in het auditlogboek.</p>
+        <?php if ($error): ?><div class="alert-error" role="alert"><?= e($error) ?></div><?php endif; ?>
+        <form method="post" action="<?= e($action) ?>" class="stack-form">
+            <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+            <div class="form-field">
+                <label for="title">Naam van de plek</label>
+                <input id="title" name="title" type="text" required minlength="3" maxlength="180" value="<?= e($input['title'] ?? '') ?>">
+            </div>
+            <div class="form-field">
+                <label for="category">Categorie</label>
+                <select id="category" name="category" required>
+                    <?php foreach ($cats as $key => $label): ?>
+                        <option value="<?= e($key) ?>" <?= ($input['category'] ?? '') === $key ? 'selected' : '' ?>><?= e($label) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="form-field">
+                <label for="district">Stadsdeel in Almere</label>
+                <select id="district" name="district" required>
+                    <?php foreach ($districts as $dist): ?>
+                        <option value="<?= e($dist) ?>" <?= ($input['district'] ?? '') === $dist ? 'selected' : '' ?>><?= e($dist) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="form-field">
+                <label for="description">Feitelijke Nederlandse beschrijving</label>
+                <textarea id="description" name="description" required minlength="20" maxlength="800"><?= e($input['description'] ?? '') ?></textarea>
+                <span class="field-hint">Zonder "Bron: ..." — vul het officiële domein apart in hieronder.</span>
+            </div>
+            <div class="form-field">
+                <label for="officialDomain">Officiële website (optioneel, alleen domeinnaam)</label>
+                <input id="officialDomain" name="officialDomain" type="text" maxlength="100" placeholder="bijvoorbeeld: almere.nl" value="<?= e($input['officialDomain'] ?? '') ?>">
+            </div>
+            <div class="form-field">
+                <label>
+                    <input type="checkbox" name="isPublished" value="1" <?= $checked ? 'checked' : '' ?>>
+                    Direct publiek zichtbaar op HappyAlmere (inclusief sitemap.xml)
+                </label>
+            </div>
+            <div class="page-actions">
+                <button type="submit" class="button"><?= $isEdit ? 'Wijzigingen opslaan' : 'Plek opslaan' ?></button>
+                <a class="reset-link" href="/admin/plekken">Terug naar overzicht</a>
+            </div>
+        </form>
+    </div>
 </section>
     <?php
     return (string) ob_get_clean();

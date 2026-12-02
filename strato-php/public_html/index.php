@@ -560,6 +560,136 @@ try {
         }
     }
 
+    // 12. R3+ Admin Listing Management (strictly Admin role)
+    if (str_starts_with($path, '/admin/plekken')) {
+        require_portal_enabled($cfg);
+        $user = require_auth($path);
+        if ($user['role'] !== 'admin') {
+            send_403();
+        }
+
+        if ($path === '/admin/plekken' && $method === 'GET') {
+            $rawQ = isset($_GET['q']) ? trim((string) $_GET['q']) : null;
+            $q = ($rawQ !== null && $rawQ !== '') ? mb_substr($rawQ, 0, 100, 'UTF-8') : null;
+            $rawVis = strtolower(trim((string) ($_GET['status'] ?? 'all')));
+            $vis = in_array($rawVis, ['all', 'published', 'hidden'], true) ? $rawVis : 'all';
+            $entries = repo_admin_list_entries($pdo, $q, $vis);
+            render_layout('Beheer plekken', view_admin_entries($entries, $q, $vis, happy_flash_get('status')), ['noindex' => true]);
+            exit;
+        }
+
+        if ($path === '/admin/plekken/nieuw') {
+            if ($method === 'GET') {
+                render_layout('Nieuwe plek toevoegen', view_admin_entry_form(null, ['isPublished' => true], null), ['noindex' => true]);
+                exit;
+            }
+            if ($method === 'POST') {
+                require_csrf_or_400();
+                $input = [
+                    'title' => trim((string) ($_POST['title'] ?? '')),
+                    'category' => strtolower(trim((string) ($_POST['category'] ?? ''))),
+                    'district' => trim((string) ($_POST['district'] ?? '')),
+                    'description' => trim((string) ($_POST['description'] ?? '')),
+                    'officialDomain' => strtolower(trim((string) ($_POST['officialDomain'] ?? ''))),
+                    'isPublished' => isset($_POST['isPublished']),
+                ];
+                $err = null;
+                $domain = null;
+                if (mb_strlen($input['title'], 'UTF-8') < 3 || mb_strlen($input['title'], 'UTF-8') > 180) {
+                    $err = 'Geef een geldige titel op (3 tot 180 tekens).';
+                } elseif (!array_key_exists($input['category'], happy_valid_categories())) {
+                    $err = 'Kies een geldige categorie.';
+                } elseif (!in_array($input['district'], happy_valid_districts(), true)) {
+                    $err = 'Kies een geldig stadsdeel.';
+                } elseif (mb_strlen($input['description'], 'UTF-8') < 20 || mb_strlen($input['description'], 'UTF-8') > 800) {
+                    $err = 'Geef een beschrijving op van 20 tot 800 tekens.';
+                } elseif ($input['officialDomain'] !== '') {
+                    $cleanDom = preg_replace('#^https?://#i', '', $input['officialDomain']) ?? '';
+                    $cleanDom = rtrim(explode('/', $cleanDom)[0], '.');
+                    if (!happy_is_valid_public_domain($cleanDom)) {
+                        $err = 'Vul alleen een geldige domeinnaam in (bijv. almere.nl).';
+                    } else {
+                        $domain = $cleanDom;
+                    }
+                }
+                if ($err !== null) {
+                    render_layout('Nieuwe plek toevoegen', view_admin_entry_form(null, $input, $err), ['noindex' => true]);
+                    exit;
+                }
+                $slug = repo_admin_create_entry($pdo, (int) $user['id'], $input['title'], $input['category'], $input['district'], $input['description'], $domain, $input['isPublished']);
+                happy_flash_set('status', 'Nieuwe plek opgeslagen (/ontdek/' . $slug . ').');
+                happy_redirect('/admin/plekken');
+            }
+        }
+
+        if (preg_match('#^/admin/plekken/(\d+)/bewerken$#', $path, $m)) {
+            $entryId = (int) $m[1];
+            $existing = repo_admin_find_entry($pdo, $entryId);
+            if ($existing === null) {
+                send_404();
+            }
+            if ($method === 'GET') {
+                $src = happy_extract_source($existing['description'] ?? '');
+                $prefill = [
+                    'title' => $existing['title'],
+                    'category' => $existing['category'],
+                    'district' => $existing['district'],
+                    'description' => $src['clean'],
+                    'officialDomain' => $src['domain'] ?? '',
+                    'isPublished' => ((int) $existing['is_published']) === 1,
+                ];
+                render_layout('Vermelding bewerken', view_admin_entry_form($entryId, $prefill, null), ['noindex' => true]);
+                exit;
+            }
+            if ($method === 'POST') {
+                require_csrf_or_400();
+                $input = [
+                    'title' => trim((string) ($_POST['title'] ?? '')),
+                    'category' => strtolower(trim((string) ($_POST['category'] ?? ''))),
+                    'district' => trim((string) ($_POST['district'] ?? '')),
+                    'description' => trim((string) ($_POST['description'] ?? '')),
+                    'officialDomain' => strtolower(trim((string) ($_POST['officialDomain'] ?? ''))),
+                    'isPublished' => isset($_POST['isPublished']),
+                ];
+                $err = null;
+                $domain = null;
+                if (mb_strlen($input['title'], 'UTF-8') < 3 || mb_strlen($input['title'], 'UTF-8') > 180) {
+                    $err = 'Geef een geldige titel op (3 tot 180 tekens).';
+                } elseif (!array_key_exists($input['category'], happy_valid_categories())) {
+                    $err = 'Kies een geldige categorie.';
+                } elseif (!in_array($input['district'], happy_valid_districts(), true)) {
+                    $err = 'Kies een geldig stadsdeel.';
+                } elseif (mb_strlen($input['description'], 'UTF-8') < 20 || mb_strlen($input['description'], 'UTF-8') > 800) {
+                    $err = 'Geef een beschrijving op van 20 tot 800 tekens.';
+                } elseif ($input['officialDomain'] !== '') {
+                    $cleanDom = preg_replace('#^https?://#i', '', $input['officialDomain']) ?? '';
+                    $cleanDom = rtrim(explode('/', $cleanDom)[0], '.');
+                    if (!happy_is_valid_public_domain($cleanDom)) {
+                        $err = 'Vul alleen een geldige domeinnaam in (bijv. almere.nl).';
+                    } else {
+                        $domain = $cleanDom;
+                    }
+                }
+                if ($err !== null) {
+                    render_layout('Vermelding bewerken', view_admin_entry_form($entryId, $input, $err), ['noindex' => true]);
+                    exit;
+                }
+                repo_admin_update_entry($pdo, (int) $user['id'], $entryId, $input['title'], $input['category'], $input['district'], $input['description'], $domain, $input['isPublished']);
+                happy_flash_set('status', 'Wijzigingen voor "' . $input['title'] . '" zijn opgeslagen.');
+                happy_redirect('/admin/plekken');
+            }
+        }
+
+        if (preg_match('#^/admin/plekken/(\d+)/zichtbaarheid$#', $path, $m) && $method === 'POST') {
+            require_csrf_or_400();
+            $newState = repo_admin_toggle_published($pdo, (int) $user['id'], (int) $m[1]);
+            if ($newState !== null) {
+                happy_flash_set('status', $newState ? 'Vermelding staat weer live op HappyAlmere.' : 'Vermelding is verborgen (niet meer zichtbaar in gids of sitemap).');
+            }
+            happy_redirect('/admin/plekken');
+        }
+    }
+
     send_404();
 } catch (Throwable) {
     http_response_code(500);
