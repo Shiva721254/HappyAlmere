@@ -1,0 +1,173 @@
+<#
+.SYNOPSIS
+    End-to-end live verification of the STRATO PHP 8 + MariaDB edition on http://localhost:8089.
+    Verifies R1 (34 spots, search, filters, SVG icons, trust pages, 404, robots, sitemap, security headers,
+    .htaccess /app blocking), R2 (register, login, favorites, GDPR delete), and R3 (business submit,
+    non-admin 403, admin approve & live publish, live search).
+#>
+[CmdletBinding()]
+param(
+    [string]$BaseUrl = 'http://127.0.0.1:8089',
+    [string]$EnvFile = ''
+)
+
+$ErrorActionPreference = 'Stop'
+if (-not $EnvFile) {
+    $EnvFile = Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..')) 'artifacts\strato-php-preview\preview.env'
+}
+
+function Assert-True([bool]$Cond, [string]$Message) {
+    if (-not $Cond) {
+        throw "ASSERTION FAILED: $Message"
+    }
+    Write-Host "  [PASS] $Message" -ForegroundColor Green
+}
+
+function Get-AdminSecret([string]$Path) {
+    $line = Get-Content $Path | Where-Object { $_ -like 'LOCAL_ADMIN_SECRET=*' } | Select-Object -First 1
+    if (-not $line) { throw "LOCAL_ADMIN_SECRET not found in $Path" }
+    return $line.Substring('LOCAL_ADMIN_SECRET='.Length).Trim()
+}
+
+function Extract-Csrf([string]$Html) {
+    $m = [regex]::Match($Html, 'name="_csrf"\s+value="([^"]+)"')
+    if (-not $m.Success) { throw "CSRF token not found in HTML" }
+    return $m.Groups[1].Value
+}
+
+Write-Host "=== Verifying HappyAlmere STRATO PHP 8 + MariaDB at $BaseUrl ===" -ForegroundColor Cyan
+
+# 1. Health & Security Headers
+$healthRaw = (curl.exe -sS -i "$BaseUrl/healthz") -join "`n"
+Assert-True ($healthRaw -match 'HTTP/1\.[01] 200') "/healthz returns 200 OK"
+Assert-True ($healthRaw -match '"status":"ok"') "/healthz reports DB ok"
+Assert-True ($healthRaw -match "Content-Security-Policy:.*default-src 'none'") "CSP default-src 'none' header present"
+Assert-True ($healthRaw -match 'X-Content-Type-Options:\s*nosniff') "X-Content-Type-Options: nosniff present"
+Assert-True ($healthRaw -match 'X-Frame-Options:\s*DENY') "X-Frame-Options: DENY present"
+Assert-True ($healthRaw -match 'Referrer-Policy:\s*no-referrer') "Referrer-Policy: no-referrer present"
+Assert-True (-not ($healthRaw -match 'X-Powered-By:')) "X-Powered-By stripped"
+
+# 2. Direct /app/ and config access blocked by .htaccess
+$appCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/app/bootstrap.php"
+$cfgCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/app/config.example.php"
+Assert-True ($appCode -eq '403') "/app/bootstrap.php blocked (403)"
+Assert-True ($cfgCode -eq '403') "/app/config.example.php blocked (403)"
+
+# 3. R1 Public routes, 34 spots, SVG icons, 3-way filters, detail official link, 404, robots, sitemap
+$homeHtml = (curl.exe -sS "$BaseUrl/") -join "`n"
+Assert-True ($homeHtml -match '34 plekken') "Home renders all 34 Almere spots"
+Assert-True ($homeHtml -match 'class="venue-icon"') "Home renders inline SVG icons"
+Assert-True ($homeHtml -match 'Almere Oosterwold') "Home includes Almere Oosterwold district"
+
+$detailHtml = (curl.exe -sS "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+Assert-True ($detailHtml -match 'href="https://kunstlinie\.nl"') "Detail page renders allowlisted official link"
+
+$searchHtml = (curl.exe -sS "$BaseUrl/?q=wandelen") -join "`n"
+Assert-True ($searchHtml -match 'Stadslandgoed De Kemphaan') "Search ?q=wandelen finds Kemphaan"
+
+$filteredHtml = (curl.exe -sS "$BaseUrl/?category=eten&district=Almere+Haven") -join "`n"
+Assert-True ($filteredHtml -match 'Restaurant Bakboord') "Combined category + district filter works"
+
+foreach ($route in @('/over', '/Home/Over', '/ondernemers', '/Home/Business', '/privacy', '/Home/Privacy', '/favicon.svg')) {
+    $code = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl$route"
+    Assert-True ($code -eq '200') "$route returns 200"
+}
+
+$code404 = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/bestaat-niet-404"
+Assert-True ($code404 -eq '404') "Unknown path returns branded Dutch 404"
+
+$robots = (curl.exe -sS "$BaseUrl/robots.txt") -join "`n"
+Assert-True ($robots -match 'Disallow: /') "robots.txt defaults fail-closed (Disallow: /)"
+
+$sitemap = (curl.exe -sS "$BaseUrl/sitemap.xml") -join "`n"
+Assert-True ($sitemap -match '<loc>http://localhost:8089/ontdek/almeerderstrand</loc>') "sitemap.xml lists Almere spots"
+
+# 4. R2 User Registration + Favorite + Non-Admin 403 + R3 Business Submission
+$userJar = Join-Path $env:TEMP ("ha_php_user_" + [guid]::NewGuid().ToString('N') + ".txt")
+$adminJar = Join-Path $env:TEMP ("ha_php_admin_" + [guid]::NewGuid().ToString('N') + ".txt")
+$testEmail = "inwoner-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + "@almere.test"
+$testPhrase = "AlmereZon2026Test!"
+
+try {
+    $regGet = (curl.exe -sS -c $userJar "$BaseUrl/account/register") -join "`n"
+    $csrf = Extract-Csrf $regGet
+    $regCode = curl.exe -sS -b $userJar -c $userJar -o NUL -w '%{http_code}' -X POST `
+        -d "_csrf=$csrf" -d "email=$testEmail" -d "passphrase=$testPhrase" -d "confirmPassphrase=$testPhrase" `
+        "$BaseUrl/account/register"
+    Assert-True ($regCode -eq '302') "User registration succeeds (302)"
+
+    $acctHtml = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"
+    Assert-True ($acctHtml -match [regex]::Escape($testEmail)) "Account dashboard loads for registered user"
+
+    # Toggle favorite on Kunstlinie
+    $detAuth = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+    $csrf = Extract-Csrf $detAuth
+    $favCode = curl.exe -sS -b $userJar -c $userJar -o NUL -w '%{http_code}' -X POST `
+        -d "_csrf=$csrf" -d "returnUrl=/ontdek/kunstlinie-almere" `
+        "$BaseUrl/account/favoriet/kunstlinie-almere"
+    Assert-True ($favCode -eq '302') "Save favorite succeeds (302)"
+
+    $acctAfterFav = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"
+    Assert-True ($acctAfterFav -match 'Kunstlinie') "Saved favorite appears in /account"
+
+    # Non-admin blocked from /admin/moderatie (403)
+    $nonAdminCode = curl.exe -sS -b $userJar -o NUL -w '%{http_code}' "$BaseUrl/admin/moderatie"
+    Assert-True ($nonAdminCode -eq '403') "Non-admin user gets 403 on /admin/moderatie"
+
+    # Submit a new Almere spot via /portal/aanmelden
+    $subGet = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/portal/aanmelden") -join "`n"
+    $csrf = Extract-Csrf $subGet
+    $spotTitle = "Almere Fietsatelier " + [guid]::NewGuid().ToString('N').Substring(0, 5)
+    $subCode = curl.exe -sS -b $userJar -c $userJar -o NUL -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$csrf" `
+        --data-urlencode "title=$spotTitle" `
+        --data-urlencode "category=diensten" `
+        --data-urlencode "district=Almere Poort" `
+        --data-urlencode "description=Lokale fietswerkplaats in Almere Poort voor snelle reparaties en onderhoud aan stadsfietsen en bakfietsen." `
+        --data-urlencode "officialDomain=fietsatelieralmere.nl" `
+        --data-urlencode "contactNote=Testaanmelding" `
+        "$BaseUrl/portal/aanmelden"
+    Assert-True ($subCode -eq '302') "Business submission created via /portal/aanmelden (302)"
+
+    # 5. Admin Login + Approve & Publish Live!
+    $adminSecret = Get-AdminSecret $EnvFile
+    $admGet = (curl.exe -sS -c $adminJar "$BaseUrl/account/login") -join "`n"
+    $admCsrf = Extract-Csrf $admGet
+    $admLoginCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$admCsrf" `
+        --data-urlencode "email=admin@happyalmere.local" `
+        --data-urlencode "passphrase=$adminSecret" `
+        "$BaseUrl/account/login"
+    Assert-True ($admLoginCode -eq '302') "Admin login succeeds (302)"
+
+    $modHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/moderatie") -join "`n"
+    Assert-True ($modHtml -match [regex]::Escape($spotTitle)) "Admin moderation queue shows pending submission"
+    $subIdMatch = [regex]::Match($modHtml, 'action="/admin/moderatie/aanmelding/(\d+)/goedkeuren"')
+    Assert-True $subIdMatch.Success "Found pending submission ID for approval"
+    $subId = $subIdMatch.Groups[1].Value
+    $modCsrf = Extract-Csrf $modHtml
+
+    $appCode2 = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$modCsrf" `
+        --data-urlencode "moderatorNote=Goedgekeurd voor HappyAlmere!" `
+        "$BaseUrl/admin/moderatie/aanmelding/$subId/goedkeuren"
+    Assert-True ($appCode2 -eq '302') "Admin approve & publish succeeds (302)"
+
+    # Verify newly approved spot is IMMEDIATELY LIVE in public search!
+    $liveSearch = (curl.exe -sS "$BaseUrl/?q=fietswerkplaats") -join "`n"
+    Assert-True ($liveSearch -match [regex]::Escape($spotTitle)) "Approved submission is IMMEDIATELY LIVE in public search"
+
+    # 6. AVG/GDPR Self-Service Account Deletion
+    $acctForDel = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"
+    $delCsrf = Extract-Csrf $acctForDel
+    $delCode = curl.exe -sS -b $userJar -c $userJar -o NUL -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$delCsrf" `
+        --data-urlencode "confirmPassphrase=$testPhrase" `
+        "$BaseUrl/account/verwijderen"
+    Assert-True ($delCode -eq '302') "AVG/GDPR self-service account deletion succeeds (302)"
+} finally {
+    Remove-Item -Force -ErrorAction SilentlyContinue $userJar, $adminJar
+}
+
+Write-Host ""
+Write-Host "ALL STRATO PHP 8 + MARIADB VERIFICATION CHECKS PASSED!" -ForegroundColor Green

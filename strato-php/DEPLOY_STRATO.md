@@ -1,0 +1,61 @@
+# HappyAlmere — STRATO Normal Hosting Deployment Guide (`https://happyalmere.nl`)
+
+This guide deploys the **PHP 8 + MySQL/MariaDB edition (`strato-php/`)** directly onto **STRATO normal shared webhosting** (`PowerWeb Advanced` / `Hosting Advanced`) with **no VPS**, **no Docker**, and **€0/month extra**.
+
+## Included Features (Verified 37/37 Locally in Apache 2.4 + PHP 8.3 + MariaDB 11.4)
+- **R1 Public Almere Guide:** 34 curated Almere spots across all stadsdelen (`Almere Stad`, `Almere Haven`, `Almere Buiten`, `Almere Poort`, `Almere Hout`, `Almere Oosterwold`), warm sunlit cards, 15 inline vector SVG icons, Dutch stem search + category + stadsdeel filters, detail pages with allowlisted official links, `/over`, `/ondernemers`, `/privacy#correctie`, branded Dutch `404`, `/robots.txt`, and `/sitemap.xml`.
+- **R2 User Accounts & Saved Favorites:** Zero-JS `/account/register`, `/account/login`, `/account`, Argon2id/bcrypt hashing, 12-char passphrase rule, 5-attempt lockout, DB rate limits, CSRF protection, `__Host-` HTTPS session cookies, Save/Remove Favorites, and AVG/GDPR self-service account deletion.
+- **R3 Business Portal & Admin Moderation:** `/portal`, `/portal/aanmelden`, `/portal/claim/{slug}` with withdraw/IDOR protection, and `/admin/moderatie` (`role = 'admin'` only) where approving a submission publishes it **live immediately** into `discovery_entries`.
+- **Security Hardening:** `.htaccess` blocks direct HTTP access to `app/` (`403`), dotfiles, and `.sql` files; enforces `CSP default-src 'none'` (zero JavaScript), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, and `HSTS` over HTTPS; 100% PDO prepared statements (`EMULATE_PREPARES = false`).
+
+---
+
+## Step 1 — Set PHP 8.3 & SSL on `happyalmere.nl` in STRATO Klantenlogin
+1. Open your **STRATO `PowerWeb Advanced`** package.
+2. Go to **Databases & webspace → PHP-versie instellen** → set **PHP 8.3** (or PHP 8.2/8.4) for `happyalmere.nl`.
+3. Go to **Beveiliging → STRATO SSL** → ensure **SSL is active** for `happyalmere.nl` and enable **HTTPS automatisch afdwingen**.
+4. Go to **Domeinen → Domeinbeheer** → note which webspace folder `happyalmere.nl` points to (e.g. `/happyalmere/`). Keep all MX records untouched so STRATO email (`info@happyalmere.nl` & `privacy@happyalmere.nl`) continues working.
+
+## Step 2 — Create MySQL/MariaDB Database & Import Schema + 34 Almere Spots
+1. Go to **Databases & webspace → Databases → Database aanmaken**.
+2. Note the 4 values STRATO gives you: **Host** (e.g. `rdbms.strato.de`), **Database name**, **Username**, and your chosen **database secret**.
+3. Open **phpMyAdmin** → **Import** tab → upload `strato-php/sql/01_schema_and_seed_almere.sql` → click **Import**.
+4. Confirm all 7 tables are created and `discovery_entries` has **34 Almere rows**.
+
+## Step 3 — Create Private `public_html/app/config.local.php`
+Copy `strato-php/public_html/app/config.example.php` to `strato-php/public_html/app/config.local.php` (ignored by Git) and fill in your 4 STRATO database values:
+
+```php
+<?php
+declare(strict_types=1);
+
+return [
+    'site_url' => 'https://happyalmere.nl',
+    'db_host' => 'rdbms.strato.de',
+    'db_port' => 3306,
+    'db_name' => 'YOUR_STRATO_DB_NAME',
+    'db_user' => 'YOUR_STRATO_DB_USER',
+    'db_secret' => 'YOUR_STRATO_DB_SECRET',
+    'portal_enabled' => true,
+    'allow_indexing' => false,
+];
+```
+
+## Step 4 — Upload `strato-php/public_html/` via SFTP
+Connect to `sftp://ssh.strato.de` (port `22`) with FileZilla/WinSCP (enable **Force showing hidden files** so `.htaccess` files upload too!) and upload all contents of `strato-php/public_html/` into your `happyalmere.nl` folder:
+- `.htaccess`, `index.php`, `favicon.svg`
+- `assets/css/site.css`
+- `app/.htaccess`, `app/bootstrap.php`, `app/config.example.php`, `app/config.local.php`, `app/presentation.php`, `app/repository.php`, `app/views.php`
+
+## Step 5 — Verify Live & Promote Your Admin Account
+1. Visit `https://happyalmere.nl` → all 34 Almere spots render with warm cards and SVG icons.
+2. Visit `https://happyalmere.nl/healthz` → returns `{"status":"ok","city":"almere","engine":"php-mysql"}`.
+3. Visit `https://happyalmere.nl/app/config.local.php` → returns **`403 Forbidden`**.
+4. Register your own account at `https://happyalmere.nl/account/register`, then promote yourself to Admin once in STRATO phpMyAdmin:
+   ```sql
+   UPDATE users SET role = 'admin' WHERE email = 'jouw@email.nl';
+   ```
+   Log out and back in to unlock `/admin/moderatie`.
+
+## Step 6 — Open to Google Search (1-Line Flip)
+When ready for public search indexing, set `'allow_indexing' => true` in `app/config.local.php`, confirm `https://happyalmere.nl/robots.txt` advertises `Sitemap: https://happyalmere.nl/sitemap.xml`, and submit the sitemap in Google Search Console.

@@ -5,7 +5,8 @@
 - **PR #62 (`cbdf588`, tag `r1-rc3`):** Added 3-way filter preservation, Dutch OpenGraph metadata, expanded opt-in Almere seed to 34 venues across all stadsdelen, and synced release docs.
 - **PR #63 (`47d5b7f`):** Implemented R2 opt-in User Accounts, hardened cookie auth sessions, saved Almere favorites, AVG/GDPR self-service account deletion, and isolated `portal` PostgreSQL schema (`PortalMigrations/InitialPortal`, `happy_portal_app`, `bootstrap-portal.sh`).
 - **PR #64 (`99d84db`, tag `r2-r3-rc1`):** Implemented R3 Business Self-Service Portal (`/portal`, `/portal/aanmelden`, `/portal/claim/{slug}`), Admin Moderation Queue (`/admin/moderatie`), audit trail, and least-privilege live catalog publication (`happy_catalog_moderator`).
-- **`feature/strato-launch-polish`:** Added fail-closed `Seo:AllowIndexing` toggle, dynamic city-scoped `/sitemap.xml` & `/robots.txt`, and opt-in R2/R3/SEO env hooks in `infrastructure/deploy/compose.prod.yaml`.
+- **PR #65 (`407131b`, tag `r2-r3-rc2`):** Added fail-closed `Seo:AllowIndexing` toggle, dynamic city-scoped `/sitemap.xml` & `/robots.txt`, and opt-in R2/R3/SEO env hooks in `infrastructure/deploy/compose.prod.yaml`.
+- **`feature/strato-php-edition`:** Added zero-dependency STRATO normal shared-hosting PHP 8 + MySQL/MariaDB edition (`strato-php/`) with full R1/R2/R3 parity, 34 Almere venues, Dutch stem search, `.htaccess` security hardening, Apache 2.4 + PHP 8.3 + MariaDB 11.4 Docker preview (`scripts/Start-StratoPhpPreview.ps1`), and 37/37 passing end-to-end tests (`strato-php/tests/verify-strato-php.ps1`).
 
 ## R1-rc1 to R1-rc3 Mainline Chronology (23 November – 2 December 2026)
 
