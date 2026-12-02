@@ -1,0 +1,51 @@
+name: happyalmere-strato-php
+
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    ports:
+      - "127.0.0.1:8089:80"
+    environment:
+      HAPPY_SITE_URL: "http://localhost:8089"
+      HAPPY_DB_HOST: "mariadb"
+      HAPPY_DB_PORT: "3306"
+      HAPPY_DB_NAME: "happyalmere"
+      HAPPY_DB_USER: "happy_app"
+      HAPPY_DB_SECRET: ${DB_APP_SECRET:?Set DB_APP_SECRET}
+      HAPPY_PORTAL_ENABLED: "true"
+      HAPPY_ALLOW_INDEXING: "false"
+      HAPPY_BOOTSTRAP_ADMIN_EMAIL: "admin@happyalmere.local"
+      HAPPY_BOOTSTRAP_ADMIN_SECRET: ${LOCAL_ADMIN_SECRET:?Set LOCAL_ADMIN_SECRET}
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - phpnet
+
+  mariadb:
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: "happyalmere"
+      MARIADB_USER: "happy_app"
+      MARIADB_PASSWORD: ${DB_APP_SECRET:?Set DB_APP_SECRET}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_SECRET:?Set DB_ROOT_SECRET}
+    volumes:
+      - ../sql/01_schema_and_seed_almere.sql:/docker-entrypoint-initdb.d/01_schema_and_seed_almere.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "healthcheck.sh --connect --innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    networks:
+      - phpnet
+
+networks:
+  phpnet:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.89.9.0/28

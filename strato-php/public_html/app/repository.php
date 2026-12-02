@@ -1,0 +1,309 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * PDO repository layer (100% prepared statements, zero SQL interpolation).
+ */
+
+function repo_list_districts(PDO $pdo): array
+{
+    $stmt = $pdo->query('SELECT DISTINCT district FROM discovery_entries WHERE is_published = 1 ORDER BY district ASC');
+    return array_column($stmt->fetchAll(), 'district');
+}
+
+function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?string $query): array
+{
+    $where = ['is_published = 1'];
+    $params = [];
+
+    if ($category !== null && $category !== '') {
+        $where[] = 'category = ?';
+        $params[] = $category;
+    }
+
+    if ($district !== null && $district !== '') {
+        $where[] = 'district = ?';
+        $params[] = $district;
+    }
+
+    if ($query !== null && $query !== '') {
+        $tokens = preg_split('/\s+/u', trim($query), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $tokens = array_slice($tokens, 0, 5);
+        foreach ($tokens as $tok) {
+            $esc = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $tok);
+            $patterns = ['%' . $esc . '%'];
+
+            $lower = mb_strtolower($tok, 'UTF-8');
+            if (mb_strlen($lower, 'UTF-8') >= 5 && str_ends_with($lower, 'en')) {
+                $stem = mb_substr($lower, 0, mb_strlen($lower, 'UTF-8') - 2, 'UTF-8');
+                $stemLen = mb_strlen($stem, 'UTF-8');
+                if ($stemLen >= 4 && mb_substr($stem, -1, 1, 'UTF-8') === mb_substr($stem, -2, 1, 'UTF-8')) {
+                    $stem = mb_substr($stem, 0, $stemLen - 1, 'UTF-8');
+                }
+                if (mb_strlen($stem, 'UTF-8') >= 4) {
+                    $patterns[] = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $stem) . '%';
+                }
+            }
+
+            $orParts = [];
+            foreach ($patterns as $pat) {
+                $orParts[] = '(title LIKE ? OR description LIKE ? OR district LIKE ? OR category LIKE ?)';
+                $params[] = $pat;
+                $params[] = $pat;
+                $params[] = $pat;
+                $params[] = $pat;
+            }
+            $where[] = '(' . implode(' OR ', $orParts) . ')';
+        }
+    }
+
+    $sql = 'SELECT id, slug, category, title, description, district FROM discovery_entries '
+        . 'WHERE ' . implode(' AND ', $where)
+        . ' ORDER BY id ASC LIMIT 100';
+
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    return $stmt->fetchAll();
+}
+
+function repo_find_entry_by_slug(PDO $pdo, string $slug): ?array
+{
+    $stmt = $pdo->prepare('SELECT id, slug, category, title, description, district FROM discovery_entries WHERE slug = ? AND is_published = 1 LIMIT 1');
+    $stmt->execute([$slug]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+function repo_related_entries(PDO $pdo, string $category, string $excludeSlug, int $limit = 3): array
+{
+    $stmt = $pdo->prepare(
+        'SELECT id, slug, category, title, description, district FROM discovery_entries '
+        . 'WHERE is_published = 1 AND category = ? AND slug <> ? ORDER BY id ASC LIMIT ?'
+    );
+    $stmt->bindValue(1, $category, PDO::PARAM_STR);
+    $stmt->bindValue(2, $excludeSlug, PDO::PARAM_STR);
+    $stmt->bindValue(3, $limit, PDO::PARAM_INT);
+    $stmt->execute();
+    return $stmt->fetchAll();
+}
+
+function repo_all_published_slugs(PDO $pdo): array
+{
+    $stmt = $pdo->query('SELECT slug FROM discovery_entries WHERE is_published = 1 ORDER BY id ASC LIMIT 1000');
+    return array_column($stmt->fetchAll(), 'slug');
+}
+
+function repo_is_favorite(PDO $pdo, int $userId, string $slug): bool
+{
+    $stmt = $pdo->prepare('SELECT 1 FROM user_favorites WHERE user_id = ? AND entry_slug = ? LIMIT 1');
+    $stmt->execute([$userId, $slug]);
+    return (bool) $stmt->fetchColumn();
+}
+
+function repo_toggle_favorite(PDO $pdo, int $userId, string $slug): bool
+{
+    if (repo_is_favorite($pdo, $userId, $slug)) {
+        $pdo->prepare('DELETE FROM user_favorites WHERE user_id = ? AND entry_slug = ?')->execute([$userId, $slug]);
+        return false;
+    }
+    $pdo->prepare('INSERT IGNORE INTO user_favorites (user_id, entry_slug) VALUES (?, ?)')->execute([$userId, $slug]);
+    return true;
+}
+
+function repo_user_favorites(PDO $pdo, int $userId): array
+{
+    $stmt = $pdo->prepare(
+        'SELECT d.id, d.slug, d.category, d.title, d.description, d.district '
+        . 'FROM user_favorites f '
+        . 'INNER JOIN discovery_entries d ON d.slug = f.entry_slug AND d.is_published = 1 '
+        . 'WHERE f.user_id = ? ORDER BY f.created_at DESC'
+    );
+    $stmt->execute([$userId]);
+    return $stmt->fetchAll();
+}
+
+function repo_record_audit(PDO $pdo, ?int $actorUserId, string $action, string $summary): void
+{
+    $pdo->prepare('INSERT INTO portal_audit_events (actor_user_id, action, summary) VALUES (?, ?, ?)')
+        ->execute([$actorUserId, substr($action, 0, 60), substr($summary, 0, 300)]);
+}
+
+function repo_user_submissions(PDO $pdo, int $userId): array
+{
+    $stmt = $pdo->prepare(
+        'SELECT id, title, category, district, description, official_domain, contact_note, status, moderator_note, published_slug, created_at '
+        . 'FROM business_submissions WHERE user_id = ? ORDER BY created_at DESC LIMIT 50'
+    );
+    $stmt->execute([$userId]);
+    return $stmt->fetchAll();
+}
+
+function repo_user_claims(PDO $pdo, int $userId): array
+{
+    $stmt = $pdo->prepare(
+        'SELECT id, entry_slug, claimant_role, proposed_changes, status, moderator_note, created_at '
+        . 'FROM business_claims WHERE user_id = ? ORDER BY created_at DESC LIMIT 50'
+    );
+    $stmt->execute([$userId]);
+    return $stmt->fetchAll();
+}
+
+function repo_create_submission(
+    PDO $pdo,
+    int $userId,
+    string $title,
+    string $category,
+    string $district,
+    string $description,
+    ?string $officialDomain,
+    ?string $contactNote
+): int {
+    $stmt = $pdo->prepare(
+        'INSERT INTO business_submissions (user_id, title, category, district, description, official_domain, contact_note, status) '
+        . "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')"
+    );
+    $stmt->execute([$userId, $title, $category, $district, $description, $officialDomain, $contactNote]);
+    $id = (int) $pdo->lastInsertId();
+    repo_record_audit($pdo, $userId, 'submission.created', 'Nieuwe plek aangemeld: ' . $title . ' (' . $district . ')');
+    return $id;
+}
+
+function repo_withdraw_submission(PDO $pdo, int $id, int $userId): bool
+{
+    $stmt = $pdo->prepare("UPDATE business_submissions SET status = 'withdrawn', reviewed_at = UTC_TIMESTAMP() WHERE id = ? AND user_id = ? AND status = 'pending'");
+    $stmt->execute([$id, $userId]);
+    $ok = $stmt->rowCount() > 0;
+    if ($ok) {
+        repo_record_audit($pdo, $userId, 'submission.withdrawn', 'Aanmelding #' . $id . ' ingetrokken door indiener.');
+    }
+    return $ok;
+}
+
+function repo_create_claim(PDO $pdo, int $userId, string $slug, string $role, string $proposedChanges): int
+{
+    $stmt = $pdo->prepare(
+        'INSERT INTO business_claims (user_id, entry_slug, claimant_role, proposed_changes, status) '
+        . "VALUES (?, ?, ?, ?, 'pending')"
+    );
+    $stmt->execute([$userId, $slug, $role, $proposedChanges]);
+    $id = (int) $pdo->lastInsertId();
+    repo_record_audit($pdo, $userId, 'claim.created', 'Claim/wijziging ingediend voor ' . $slug);
+    return $id;
+}
+
+function repo_withdraw_claim(PDO $pdo, int $id, int $userId): bool
+{
+    $stmt = $pdo->prepare("UPDATE business_claims SET status = 'withdrawn', reviewed_at = UTC_TIMESTAMP() WHERE id = ? AND user_id = ? AND status = 'pending'");
+    $stmt->execute([$id, $userId]);
+    $ok = $stmt->rowCount() > 0;
+    if ($ok) {
+        repo_record_audit($pdo, $userId, 'claim.withdrawn', 'Claim #' . $id . ' ingetrokken door indiener.');
+    }
+    return $ok;
+}
+
+function repo_pending_submissions(PDO $pdo): array
+{
+    $stmt = $pdo->query(
+        'SELECT id, user_id, title, category, district, description, official_domain, contact_note, created_at '
+        . "FROM business_submissions WHERE status = 'pending' ORDER BY created_at ASC LIMIT 100"
+    );
+    return $stmt->fetchAll();
+}
+
+function repo_pending_claims(PDO $pdo): array
+{
+    $stmt = $pdo->query(
+        'SELECT id, user_id, entry_slug, claimant_role, proposed_changes, created_at '
+        . "FROM business_claims WHERE status = 'pending' ORDER BY created_at ASC LIMIT 100"
+    );
+    return $stmt->fetchAll();
+}
+
+function repo_recent_audit_events(PDO $pdo, int $limit = 30): array
+{
+    $stmt = $pdo->prepare('SELECT action, summary, created_at FROM portal_audit_events ORDER BY id DESC LIMIT ?');
+    $stmt->bindValue(1, $limit, PDO::PARAM_INT);
+    $stmt->execute();
+    return $stmt->fetchAll();
+}
+
+function repo_approve_submission(PDO $pdo, int $id, int $adminUserId, ?string $note): ?string
+{
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare("SELECT * FROM business_submissions WHERE id = ? AND status = 'pending' FOR UPDATE");
+        $stmt->execute([$id]);
+        $sub = $stmt->fetch();
+        if (!$sub) {
+            $pdo->rollBack();
+            return null;
+        }
+
+        $baseSlug = happy_slugify((string) $sub['title']);
+        $slug = $baseSlug;
+        $suffix = 2;
+        while (true) {
+            $check = $pdo->prepare('SELECT 1 FROM discovery_entries WHERE slug = ? LIMIT 1');
+            $check->execute([$slug]);
+            if (!$check->fetchColumn()) {
+                break;
+            }
+            $slug = substr($baseSlug, 0, 88) . '-' . $suffix;
+            $suffix++;
+        }
+
+        $desc = trim((string) $sub['description']);
+        $domain = trim((string) ($sub['official_domain'] ?? ''));
+        if ($domain !== '' && happy_is_valid_public_domain($domain)) {
+            $desc = rtrim($desc, '.') . '. Bron: ' . strtolower($domain) . '.';
+        }
+
+        $pdo->prepare(
+            'INSERT INTO discovery_entries (slug, category, title, description, district, is_published) '
+            . 'VALUES (?, ?, ?, ?, ?, 1)'
+        )->execute([$slug, $sub['category'], $sub['title'], $desc, $sub['district']]);
+
+        $pdo->prepare(
+            "UPDATE business_submissions SET status = 'approved', moderator_note = ?, published_slug = ?, reviewed_at = UTC_TIMESTAMP() WHERE id = ?"
+        )->execute([$note !== '' ? $note : null, $slug, $id]);
+
+        repo_record_audit($pdo, $adminUserId, 'submission.approved', 'Goedgekeurd en gepubliceerd: ' . $sub['title'] . ' -> /ontdek/' . $slug);
+        $pdo->commit();
+        return $slug;
+    } catch (Throwable $ex) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $ex;
+    }
+}
+
+function repo_reject_submission(PDO $pdo, int $id, int $adminUserId, ?string $note): bool
+{
+    $stmt = $pdo->prepare(
+        "UPDATE business_submissions SET status = 'rejected', moderator_note = ?, reviewed_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'pending'"
+    );
+    $stmt->execute([$note !== '' ? $note : null, $id]);
+    $ok = $stmt->rowCount() > 0;
+    if ($ok) {
+        repo_record_audit($pdo, $adminUserId, 'submission.rejected', 'Aanmelding #' . $id . ' afgewezen.');
+    }
+    return $ok;
+}
+
+function repo_decide_claim(PDO $pdo, int $id, int $adminUserId, string $decision, ?string $note): bool
+{
+    if (!in_array($decision, ['approved', 'rejected'], true)) {
+        return false;
+    }
+    $stmt = $pdo->prepare(
+        "UPDATE business_claims SET status = ?, moderator_note = ?, reviewed_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'pending'"
+    );
+    $stmt->execute([$decision, $note !== '' ? $note : null, $id]);
+    $ok = $stmt->rowCount() > 0;
+    if ($ok) {
+        repo_record_audit($pdo, $adminUserId, 'claim.' . $decision, 'Claim #' . $id . ' -> ' . $decision);
+    }
+    return $ok;
+}

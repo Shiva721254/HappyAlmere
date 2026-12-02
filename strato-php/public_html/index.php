@@ -1,0 +1,567 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * HappyAlmere STRATO Shared Hosting Front Controller (R1 + R2 + R3).
+ */
+
+require_once __DIR__ . '/app/bootstrap.php';
+require_once __DIR__ . '/app/presentation.php';
+require_once __DIR__ . '/app/repository.php';
+require_once __DIR__ . '/app/views.php';
+
+$cfg = happy_load_config();
+$method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+$rawPath = (string) (parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH) ?: '/');
+$path = '/' . trim($rawPath, '/');
+if ($path === '//') {
+    $path = '/';
+}
+
+$isPrivateRoute = str_starts_with($path, '/account')
+    || str_starts_with($path, '/portal')
+    || str_starts_with($path, '/admin')
+    || $path === '/healthz';
+
+happy_send_security_headers((bool) $cfg['allow_indexing'], $isPrivateRoute);
+
+if ($isPrivateRoute) {
+    header('Cache-Control: no-store, no-cache, must-revalidate');
+}
+
+function send_404(): never
+{
+    http_response_code(404);
+    happy_send_security_headers(false, true);
+    render_layout('Pagina niet gevonden', view_not_found(), ['noindex' => true]);
+    exit;
+}
+
+function send_403(): never
+{
+    http_response_code(403);
+    happy_send_security_headers(false, true);
+    render_layout('Geen toegang', view_access_denied(), ['noindex' => true]);
+    exit;
+}
+
+function require_portal_enabled(array $cfg): void
+{
+    if (empty($cfg['portal_enabled'])) {
+        send_404();
+    }
+}
+
+function require_auth(string $returnPath): array
+{
+    $user = happy_current_user();
+    if ($user === null) {
+        $target = '/account/login?returnUrl=' . rawurlencode($returnPath);
+        happy_redirect($target);
+    }
+    return $user;
+}
+
+function require_csrf_or_400(): void
+{
+    if (!happy_verify_csrf()) {
+        http_response_code(400);
+        happy_send_security_headers(false, true);
+        render_layout('Ongeldig verzoek', '<section class="wrap section"><div class="not-found-card"><h1>Ongeldige beveiligingstoken</h1><p class="muted">Ververs de pagina en probeer het opnieuw.</p><div class="page-actions"><a class="button" href="/">Terug naar HappyAlmere</a></div></div></section>', ['noindex' => true]);
+        exit;
+    }
+}
+
+try {
+    // 1. Health endpoint
+    if ($path === '/healthz' && ($method === 'GET' || $method === 'HEAD')) {
+        header('Content-Type: application/json; charset=utf-8');
+        try {
+            $pdo = happy_pdo();
+            $pdo->query('SELECT 1')->fetchColumn();
+            echo json_encode(['status' => 'ok', 'city' => 'almere', 'engine' => 'php-mysql'], JSON_UNESCAPED_SLASHES);
+        } catch (Throwable) {
+            http_response_code(503);
+            echo json_encode(['status' => 'degraded'], JSON_UNESCAPED_SLASHES);
+        }
+        exit;
+    }
+
+    // 2. robots.txt
+    if ($path === '/robots.txt' && ($method === 'GET' || $method === 'HEAD')) {
+        header('Content-Type: text/plain; charset=utf-8');
+        if (!empty($cfg['allow_indexing'])) {
+            echo "User-agent: *\nAllow: /\nDisallow: /account\nDisallow: /portal\nDisallow: /admin\nDisallow: /healthz\nSitemap: {$cfg['site_url']}/sitemap.xml\n";
+        } else {
+            echo "User-agent: *\nDisallow: /\n";
+        }
+        exit;
+    }
+
+    // 3. sitemap.xml
+    if ($path === '/sitemap.xml' && ($method === 'GET' || $method === 'HEAD')) {
+        $pdo = happy_pdo();
+        $slugs = repo_all_published_slugs($pdo);
+        $base = $cfg['site_url'];
+        header('Content-Type: application/xml; charset=utf-8');
+        echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
+        echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
+        foreach (['/', '/over', '/ondernemers', '/privacy'] as $staticPath) {
+            echo '  <url><loc>' . e($base . $staticPath) . '</loc></url>' . "\n";
+        }
+        foreach ($slugs as $slug) {
+            echo '  <url><loc>' . e($base . '/ontdek/' . rawurlencode($slug)) . '</loc></url>' . "\n";
+        }
+        echo '</urlset>' . "\n";
+        exit;
+    }
+
+    $pdo = happy_pdo();
+    happy_ensure_bootstrap_admin($pdo);
+
+    // 4. Home discovery guide
+    if ($path === '/' && ($method === 'GET' || $method === 'HEAD')) {
+        $validCats = array_keys(happy_valid_categories());
+        $rawCat = isset($_GET['category']) ? strtolower(trim((string) $_GET['category'])) : null;
+        $category = ($rawCat !== null && in_array($rawCat, $validCats, true)) ? $rawCat : null;
+
+        $rawDistrict = isset($_GET['district']) ? trim((string) $_GET['district']) : null;
+        $district = ($rawDistrict !== null && $rawDistrict !== '' && mb_strlen($rawDistrict, 'UTF-8') <= 80) ? $rawDistrict : null;
+
+        $rawQ = isset($_GET['q']) ? trim((string) $_GET['q']) : null;
+        $query = ($rawQ !== null && $rawQ !== '') ? mb_substr($rawQ, 0, 100, 'UTF-8') : null;
+
+        $districts = repo_list_districts($pdo);
+        $items = repo_search_entries($pdo, $category, $district, $query);
+
+        render_layout('Haal meer uit jouw Almere', view_home($items, $districts, $category, $district, $query));
+        exit;
+    }
+
+    // 5. Detail page: /ontdek/{slug}
+    if (preg_match('#^/ontdek/([a-z0-9-]+)$#i', $path, $m) && ($method === 'GET' || $method === 'HEAD')) {
+        $slug = strtolower($m[1]);
+        $item = repo_find_entry_by_slug($pdo, $slug);
+        if ($item === null) {
+            send_404();
+        }
+        $related = repo_related_entries($pdo, (string) $item['category'], $slug, 3);
+        $user = happy_current_user();
+        $isFavorite = ($user !== null) && repo_is_favorite($pdo, (int) $user['id'], $slug);
+        $src = happy_extract_source($item['description'] ?? '');
+
+        render_layout((string) $item['title'], view_detail($item, $related, $isFavorite), [
+            'description' => $src['clean'],
+        ]);
+        exit;
+    }
+
+    // 6. Static trust pages (support both clean Dutch paths and /Home/* aliases)
+    if (in_array(strtolower($path), ['/over', '/home/over'], true) && ($method === 'GET' || $method === 'HEAD')) {
+        render_layout('Over HappyAlmere', view_over(), [
+            'description' => 'Lees hoe HappyAlmere als onafhankelijke, privacyvriendelijke stadsgids lokale plekken in alle stadsdelen van Almere verzamelt.',
+        ]);
+        exit;
+    }
+    if (in_array(strtolower($path), ['/ondernemers', '/home/business'], true) && ($method === 'GET' || $method === 'HEAD')) {
+        render_layout('Voor ondernemers', view_business(), [
+            'description' => 'Gratis, onafhankelijke zichtbaarheid voor Almeerse ondernemers op HappyAlmere — zonder advertenties, spam of abonnementen.',
+        ]);
+        exit;
+    }
+    if (in_array(strtolower($path), ['/privacy', '/home/privacy'], true) && ($method === 'GET' || $method === 'HEAD')) {
+        render_layout('Privacy', view_privacy(), [
+            'description' => 'Privacy- en correctiebeleid van HappyAlmere: geen trackingcookies, volledige AVG-transparantie en gratis correcties of verwijdering.',
+        ]);
+        exit;
+    }
+
+    // 7. R2 Accounts: Login
+    if ($path === '/account/login') {
+        require_portal_enabled($cfg);
+        $returnUrl = isset($_REQUEST['returnUrl']) && happy_is_safe_local_path((string) $_REQUEST['returnUrl'])
+            ? (string) $_REQUEST['returnUrl']
+            : '/account';
+
+        if ($method === 'GET') {
+            if (happy_current_user() !== null) {
+                happy_redirect($returnUrl);
+            }
+            render_layout('Inloggen', view_login(null, happy_flash_get('status'), '', $returnUrl), ['noindex' => true]);
+            exit;
+        }
+        if ($method === 'POST') {
+            require_csrf_or_400();
+            $email = strtolower(trim((string) ($_POST['email'] ?? '')));
+            $pass = (string) ($_POST['passphrase'] ?? '');
+
+            if (!happy_rate_limit_allow($pdo, 'auth_login', 15, 300)) {
+                http_response_code(429);
+                render_layout('Inloggen', view_login('Te veel inlogpogingen. Probeer het over enkele minuten opnieuw.', null, $email, $returnUrl), ['noindex' => true]);
+                exit;
+            }
+
+            $stmt = $pdo->prepare('SELECT id, email, pass_hash, role, failed_attempts, locked_until FROM users WHERE email = ? LIMIT 1');
+            $stmt->execute([$email]);
+            $u = $stmt->fetch();
+
+            $nowUtc = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+            if ($u && !empty($u['locked_until'])) {
+                $lockedUntil = new DateTimeImmutable((string) $u['locked_until'], new DateTimeZone('UTC'));
+                if ($lockedUntil > $nowUtc) {
+                    render_layout('Inloggen', view_login('Dit account is tijdelijk vergrendeld na te veel mislukte pogingen. Probeer het over 15 minuten opnieuw.', null, $email, $returnUrl), ['noindex' => true]);
+                    exit;
+                }
+            }
+
+            if ($u && password_verify($pass, (string) $u['pass_hash'])) {
+                $pdo->prepare('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?')->execute([$u['id']]);
+                happy_start_session();
+                session_regenerate_id(true);
+                $_SESSION['uid'] = (int) $u['id'];
+                $_SESSION['email'] = (string) $u['email'];
+                $_SESSION['role'] = (string) $u['role'];
+                $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+                happy_redirect($returnUrl);
+            }
+
+            if ($u) {
+                $attempts = ((int) $u['failed_attempts']) + 1;
+                if ($attempts >= 5) {
+                    $lock = $nowUtc->modify('+15 minutes')->format('Y-m-d H:i:s');
+                    $pdo->prepare('UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?')->execute([$attempts, $lock, $u['id']]);
+                } else {
+                    $pdo->prepare('UPDATE users SET failed_attempts = ? WHERE id = ?')->execute([$attempts, $u['id']]);
+                }
+            }
+
+            render_layout('Inloggen', view_login('Onjuist e-mailadres of wachtwoord.', null, $email, $returnUrl), ['noindex' => true]);
+            exit;
+        }
+    }
+
+    // 8. R2 Accounts: Register
+    if ($path === '/account/register') {
+        require_portal_enabled($cfg);
+        $returnUrl = isset($_REQUEST['returnUrl']) && happy_is_safe_local_path((string) $_REQUEST['returnUrl'])
+            ? (string) $_REQUEST['returnUrl']
+            : '/account';
+
+        if ($method === 'GET') {
+            if (happy_current_user() !== null) {
+                happy_redirect($returnUrl);
+            }
+            render_layout('Account aanmaken', view_register(null, '', $returnUrl), ['noindex' => true]);
+            exit;
+        }
+        if ($method === 'POST') {
+            require_csrf_or_400();
+            $email = strtolower(trim((string) ($_POST['email'] ?? '')));
+            $pass = (string) ($_POST['passphrase'] ?? '');
+            $confirm = (string) ($_POST['confirmPassphrase'] ?? '');
+
+            if (!happy_rate_limit_allow($pdo, 'auth_register', 10, 300)) {
+                http_response_code(429);
+                render_layout('Account aanmaken', view_register('Te veel registratiepogingen. Probeer het later opnieuw.', $email, $returnUrl), ['noindex' => true]);
+                exit;
+            }
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) {
+                render_layout('Account aanmaken', view_register('Vul een geldig e-mailadres in.', $email, $returnUrl), ['noindex' => true]);
+                exit;
+            }
+            if ($pass !== $confirm) {
+                render_layout('Account aanmaken', view_register('De twee wachtwoorden komen niet overeen.', $email, $returnUrl), ['noindex' => true]);
+                exit;
+            }
+            $passErr = happy_validate_passphrase($pass);
+            if ($passErr !== null) {
+                render_layout('Account aanmaken', view_register($passErr, $email, $returnUrl), ['noindex' => true]);
+                exit;
+            }
+
+            $exists = $pdo->prepare('SELECT 1 FROM users WHERE email = ? LIMIT 1');
+            $exists->execute([$email]);
+            if ($exists->fetchColumn()) {
+                render_layout('Account aanmaken', view_register('Er bestaat al een account met dit e-mailadres.', $email, $returnUrl), ['noindex' => true]);
+                exit;
+            }
+
+            $hash = happy_hash_passphrase($pass);
+            $pdo->prepare("INSERT INTO users (email, pass_hash, role) VALUES (?, ?, 'user')")->execute([$email, $hash]);
+            $newId = (int) $pdo->lastInsertId();
+
+            happy_start_session();
+            session_regenerate_id(true);
+            $_SESSION['uid'] = $newId;
+            $_SESSION['email'] = $email;
+            $_SESSION['role'] = 'user';
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+            happy_flash_set('status', 'Welkom bij HappyAlmere! Je account is aangemaakt.');
+            happy_redirect($returnUrl);
+        }
+    }
+
+    // 9. R2 Accounts: Dashboard & actions
+    if ($path === '/account' && $method === 'GET') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/account');
+        $favorites = repo_user_favorites($pdo, (int) $user['id']);
+        render_layout('Mijn account', view_account($user, $favorites, happy_flash_get('status'), happy_flash_get('error')), ['noindex' => true]);
+        exit;
+    }
+
+    if ($path === '/account/logout' && $method === 'POST') {
+        require_portal_enabled($cfg);
+        require_csrf_or_400();
+        happy_start_session();
+        $_SESSION = [];
+        if (ini_get('session.use_cookies')) {
+            $p = session_get_cookie_params();
+            setcookie(session_name(), '', time() - 3600, $p['path'], $p['domain'], $p['secure'], $p['httponly']);
+        }
+        session_destroy();
+        happy_redirect('/');
+    }
+
+    if (preg_match('#^/account/favoriet/([a-z0-9-]+)$#i', $path, $m) && $method === 'POST') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/ontdek/' . strtolower($m[1]));
+        require_csrf_or_400();
+        $slug = strtolower($m[1]);
+        $entry = repo_find_entry_by_slug($pdo, $slug);
+        if ($entry !== null) {
+            repo_toggle_favorite($pdo, (int) $user['id'], $slug);
+        }
+        $ret = isset($_POST['returnUrl']) && happy_is_safe_local_path((string) $_POST['returnUrl'])
+            ? (string) $_POST['returnUrl']
+            : '/ontdek/' . $slug;
+        happy_redirect($ret);
+    }
+
+    if ($path === '/account/wachtwoord' && $method === 'POST') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/account');
+        require_csrf_or_400();
+        $cur = (string) ($_POST['currentPassphrase'] ?? '');
+        $new = (string) ($_POST['newPassphrase'] ?? '');
+        $cnf = (string) ($_POST['confirmPassphrase'] ?? '');
+
+        $stmt = $pdo->prepare('SELECT pass_hash FROM users WHERE id = ? LIMIT 1');
+        $stmt->execute([$user['id']]);
+        $hash = (string) $stmt->fetchColumn();
+        if (!password_verify($cur, $hash)) {
+            happy_flash_set('error', 'Je huidige wachtwoord klopt niet.');
+            happy_redirect('/account');
+        }
+        if ($new !== $cnf) {
+            happy_flash_set('error', 'De nieuwe wachtwoorden komen niet overeen.');
+            happy_redirect('/account');
+        }
+        $passErr = happy_validate_passphrase($new);
+        if ($passErr !== null) {
+            happy_flash_set('error', $passErr);
+            happy_redirect('/account');
+        }
+        $pdo->prepare('UPDATE users SET pass_hash = ? WHERE id = ?')->execute([happy_hash_passphrase($new), $user['id']]);
+        session_regenerate_id(true);
+        happy_flash_set('status', 'Je wachtwoord is bijgewerkt.');
+        happy_redirect('/account');
+    }
+
+    if ($path === '/account/verwijderen' && $method === 'POST') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/account');
+        require_csrf_or_400();
+        $confirmPass = (string) ($_POST['confirmPassphrase'] ?? '');
+
+        $stmt = $pdo->prepare('SELECT pass_hash FROM users WHERE id = ? LIMIT 1');
+        $stmt->execute([$user['id']]);
+        $hash = (string) $stmt->fetchColumn();
+        if (!password_verify($confirmPass, $hash)) {
+            happy_flash_set('error', 'Bevestig met je juiste wachtwoord om je account te verwijderen.');
+            happy_redirect('/account');
+        }
+
+        repo_record_audit($pdo, null, 'account.deleted', 'Gebruiker heeft eigen account verwijderd (AVG/GDPR).');
+        $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$user['id']]);
+        $_SESSION = [];
+        session_destroy();
+        happy_redirect('/');
+    }
+
+    // 10. R3 Business Self-Service Portal
+    if ($path === '/portal' && $method === 'GET') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/portal');
+        $subs = repo_user_submissions($pdo, (int) $user['id']);
+        $claims = repo_user_claims($pdo, (int) $user['id']);
+        render_layout('Ondernemersportaal', view_portal($subs, $claims, happy_flash_get('status')), ['noindex' => true]);
+        exit;
+    }
+
+    if ($path === '/portal/aanmelden') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/portal/aanmelden');
+        if ($method === 'GET') {
+            render_layout('Nieuwe plek aanmelden', view_portal_submit([], null), ['noindex' => true]);
+            exit;
+        }
+        if ($method === 'POST') {
+            require_csrf_or_400();
+            $input = [
+                'title' => trim((string) ($_POST['title'] ?? '')),
+                'category' => strtolower(trim((string) ($_POST['category'] ?? ''))),
+                'district' => trim((string) ($_POST['district'] ?? '')),
+                'description' => trim((string) ($_POST['description'] ?? '')),
+                'officialDomain' => strtolower(trim((string) ($_POST['officialDomain'] ?? ''))),
+                'contactNote' => trim((string) ($_POST['contactNote'] ?? '')),
+            ];
+
+            if (!happy_rate_limit_allow($pdo, 'portal_submit', 10, 600)) {
+                http_response_code(429);
+                render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Je hebt tijdelijk te veel aanmeldingen ingediend. Probeer het later opnieuw.'), ['noindex' => true]);
+                exit;
+            }
+            if (mb_strlen($input['title'], 'UTF-8') < 3 || mb_strlen($input['title'], 'UTF-8') > 140) {
+                render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Geef een geldige naam op (3 tot 140 tekens).'), ['noindex' => true]);
+                exit;
+            }
+            if (!array_key_exists($input['category'], happy_valid_categories())) {
+                render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Kies een geldige categorie.'), ['noindex' => true]);
+                exit;
+            }
+            if (!in_array($input['district'], happy_valid_districts(), true)) {
+                render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Kies een geldig stadsdeel in Almere.'), ['noindex' => true]);
+                exit;
+            }
+            if (mb_strlen($input['description'], 'UTF-8') < 20 || mb_strlen($input['description'], 'UTF-8') > 600) {
+                render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Geef een beschrijving op van 20 tot 600 tekens.'), ['noindex' => true]);
+                exit;
+            }
+            $domain = null;
+            if ($input['officialDomain'] !== '') {
+                $cleanDom = preg_replace('#^https?://#i', '', $input['officialDomain']) ?? '';
+                $cleanDom = rtrim(explode('/', $cleanDom)[0], '.');
+                if (!happy_is_valid_public_domain($cleanDom)) {
+                    render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Vul alleen een geldige domeinnaam in (bijv. mijnplek.nl).'), ['noindex' => true]);
+                    exit;
+                }
+                $domain = $cleanDom;
+            }
+            $note = $input['contactNote'] !== '' ? mb_substr($input['contactNote'], 0, 300, 'UTF-8') : null;
+
+            repo_create_submission($pdo, (int) $user['id'], $input['title'], $input['category'], $input['district'], $input['description'], $domain, $note);
+            happy_flash_set('status', 'Bedankt! Je aanmelding staat in de wachtrij voor redactionele controle.');
+            happy_redirect('/portal');
+        }
+    }
+
+    if (preg_match('#^/portal/claim/([a-z0-9-]+)$#i', $path, $m)) {
+        require_portal_enabled($cfg);
+        $slug = strtolower($m[1]);
+        $user = require_auth('/portal/claim/' . $slug);
+        $entry = repo_find_entry_by_slug($pdo, $slug);
+        if ($entry === null) {
+            send_404();
+        }
+        if ($method === 'GET') {
+            render_layout('Claim of wijziging', view_portal_claim($entry, [], null), ['noindex' => true]);
+            exit;
+        }
+        if ($method === 'POST') {
+            require_csrf_or_400();
+            $input = [
+                'claimantRole' => trim((string) ($_POST['claimantRole'] ?? '')),
+                'proposedChanges' => trim((string) ($_POST['proposedChanges'] ?? '')),
+            ];
+            if (mb_strlen($input['claimantRole'], 'UTF-8') < 2 || mb_strlen($input['claimantRole'], 'UTF-8') > 80) {
+                render_layout('Claim of wijziging', view_portal_claim($entry, $input, 'Geef je rol op (2 tot 80 tekens).'), ['noindex' => true]);
+                exit;
+            }
+            if (mb_strlen($input['proposedChanges'], 'UTF-8') < 15 || mb_strlen($input['proposedChanges'], 'UTF-8') > 800) {
+                render_layout('Claim of wijziging', view_portal_claim($entry, $input, 'Beschrijf de gewenste wijziging (min. 15 tekens).'), ['noindex' => true]);
+                exit;
+            }
+            repo_create_claim($pdo, (int) $user['id'], $slug, $input['claimantRole'], $input['proposedChanges']);
+            happy_flash_set('status', 'Je claim / wijzigingsverzoek is ontvangen en wordt beoordeeld.');
+            happy_redirect('/portal');
+        }
+    }
+
+    if (preg_match('#^/portal/aanmelding/(\d+)/intrekken$#', $path, $m) && $method === 'POST') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/portal');
+        require_csrf_or_400();
+        if (repo_withdraw_submission($pdo, (int) $m[1], (int) $user['id'])) {
+            happy_flash_set('status', 'Aanmelding is ingetrokken.');
+        }
+        happy_redirect('/portal');
+    }
+
+    if (preg_match('#^/portal/claim/(\d+)/intrekken$#', $path, $m) && $method === 'POST') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/portal');
+        require_csrf_or_400();
+        if (repo_withdraw_claim($pdo, (int) $m[1], (int) $user['id'])) {
+            happy_flash_set('status', 'Wijzigingsverzoek is ingetrokken.');
+        }
+        happy_redirect('/portal');
+    }
+
+    // 11. R3 Admin Moderation (Admin role strictly required)
+    if (str_starts_with($path, '/admin/moderatie')) {
+        require_portal_enabled($cfg);
+        $user = require_auth('/admin/moderatie');
+        if ($user['role'] !== 'admin') {
+            send_403();
+        }
+
+        if ($path === '/admin/moderatie' && $method === 'GET') {
+            $pendingSubs = repo_pending_submissions($pdo);
+            $pendingClaims = repo_pending_claims($pdo);
+            $audit = repo_recent_audit_events($pdo, 30);
+            render_layout('Redactionele moderatie', view_admin_moderation($pendingSubs, $pendingClaims, $audit, happy_flash_get('status')), ['noindex' => true]);
+            exit;
+        }
+
+        if (preg_match('#^/admin/moderatie/aanmelding/(\d+)/goedkeuren$#', $path, $m) && $method === 'POST') {
+            require_csrf_or_400();
+            $note = mb_substr(trim((string) ($_POST['moderatorNote'] ?? '')), 0, 400, 'UTF-8');
+            $slug = repo_approve_submission($pdo, (int) $m[1], (int) $user['id'], $note);
+            if ($slug !== null) {
+                happy_flash_set('status', 'Aanmelding goedgekeurd en direct gepubliceerd op /ontdek/' . $slug);
+            }
+            happy_redirect('/admin/moderatie');
+        }
+
+        if (preg_match('#^/admin/moderatie/aanmelding/(\d+)/afwijzen$#', $path, $m) && $method === 'POST') {
+            require_csrf_or_400();
+            $note = mb_substr(trim((string) ($_POST['moderatorNote'] ?? '')), 0, 400, 'UTF-8');
+            if (repo_reject_submission($pdo, (int) $m[1], (int) $user['id'], $note)) {
+                happy_flash_set('status', 'Aanmelding afgewezen.');
+            }
+            happy_redirect('/admin/moderatie');
+        }
+
+        if (preg_match('#^/admin/moderatie/claim/(\d+)/(goedkeuren|afwijzen)$#', $path, $m) && $method === 'POST') {
+            require_csrf_or_400();
+            $note = mb_substr(trim((string) ($_POST['moderatorNote'] ?? '')), 0, 400, 'UTF-8');
+            $decision = $m[2] === 'goedkeuren' ? 'approved' : 'rejected';
+            if (repo_decide_claim($pdo, (int) $m[1], (int) $user['id'], $decision, $note)) {
+                happy_flash_set('status', $decision === 'approved' ? 'Claim goedgekeurd.' : 'Claim afgewezen.');
+            }
+            happy_redirect('/admin/moderatie');
+        }
+    }
+
+    send_404();
+} catch (Throwable) {
+    http_response_code(500);
+    happy_send_security_headers(false, true);
+    render_layout(
+        'Tijdelijk niet beschikbaar',
+        '<section class="wrap section"><div class="not-found-card"><p class="eyebrow page-eyebrow">500 · Technische melding</p><h1>Even geduld</h1><p class="muted">HappyAlmere kan op dit moment geen verbinding maken met de database. Probeer het zo meteen opnieuw.</p><div class="page-actions"><a class="button" href="/">Opnieuw proberen</a></div></div></section>',
+        ['noindex' => true]
+    );
+    exit;
+}
