@@ -1,5 +1,18 @@
 # HappyAlmere implementation handover
 
+## R1 + R2 + R3 STRATO Launch-Ready Handover (2 December 2026)
+
+This section supersedes prior candidate-status statements below; all historical handovers and retained failure records remain preserved verbatim below.
+
+- **Current `main` HEAD prior to this sync:** `99d84db` (tags: `r1-rc3` @ `cbdf588`, `r2-r3-rc1` @ `99d84db`)
+- **Protected `develop` unchanged:** `c2964eeff4232dd1f925c63af06f8c97c751b161`
+- **Newly merged milestones (PRs #62–#64, all 4/4 CI green):**
+  1. **PR #62 (`cbdf588`, tag `r1-rc3`):** 3-way filter preservation (`q` + `category` + `district`), Dutch OpenGraph metadata, 34 curated Almere venues across every stadsdeel, synced release docs.
+  2. **PR #63 (`47d5b7f`):** R2 opt-in user accounts, hardened `__Host-HappyAlmere.Auth` cookie sessions, 12-char passphrase & 5-attempt lockout, saved Almere favorites, AVG/GDPR self-service account delete, isolated `portal` PostgreSQL schema (`PortalMigrations/InitialPortal`, `happy_portal_app`), and `bootstrap-portal.sh`.
+  3. **PR #64 (`99d84db`, tag `r2-r3-rc1`):** R3 Business Self-Service Portal (`/portal`, `/portal/aanmelden`, `/portal/claim/{slug}`), strict IDOR ownership protection, Admin Moderation Queue (`/admin/moderatie`), audit trail, and least-privilege live catalog publication (`happy_catalog_moderator`).
+- **STRATO launch polish (`feature/strato-launch-polish`):** Added fail-closed `Seo:AllowIndexing` toggle (default `false` = `noindex, nofollow` + `Disallow: /`), dynamic city-scoped `/sitemap.xml` & `/robots.txt`, and opt-in R2/R3/SEO environment hooks in `infrastructure/deploy/compose.prod.yaml`.
+- **Selected hosting provider:** **STRATO.nl** (STRATO Linux VPS `VC 2-4` + existing STRATO `happyalmere.nl` domain & email).
+
 ## R1-rc3 Local Release-Ready Handover (2 December 2026)
 
 This section supersedes prior candidate-status statements below; all historical handovers and retained failure records remain preserved verbatim below.

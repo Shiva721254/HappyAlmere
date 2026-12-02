@@ -1,5 +1,12 @@
 # Governance and integration chronology — 19 November 2026
 
+## R2 + R3 & STRATO Launch-Readiness Chronology (2 December 2026)
+
+- **PR #62 (`cbdf588`, tag `r1-rc3`):** Added 3-way filter preservation, Dutch OpenGraph metadata, expanded opt-in Almere seed to 34 venues across all stadsdelen, and synced release docs.
+- **PR #63 (`47d5b7f`):** Implemented R2 opt-in User Accounts, hardened cookie auth sessions, saved Almere favorites, AVG/GDPR self-service account deletion, and isolated `portal` PostgreSQL schema (`PortalMigrations/InitialPortal`, `happy_portal_app`, `bootstrap-portal.sh`).
+- **PR #64 (`99d84db`, tag `r2-r3-rc1`):** Implemented R3 Business Self-Service Portal (`/portal`, `/portal/aanmelden`, `/portal/claim/{slug}`), Admin Moderation Queue (`/admin/moderatie`), audit trail, and least-privilege live catalog publication (`happy_catalog_moderator`).
+- **`feature/strato-launch-polish`:** Added fail-closed `Seo:AllowIndexing` toggle, dynamic city-scoped `/sitemap.xml` & `/robots.txt`, and opt-in R2/R3/SEO env hooks in `infrastructure/deploy/compose.prod.yaml`.
+
 ## R1-rc1 to R1-rc3 Mainline Chronology (23 November – 2 December 2026)
 
 - **PR #55 (`672e392`):** Synchronized `PROJECT_STATUS.md`, `HANDOVER.md`, and `CHANGELOG.md` for `r1-rc1`.
