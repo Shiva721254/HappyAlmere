@@ -54,6 +54,61 @@ public static class DiscoveryPresentation
             _ => category ?? string.Empty
         };
 
+    public static string ResolveIconKey(DiscoveryItem item)
+    {
+        var text = string.Concat(item.Slug, " ", item.Title, " ", item.Description).ToLowerInvariant();
+
+        if (ContainsAny(text, "theater", "kunstlinie", "corrosia", "glasbak", "podium", "film"))
+            return "theater";
+        if (ContainsAny(text, "jungle", "dierenpark", "botanische", "dieren"))
+            return "jungle";
+        if (ContainsAny(text, "oostvaarder", "verrekijker", "vogel", "natuurbeleving"))
+            return "bird";
+        if (ContainsAny(text, "zwembad", "zwemmen", "vrijbuiter"))
+            return "pool";
+        if (ContainsAny(text, "repair", "repareren", "reparatie", "huis en tuin"))
+            return "repair";
+        if (ContainsAny(text, "kringloop", "upcycle", "circulair", "tweedehands"))
+            return "recycle";
+        if (ContainsAny(text, "bibliotheek", "boekhandel", "boeken"))
+            return "book";
+        if (ContainsAny(text, "voedselbank", "leergeld", "welzijn", "mantelzorg", "vrijwilliger", "schoor", "vmca"))
+            return "community";
+        if (ContainsAny(text, "gemeente", "stadhuis", "burgerzaken"))
+            return "civic";
+        if (ContainsAny(text, "boerenmarkt", "weekmarkt", "warenmarkt", "streekproduct"))
+            return "market";
+        if (ContainsAny(text, "woonboulevard", "doemere", "meubels", "woninginrichting"))
+            return "home";
+        if (ContainsAny(text, "brasserie", "café", "cafe", "koffie", "borrel", "poortdok", "harmonie"))
+            return "coffee";
+        if (ContainsAny(text, "restaurant", "diner", "lunch", "lunchen"))
+            return "dining";
+        if (ContainsAny(text, "kemphaan", "boswandeling", "wandeling", "wandel", "landgoed"))
+            return "forest";
+
+        return item.Category?.Trim().ToLowerInvariant() switch
+        {
+            DiscoveryCategories.Food => "dining",
+            DiscoveryCategories.Savings => "recycle",
+            DiscoveryCategories.Services => "community",
+            DiscoveryCategories.Shopping => "shop",
+            DiscoveryCategories.Activities => "sun",
+            _ => "sun"
+        };
+    }
+
+    private static bool ContainsAny(string haystack, params string[] needles)
+    {
+        for (var i = 0; i < needles.Length; i++)
+        {
+            if (haystack.Contains(needles[i], StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
+    }
+
     public static bool IsValidPublicDomain(string? domain)
     {
         if (string.IsNullOrEmpty(domain) || domain.Length is < 4 or > 100)

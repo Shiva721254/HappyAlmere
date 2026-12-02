@@ -4,10 +4,15 @@
     var presentation = DiscoveryPresentation.ExtractSource(Model.Description);
     var artClass = DiscoveryPresentation.CategoryArtClass(Model.Category);
     var categoryLabel = DiscoveryPresentation.CategoryDisplayName(Model.Category);
+    var iconKey = DiscoveryPresentation.ResolveIconKey(Model);
 }
 
 <article class="card">
-    <div class="art @artClass" aria-hidden="true">@Model.Icon</div>
+    <div class="art @artClass" aria-hidden="true">
+        <span class="art-badge" data-icon="@iconKey">
+            <partial name="_VenueIcon" model="iconKey" />
+        </span>
+    </div>
     <div class="card-body">
         <div class="card-meta">
             <p class="eyebrow">@Model.District · @categoryLabel</p>

@@ -5,6 +5,7 @@
     var presentation = DiscoveryPresentation.ExtractSource(Model.Item.Description);
     var artClass = DiscoveryPresentation.CategoryArtClass(Model.Item.Category);
     var categoryLabel = DiscoveryPresentation.CategoryDisplayName(Model.Item.Category);
+    var iconKey = DiscoveryPresentation.ResolveIconKey(Model.Item);
 }
 
 <section class="wrap section detail-page">
@@ -17,7 +18,11 @@
     </nav>
 
     <article class="detail-card">
-        <div class="detail-art @artClass" aria-hidden="true">@Model.Item.Icon</div>
+        <div class="detail-art @artClass" aria-hidden="true">
+            <span class="art-badge detail-art-badge" data-icon="@iconKey">
+                <partial name="_VenueIcon" model="iconKey" />
+            </span>
+        </div>
         <div class="detail-body">
             <div class="detail-meta">
                 <a class="detail-pill" asp-action="Index" asp-route-district="@Model.Item.District">@Model.Item.District</a>

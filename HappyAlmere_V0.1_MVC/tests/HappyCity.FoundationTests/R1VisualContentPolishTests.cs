@@ -49,8 +49,31 @@ public sealed class R1VisualContentPolishTests
         Assert.Equal(expectedLabel, DiscoveryPresentation.CategoryDisplayName(category));
     }
 
+    [Theory]
+    [InlineData("kunstlinie-almere", "Kunstlinie", "Theater aan het Weerwater", DiscoveryCategories.Activities, "theater")]
+    [InlineData("stadslandgoed-de-kemphaan", "Stadslandgoed De Kemphaan", "Groen landgoed met boswandelingen", DiscoveryCategories.Activities, "forest")]
+    [InlineData("almere-jungle", "Almere Jungle", "Botanische tuin en dierenpark", DiscoveryCategories.Activities, "jungle")]
+    [InlineData("natuurbelevingcentrum-de-oostvaarders", "De Oostvaarders", "Uitzicht en wandelroutes", DiscoveryCategories.Activities, "bird")]
+    [InlineData("vrijetijdscentrum-de-vrijbuiter", "De Vrijbuiter", "Overdekt zwembad", DiscoveryCategories.Activities, "pool")]
+    [InlineData("restaurant-bakboord", "Restaurant Bakboord", "Restaurant aan de Havenkom", DiscoveryCategories.Food, "dining")]
+    [InlineData("brasserie-julia", "Brasserie Julia", "Koffie en lunch", DiscoveryCategories.Food, "coffee")]
+    [InlineData("rataplan-kringloop-almere-stad", "RataPlan", "Kringloopwinkel tweedehands", DiscoveryCategories.Savings, "recycle")]
+    [InlineData("de-nieuwe-bibliotheek-spreekuren", "De Nieuwe Bibliotheek", "Openbare bibliotheek", DiscoveryCategories.Savings, "book")]
+    [InlineData("vmca-almere", "VMCA", "Vrijwilligerswerk en mantelzorg", DiscoveryCategories.Services, "community")]
+    [InlineData("repair-cafe-de-ruimte", "Repair Café", "Samen spullen repareren", DiscoveryCategories.Services, "repair")]
+    [InlineData("gemeenteloket-almere", "Gemeenteloket", "Publieksbalie Stadhuisplein", DiscoveryCategories.Services, "civic")]
+    [InlineData("weekmarkt-almere-haven", "Weekmarkt", "Wekelijkse warenmarkt", DiscoveryCategories.Shopping, "market")]
+    [InlineData("doemere-woonboulevard", "DoeMere Woonboulevard", "Meubels en woninginrichting", DiscoveryCategories.Shopping, "home")]
+    [InlineData("almere-centrum-stadshart", "Almere Centrum", "Hoofdwinkelgebied", DiscoveryCategories.Shopping, "shop")]
+    public void ResolveIconKey_picks_context_aware_vector_icon(
+        string slug, string title, string description, string category, string expectedIconKey)
+    {
+        var item = new DiscoveryItem(title, description, category, "Almere Stad", "?", slug);
+        Assert.Equal(expectedIconKey, DiscoveryPresentation.ResolveIconKey(item));
+    }
+
     [Fact]
-    public async Task Home_page_renders_quick_searches_category_classes_and_no_prototype_empty_cta()
+    public async Task Home_page_renders_quick_searches_category_classes_svg_icons_and_no_prototype_empty_cta()
     {
         await using var factory = new FoundationFactory();
         using var client = factory.HttpsClient();
@@ -60,6 +83,9 @@ public sealed class R1VisualContentPolishTests
         Assert.Contains("?q=kringloop", html);
         Assert.Contains("art-activiteiten", html);
         Assert.Contains("art-eten", html);
+        Assert.Contains("class=\"venue-icon\"", html);
+        Assert.Contains("data-icon=\"forest\"", html);
+        Assert.DoesNotContain("<img", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("href=\"https://", html);
 
         var emptyHtml = await client.GetStringAsync("/?q=does-not-exist");
