@@ -13,7 +13,16 @@ function happy_load_config(): array
     }
 
     $defaults = [
+        'locale' => getenv('HAPPY_LOCALE') ?: 'nl',
         'site_url' => getenv('HAPPY_SITE_URL') ?: 'https://happyalmere.nl',
+        'alternate_urls' => [
+            'nl' => getenv('HAPPY_URL_NL') ?: 'https://happyalmere.nl',
+            'en' => getenv('HAPPY_URL_EN') ?: 'https://happyalmere.com',
+        ],
+        'hosts' => [
+            'happyalmere.nl' => ['locale' => 'nl', 'site_url' => 'https://happyalmere.nl'],
+            'happyalmere.com' => ['locale' => 'en', 'site_url' => 'https://happyalmere.com'],
+        ],
         'db_host' => getenv('HAPPY_DB_HOST') ?: '127.0.0.1',
         'db_port' => (int) (getenv('HAPPY_DB_PORT') ?: 3306),
         'db_name' => getenv('HAPPY_DB_NAME') ?: 'happyalmere',
@@ -31,6 +40,22 @@ function happy_load_config(): array
         $loaded = require $localFile;
         if (is_array($loaded)) {
             $defaults = array_merge($defaults, $loaded);
+        }
+    }
+
+    // Host-aware multi-domain resolution (one codebase serves both happyalmere.nl [NL] and happyalmere.com [EN])
+    $rawHost = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
+    $hostOnly = explode(':', $rawHost)[0];
+    if (str_starts_with($hostOnly, 'www.')) {
+        $hostOnly = substr($hostOnly, 4);
+    }
+    if (!empty($defaults['hosts'][$hostOnly]) && is_array($defaults['hosts'][$hostOnly])) {
+        $hostCfg = $defaults['hosts'][$hostOnly];
+        if (!empty($hostCfg['locale'])) {
+            $defaults['locale'] = (string) $hostCfg['locale'];
+        }
+        if (!empty($hostCfg['site_url'])) {
+            $defaults['site_url'] = (string) $hostCfg['site_url'];
         }
     }
 

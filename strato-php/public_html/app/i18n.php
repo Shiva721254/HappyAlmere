@@ -1,0 +1,325 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Bilingual NL + EN translation & hreflang architecture for happyalmere.nl and happyalmere.com.
+ */
+
+function happy_locale(): string
+{
+    $cfg = happy_load_config();
+    $loc = strtolower((string) ($cfg['locale'] ?? 'nl'));
+    return $loc === 'en' ? 'en' : 'nl';
+}
+
+function happy_is_en(): bool
+{
+    return happy_locale() === 'en';
+}
+
+function happy_i18n_catalog(): array
+{
+    static $catalog = null;
+    if ($catalog !== null) {
+        return $catalog;
+    }
+
+    $catalog = [
+        'nl' => [
+            'site_tagline' => 'Onafhankelijke stadsgids · Almere',
+            'default_meta_desc' => 'Ontdek lokale plekken, activiteiten, horeca, kringloop en diensten in alle stadsdelen van Almere — onafhankelijk, snel en zonder tracking.',
+            'skip_to_content' => 'Direct naar inhoud',
+            'nav_label' => 'Hoofdnavigatie',
+            'nav_discover' => 'Ontdekken',
+            'nav_savings' => 'Besparen',
+            'nav_services' => 'Diensten',
+            'nav_business' => 'Ondernemers',
+            'nav_portal' => 'Portaal',
+            'nav_moderation' => 'Moderatie',
+            'nav_account' => 'Mijn account',
+            'nav_login' => 'Inloggen',
+            'footer_about' => 'Over HappyAlmere',
+            'footer_business' => 'Voor ondernemers',
+            'footer_privacy' => 'Privacy',
+            'home_title' => 'Haal meer uit jouw Almere',
+            'hero_eyebrow' => 'JOUW STAD. JOUW BUURT.',
+            'hero_h1_line1' => 'Haal meer uit',
+            'hero_h1_line2' => 'jouw Almere.',
+            'hero_lead' => 'Ontdek lokale plekken, activiteiten en diensten dichtbij huis.',
+            'search_label' => 'Wat zoek je vandaag?',
+            'search_placeholder' => 'Bijvoorbeeld: familie, lunch, kringloop, theater',
+            'search_btn' => 'Zoeken',
+            'search_help' => 'Voer geen persoonsgegevens in.',
+            'quick_label' => 'Populair:',
+            'section_mood' => 'Waar heb je zin in?',
+            'filter_clear' => 'Filter wissen',
+            'cat_all' => 'Alles bekijken',
+            'district_label' => 'Stadsdeel:',
+            'district_all' => 'Alle wijken',
+            'section_discover' => 'Ontdek jouw Almere',
+            'spot_singular' => 'plek',
+            'spot_plural' => 'plekken',
+            'provenance' => 'Onafhankelijk lokaal overzicht voor Almere — zonder reclame of tracking.',
+            'selected_both' => 'Geselecteerd: {cat} · {dist}',
+            'selected_cat' => 'Geselecteerde categorie: {cat}',
+            'selected_dist' => 'Geselecteerd stadsdeel: {dist}',
+            'show_all' => 'Alles tonen',
+            'empty_search' => 'Geen resultaten. Probeer een andere zoekterm.',
+            'view_all_spots' => 'Alle plekken bekijken',
+            'card_local' => 'Lokaal',
+            'card_more' => 'Bekijk details →',
+            'biz_banner_h2' => 'Ondernemer in Almere?',
+            'biz_banner_p' => 'Gratis lokale zichtbaarheid in alle stadsdelen — onafhankelijk en zonder advertenties.',
+            'biz_banner_cta' => 'Meer informatie',
+            'breadcrumb_label' => 'Broodkruimelpad',
+            'breadcrumb_back' => '← Terug naar overzicht',
+            'detail_notice' => 'Onafhankelijke lokale vermelding zonder betaalde plaatsing of tracking. Controleer altijd actuele openingstijden via de officiële bron.',
+            'detail_correction_lead' => 'Klopt er iets niet of ben je de eigenaar?',
+            'detail_claim_link' => 'Claim of wijzig via het portaal',
+            'detail_report_link' => 'Meld een correctie of verwijdering →',
+            'detail_official_btn' => 'Officiële website ({domain}) ↗',
+            'detail_more_in_dist' => 'Meer in {dist}',
+            'detail_all_spots' => 'Alle plekken in Almere',
+            'detail_fav_saved' => '♥ Bewaard in favorieten',
+            'detail_fav_save' => '♡ Bewaar als favoriet',
+            'detail_fav_login' => '♡ Log in om te bewaren',
+            'detail_related_h2' => 'Meer in {cat}',
+            'detail_view_all' => 'Bekijk alles',
+            'not_found_title' => 'Pagina niet gevonden',
+            'not_found_eyebrow' => '404 · Pagina niet gevonden',
+            'not_found_h1' => 'Deze pagina bestaat niet (meer)',
+            'not_found_p' => 'De pagina of plek die je zocht is verplaatst, verwijderd of het adres bevat een typfout. Je kunt direct terug naar het overzicht van Almere.',
+            'not_found_cta' => 'Terug naar HappyAlmere',
+            'not_found_act' => 'Activiteiten bekijken',
+            'forbidden_title' => 'Geen toegang',
+            'forbidden_eyebrow' => '403 · Geen toegang',
+            'forbidden_h1' => 'Je hebt geen rechten voor deze pagina',
+            'forbidden_p' => 'Deze pagina is alleen toegankelijk voor beheerders van HappyAlmere.',
+            'forbidden_account' => 'Naar mijn account',
+            'login_title' => 'Inloggen',
+            'login_eyebrow' => 'Mijn HappyAlmere',
+            'login_lead' => 'Bewaar je favoriete plekken in Almere of meld je eigen locatie aan via het ondernemersportaal.',
+            'field_email' => 'E-mailadres',
+            'field_password' => 'Wachtwoord',
+            'field_confirm_password' => 'Bevestig wachtwoord',
+            'password_hint' => 'Minimaal 12 tekens met hoofdletter, kleine letter en cijfer.',
+            'login_register_link' => 'Nog geen account? Gratis registreren →',
+            'register_title' => 'Account aanmaken',
+            'register_eyebrow' => 'Gratis account',
+            'register_lead' => 'We vragen alleen je e-mailadres en een sterk wachtwoord. Geen spam, geen tracking, en je kunt je account op elk moment volledig verwijderen.',
+            'register_login_link' => 'Al een account? Inloggen →',
+            'account_title' => 'Mijn account',
+            'account_role_admin' => 'Ingelogd als Beheerder',
+            'account_role_user' => 'Ingelogd als Inwoner / Ondernemer',
+            'account_logout' => 'Uitloggen',
+            'account_manage_spots' => 'Beheer plekken',
+            'account_mod_queue' => 'Moderatie-wachtrij',
+            'account_fav_h2' => 'Mijn bewaarde plekken',
+            'account_fav_empty' => 'Je hebt nog geen plekken in Almere bewaard.',
+            'account_fav_cta' => 'Ontdek plekken in Almere',
+            'account_fav_remove' => 'Verwijder uit favorieten',
+            'account_pw_h2' => 'Wachtwoord wijzigen',
+            'account_pw_cur' => 'Huidig wachtwoord',
+            'account_pw_new' => 'Nieuw wachtwoord',
+            'account_pw_cnf' => 'Bevestig nieuw wachtwoord',
+            'account_pw_save' => 'Wachtwoord opslaan',
+            'account_del_h2' => 'Account verwijderen (AVG / GDPR)',
+            'account_del_p' => 'Wil je stoppen met HappyAlmere? Hiermee verwijder je direct je account en al je opgeslagen favorieten. Dit kan niet ongedaan worden gemaakt.',
+            'account_del_label' => 'Bevestig met je wachtwoord',
+            'account_del_btn' => 'Definitief verwijderen',
+            'portal_title' => 'Ondernemersportaal',
+            'portal_eyebrow' => 'Ondernemers & buurtinitiatieven',
+            'portal_lead' => 'Meld een nieuwe plek in Almere aan of volg je lopende wijzigingsverzoeken. Elke aanmelding wordt redactioneel gecontroleerd.',
+            'portal_new_btn' => '+ Nieuwe plek aanmelden',
+            'portal_subs_h2' => 'Mijn aangemelde plekken',
+            'portal_subs_empty' => 'Je hebt nog geen plekken aangemeld.',
+            'portal_subs_first' => 'Eerste plek aanmelden',
+            'portal_claims_h2' => 'Mijn claims & wijzigingsverzoeken',
+            'portal_claims_empty' => 'Geen lopende claims. Open een bestaande vermelding in Almere om een eigenaarsclaim of tekstwijziging in te dienen.',
+            'lang_switch_label' => 'EN',
+            'lang_switch_aria' => 'Switch to English (happyalmere.com)',
+        ],
+        'en' => [
+            'site_tagline' => 'Independent City Guide · Almere',
+            'default_meta_desc' => 'Discover local spots, activities, dining, thrift shops, and community services across every district of Almere — independent, fast, and tracking-free.',
+            'skip_to_content' => 'Skip to main content',
+            'nav_label' => 'Main navigation',
+            'nav_discover' => 'Discover',
+            'nav_savings' => 'Save Money',
+            'nav_services' => 'Services',
+            'nav_business' => 'For Businesses',
+            'nav_portal' => 'Portal',
+            'nav_moderation' => 'Moderation',
+            'nav_account' => 'My Account',
+            'nav_login' => 'Sign in',
+            'footer_about' => 'About HappyAlmere',
+            'footer_business' => 'For Businesses',
+            'footer_privacy' => 'Privacy',
+            'home_title' => 'Get more out of your Almere',
+            'hero_eyebrow' => 'YOUR CITY. YOUR NEIGHBORHOOD.',
+            'hero_h1_line1' => 'Get more out of',
+            'hero_h1_line2' => 'your Almere.',
+            'hero_lead' => 'Discover local places, activities, and services close to home — curated for residents and expats.',
+            'search_label' => 'What are you looking for today?',
+            'search_placeholder' => 'For example: walking, lunch, thrift, theater, swimming',
+            'search_btn' => 'Search',
+            'search_help' => 'Please do not enter personal data.',
+            'quick_label' => 'Popular:',
+            'section_mood' => 'What are you in the mood for?',
+            'filter_clear' => 'Clear filter',
+            'cat_all' => 'View all',
+            'district_label' => 'District:',
+            'district_all' => 'All districts',
+            'section_discover' => 'Discover your Almere',
+            'spot_singular' => 'spot',
+            'spot_plural' => 'spots',
+            'provenance' => 'Independent local guide for Almere — zero ads, zero tracking.',
+            'selected_both' => 'Selected: {cat} · {dist}',
+            'selected_cat' => 'Selected category: {cat}',
+            'selected_dist' => 'Selected district: {dist}',
+            'show_all' => 'Show all',
+            'empty_search' => 'No results found. Try a different search term.',
+            'view_all_spots' => 'View all spots',
+            'card_local' => 'Local',
+            'card_more' => 'View details →',
+            'biz_banner_h2' => 'Local business in Almere?',
+            'biz_banner_p' => 'Free local visibility across all districts — independent and completely ad-free.',
+            'biz_banner_cta' => 'Learn more',
+            'breadcrumb_label' => 'Breadcrumb',
+            'breadcrumb_back' => '← Back to overview',
+            'detail_notice' => 'Independent local listing with no paid placement or tracking. Always check current opening hours on the official website.',
+            'detail_correction_lead' => 'Something outdated or are you the owner?',
+            'detail_claim_link' => 'Claim or update via portal',
+            'detail_report_link' => 'Report a correction or removal →',
+            'detail_official_btn' => 'Official website ({domain}) ↗',
+            'detail_more_in_dist' => 'More in {dist}',
+            'detail_all_spots' => 'All spots in Almere',
+            'detail_fav_saved' => '♥ Saved in favorites',
+            'detail_fav_save' => '♡ Save as favorite',
+            'detail_fav_login' => '♡ Sign in to save',
+            'detail_related_h2' => 'More in {cat}',
+            'detail_view_all' => 'View all',
+            'not_found_title' => 'Page not found',
+            'not_found_eyebrow' => '404 · Page not found',
+            'not_found_h1' => 'This page does not exist',
+            'not_found_p' => 'The page or place you were looking for was moved, removed, or the URL contains a typo. Head back to explore Almere.',
+            'not_found_cta' => 'Back to HappyAlmere',
+            'not_found_act' => 'Browse activities',
+            'forbidden_title' => 'Access denied',
+            'forbidden_eyebrow' => '403 · Access denied',
+            'forbidden_h1' => 'You do not have permission for this page',
+            'forbidden_p' => 'This area is restricted to HappyAlmere administrators.',
+            'forbidden_account' => 'Go to my account',
+            'login_title' => 'Sign in',
+            'login_eyebrow' => 'My HappyAlmere',
+            'login_lead' => 'Save your favorite Almere spots or submit your own local place via the business portal.',
+            'field_email' => 'Email address',
+            'field_password' => 'Password',
+            'field_confirm_password' => 'Confirm password',
+            'password_hint' => 'At least 12 characters with uppercase, lowercase, and a number.',
+            'login_register_link' => 'No account yet? Register for free →',
+            'register_title' => 'Create account',
+            'register_eyebrow' => 'Free account',
+            'register_lead' => 'We only ask for your email and a strong password. Zero spam, zero tracking, and you can delete your account anytime.',
+            'register_login_link' => 'Already have an account? Sign in →',
+            'account_title' => 'My Account',
+            'account_role_admin' => 'Signed in as Administrator',
+            'account_role_user' => 'Signed in as Resident / Business',
+            'account_logout' => 'Sign out',
+            'account_manage_spots' => 'Manage listings',
+            'account_mod_queue' => 'Moderation queue',
+            'account_fav_h2' => 'My saved spots',
+            'account_fav_empty' => 'You have not saved any Almere spots yet.',
+            'account_fav_cta' => 'Discover spots in Almere',
+            'account_fav_remove' => 'Remove from favorites',
+            'account_pw_h2' => 'Change password',
+            'account_pw_cur' => 'Current password',
+            'account_pw_new' => 'New password',
+            'account_pw_cnf' => 'Confirm new password',
+            'account_pw_save' => 'Save password',
+            'account_del_h2' => 'Delete account (GDPR)',
+            'account_del_p' => 'Want to leave HappyAlmere? This immediately deletes your account and all saved favorites. This action cannot be undone.',
+            'account_del_label' => 'Confirm with your password',
+            'account_del_btn' => 'Delete permanently',
+            'portal_title' => 'Business Portal',
+            'portal_eyebrow' => 'Local businesses & community initiatives',
+            'portal_lead' => 'Submit a new place in Almere or track your pending updates. Every submission is editorially reviewed.',
+            'portal_new_btn' => '+ Submit new spot',
+            'portal_subs_h2' => 'My submitted spots',
+            'portal_subs_empty' => 'You have not submitted any spots yet.',
+            'portal_subs_first' => 'Submit your first spot',
+            'portal_claims_h2' => 'My claims & edit requests',
+            'portal_claims_empty' => 'No active claims. Open any Almere listing to submit an ownership claim or text correction.',
+            'lang_switch_label' => 'NL',
+            'lang_switch_aria' => 'Schakel naar Nederlands (happyalmere.nl)',
+        ],
+    ];
+
+    return $catalog;
+}
+
+function t(string $key, array $vars = []): string
+{
+    $loc = happy_locale();
+    $cat = happy_i18n_catalog();
+    $str = $cat[$loc][$key] ?? $cat['nl'][$key] ?? $key;
+    foreach ($vars as $k => $v) {
+        $str = str_replace('{' . $k . '}', (string) $v, $str);
+    }
+    return $str;
+}
+
+function happy_quick_search_terms(): array
+{
+    return happy_is_en()
+        ? ['walking', 'thrift', 'theater', 'lunch', 'library', 'swimming']
+        : ['wandelen', 'kringloop', 'theater', 'lunch', 'bibliotheek', 'zwemmen'];
+}
+
+function happy_route_path(string $routeKey, ?string $locale = null, ?string $slug = null): string
+{
+    $loc = $locale ?? happy_locale();
+    return match ($routeKey) {
+        'home' => '/',
+        'detail' => '/ontdek/' . rawurlencode((string) $slug),
+        'about' => $loc === 'en' ? '/about' : '/over',
+        'business' => $loc === 'en' ? '/business' : '/ondernemers',
+        'privacy' => '/privacy',
+        default => '/',
+    };
+}
+
+function happy_alternate_links(?string $routeKey, ?string $slug = null): array
+{
+    if ($routeKey === null) {
+        return [];
+    }
+    $cfg = happy_load_config();
+    $alts = $cfg['alternate_urls'] ?? [];
+    if (!is_array($alts) || $alts === []) {
+        return [];
+    }
+
+    $result = [];
+    foreach (['nl', 'en'] as $loc) {
+        if (!empty($alts[$loc]) && is_string($alts[$loc])) {
+            $base = rtrim($alts[$loc], '/');
+            $result[$loc] = $base . happy_route_path($routeKey, $loc, $slug);
+        }
+    }
+    return $result;
+}
+
+function happy_localized_entry(array $entry): array
+{
+    if (!happy_is_en()) {
+        return $entry;
+    }
+    if (!empty($entry['title_en']) && is_string($entry['title_en'])) {
+        $entry['title'] = $entry['title_en'];
+    }
+    if (!empty($entry['description_en']) && is_string($entry['description_en'])) {
+        $entry['description'] = $entry['description_en'];
+    }
+    return $entry;
+}

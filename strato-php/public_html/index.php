@@ -6,6 +6,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/app/bootstrap.php';
+require_once __DIR__ . '/app/i18n.php';
 require_once __DIR__ . '/app/presentation.php';
 require_once __DIR__ . '/app/repository.php';
 require_once __DIR__ . '/app/views.php';
@@ -79,7 +80,7 @@ try {
         try {
             $pdo = happy_pdo();
             $pdo->query('SELECT 1')->fetchColumn();
-            echo json_encode(['status' => 'ok', 'city' => 'almere', 'engine' => 'php-mysql'], JSON_UNESCAPED_SLASHES);
+            echo json_encode(['status' => 'ok', 'city' => 'almere', 'locale' => happy_locale(), 'engine' => 'php-mysql'], JSON_UNESCAPED_SLASHES);
         } catch (Throwable) {
             http_response_code(503);
             echo json_encode(['status' => 'degraded'], JSON_UNESCAPED_SLASHES);
@@ -98,19 +99,32 @@ try {
         exit;
     }
 
-    // 3. sitemap.xml
+    // 3. sitemap.xml (with xhtml:link bilingual hreflang alternates)
     if ($path === '/sitemap.xml' && ($method === 'GET' || $method === 'HEAD')) {
         $pdo = happy_pdo();
         $slugs = repo_all_published_slugs($pdo);
         $base = $cfg['site_url'];
+        $loc = happy_locale();
         header('Content-Type: application/xml; charset=utf-8');
         echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
-        echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
-        foreach (['/', '/over', '/ondernemers', '/privacy'] as $staticPath) {
-            echo '  <url><loc>' . e($base . $staticPath) . '</loc></url>' . "\n";
+        echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">' . "\n";
+        $emitUrl = static function (string $routeKey, ?string $slug = null) use ($base, $loc): void {
+            $selfUrl = $base . happy_route_path($routeKey, $loc, $slug);
+            $alts = happy_alternate_links($routeKey, $slug);
+            echo '  <url><loc>' . e($selfUrl) . '</loc>';
+            foreach ($alts as $lang => $href) {
+                echo '<xhtml:link rel="alternate" hreflang="' . e($lang) . '" href="' . e($href) . '"/>';
+            }
+            if (!empty($alts['nl'])) {
+                echo '<xhtml:link rel="alternate" hreflang="x-default" href="' . e($alts['nl']) . '"/>';
+            }
+            echo "</url>\n";
+        };
+        foreach (['home', 'about', 'business', 'privacy'] as $staticKey) {
+            $emitUrl($staticKey);
         }
         foreach ($slugs as $slug) {
-            echo '  <url><loc>' . e($base . '/ontdek/' . rawurlencode($slug)) . '</loc></url>' . "\n";
+            $emitUrl('detail', $slug);
         }
         echo '</urlset>' . "\n";
         exit;
@@ -134,8 +148,9 @@ try {
         $districts = repo_list_districts($pdo);
         $items = repo_search_entries($pdo, $category, $district, $query);
 
-        render_layout('Haal meer uit jouw Almere', view_home($items, $districts, $category, $district, $query), [
+        render_layout(t('home_title'), view_home($items, $districts, $category, $district, $query), [
             'canonical_path' => '/',
+            'route_key' => 'home',
         ]);
         exit;
     }
@@ -150,34 +165,46 @@ try {
         $related = repo_related_entries($pdo, (string) $item['category'], $slug, 3);
         $user = happy_current_user();
         $isFavorite = ($user !== null) && repo_is_favorite($pdo, (int) $user['id'], $slug);
-        $src = happy_extract_source($item['description'] ?? '');
+        $locItem = happy_localized_entry($item);
+        $src = happy_extract_source($locItem['description'] ?? '');
 
-        render_layout((string) $item['title'], view_detail($item, $related, $isFavorite), [
+        render_layout((string) $locItem['title'], view_detail($item, $related, $isFavorite), [
             'description' => $src['clean'],
             'canonical_path' => '/ontdek/' . rawurlencode($slug),
+            'route_key' => 'detail',
+            'route_slug' => $slug,
         ]);
         exit;
     }
 
-    // 6. Static trust pages (support both clean Dutch paths and /Home/* aliases)
-    if (in_array(strtolower($path), ['/over', '/home/over'], true) && ($method === 'GET' || $method === 'HEAD')) {
-        render_layout('Over HappyAlmere', view_over(), [
-            'description' => 'Lees hoe HappyAlmere als onafhankelijke, privacyvriendelijke stadsgids lokale plekken in alle stadsdelen van Almere verzamelt.',
-            'canonical_path' => '/over',
+    // 6. Static trust pages (support NL, EN, and legacy /Home/* aliases)
+    if (in_array(strtolower($path), ['/over', '/about', '/home/over'], true) && ($method === 'GET' || $method === 'HEAD')) {
+        render_layout(t('footer_about'), view_over(), [
+            'description' => happy_is_en()
+                ? 'Learn how HappyAlmere curates an independent, privacy-friendly city guide covering every neighborhood of Almere.'
+                : 'Lees hoe HappyAlmere als onafhankelijke, privacyvriendelijke stadsgids lokale plekken in alle stadsdelen van Almere verzamelt.',
+            'canonical_path' => happy_route_path('about'),
+            'route_key' => 'about',
         ]);
         exit;
     }
-    if (in_array(strtolower($path), ['/ondernemers', '/home/business'], true) && ($method === 'GET' || $method === 'HEAD')) {
-        render_layout('Voor ondernemers', view_business(), [
-            'description' => 'Gratis, onafhankelijke zichtbaarheid voor Almeerse ondernemers op HappyAlmere — zonder advertenties, spam of abonnementen.',
-            'canonical_path' => '/ondernemers',
+    if (in_array(strtolower($path), ['/ondernemers', '/business', '/home/business'], true) && ($method === 'GET' || $method === 'HEAD')) {
+        render_layout(t('footer_business'), view_business(), [
+            'description' => happy_is_en()
+                ? 'Free, independent local visibility for Almere businesses and community initiatives on HappyAlmere — zero ads or subscriptions.'
+                : 'Gratis, onafhankelijke zichtbaarheid voor Almeerse ondernemers op HappyAlmere — zonder advertenties, spam of abonnementen.',
+            'canonical_path' => happy_route_path('business'),
+            'route_key' => 'business',
         ]);
         exit;
     }
     if (in_array(strtolower($path), ['/privacy', '/home/privacy'], true) && ($method === 'GET' || $method === 'HEAD')) {
-        render_layout('Privacy', view_privacy(), [
-            'description' => 'Privacy- en correctiebeleid van HappyAlmere: geen trackingcookies, volledige AVG-transparantie en gratis correcties of verwijdering.',
+        render_layout(t('footer_privacy'), view_privacy(), [
+            'description' => happy_is_en()
+                ? 'Privacy and correction policy of HappyAlmere: zero tracking cookies, full GDPR transparency, and free corrections or removals.'
+                : 'Privacy- en correctiebeleid van HappyAlmere: geen trackingcookies, volledige AVG-transparantie en gratis correcties of verwijdering.',
             'canonical_path' => '/privacy',
+            'route_key' => 'privacy',
         ]);
         exit;
     }
@@ -590,6 +617,8 @@ try {
                     'category' => strtolower(trim((string) ($_POST['category'] ?? ''))),
                     'district' => trim((string) ($_POST['district'] ?? '')),
                     'description' => trim((string) ($_POST['description'] ?? '')),
+                    'titleEn' => trim((string) ($_POST['titleEn'] ?? '')),
+                    'descriptionEn' => trim((string) ($_POST['descriptionEn'] ?? '')),
                     'officialDomain' => strtolower(trim((string) ($_POST['officialDomain'] ?? ''))),
                     'isPublished' => isset($_POST['isPublished']),
                 ];
@@ -603,6 +632,10 @@ try {
                     $err = 'Kies een geldig stadsdeel.';
                 } elseif (mb_strlen($input['description'], 'UTF-8') < 20 || mb_strlen($input['description'], 'UTF-8') > 800) {
                     $err = 'Geef een beschrijving op van 20 tot 800 tekens.';
+                } elseif ($input['titleEn'] !== '' && mb_strlen($input['titleEn'], 'UTF-8') > 180) {
+                    $err = 'Engelse titel mag maximaal 180 tekens zijn.';
+                } elseif ($input['descriptionEn'] !== '' && mb_strlen($input['descriptionEn'], 'UTF-8') > 800) {
+                    $err = 'Engelse beschrijving mag maximaal 800 tekens zijn.';
                 } elseif ($input['officialDomain'] !== '') {
                     $cleanDom = preg_replace('#^https?://#i', '', $input['officialDomain']) ?? '';
                     $cleanDom = rtrim(explode('/', $cleanDom)[0], '.');
@@ -616,7 +649,18 @@ try {
                     render_layout('Nieuwe plek toevoegen', view_admin_entry_form(null, $input, $err), ['noindex' => true]);
                     exit;
                 }
-                $slug = repo_admin_create_entry($pdo, (int) $user['id'], $input['title'], $input['category'], $input['district'], $input['description'], $domain, $input['isPublished']);
+                $slug = repo_admin_create_entry(
+                    $pdo,
+                    (int) $user['id'],
+                    $input['title'],
+                    $input['category'],
+                    $input['district'],
+                    $input['description'],
+                    $domain,
+                    $input['isPublished'],
+                    $input['titleEn'],
+                    $input['descriptionEn']
+                );
                 happy_flash_set('status', 'Nieuwe plek opgeslagen (/ontdek/' . $slug . ').');
                 happy_redirect('/admin/plekken');
             }
@@ -630,12 +674,15 @@ try {
             }
             if ($method === 'GET') {
                 $src = happy_extract_source($existing['description'] ?? '');
+                $srcEn = happy_extract_source($existing['description_en'] ?? '');
                 $prefill = [
                     'title' => $existing['title'],
                     'category' => $existing['category'],
                     'district' => $existing['district'],
                     'description' => $src['clean'],
-                    'officialDomain' => $src['domain'] ?? '',
+                    'titleEn' => $existing['title_en'] ?? '',
+                    'descriptionEn' => $srcEn['clean'],
+                    'officialDomain' => $src['domain'] ?? ($srcEn['domain'] ?? ''),
                     'isPublished' => ((int) $existing['is_published']) === 1,
                 ];
                 render_layout('Vermelding bewerken', view_admin_entry_form($entryId, $prefill, null), ['noindex' => true]);
@@ -648,6 +695,8 @@ try {
                     'category' => strtolower(trim((string) ($_POST['category'] ?? ''))),
                     'district' => trim((string) ($_POST['district'] ?? '')),
                     'description' => trim((string) ($_POST['description'] ?? '')),
+                    'titleEn' => trim((string) ($_POST['titleEn'] ?? '')),
+                    'descriptionEn' => trim((string) ($_POST['descriptionEn'] ?? '')),
                     'officialDomain' => strtolower(trim((string) ($_POST['officialDomain'] ?? ''))),
                     'isPublished' => isset($_POST['isPublished']),
                 ];
@@ -661,6 +710,10 @@ try {
                     $err = 'Kies een geldig stadsdeel.';
                 } elseif (mb_strlen($input['description'], 'UTF-8') < 20 || mb_strlen($input['description'], 'UTF-8') > 800) {
                     $err = 'Geef een beschrijving op van 20 tot 800 tekens.';
+                } elseif ($input['titleEn'] !== '' && mb_strlen($input['titleEn'], 'UTF-8') > 180) {
+                    $err = 'Engelse titel mag maximaal 180 tekens zijn.';
+                } elseif ($input['descriptionEn'] !== '' && mb_strlen($input['descriptionEn'], 'UTF-8') > 800) {
+                    $err = 'Engelse beschrijving mag maximaal 800 tekens zijn.';
                 } elseif ($input['officialDomain'] !== '') {
                     $cleanDom = preg_replace('#^https?://#i', '', $input['officialDomain']) ?? '';
                     $cleanDom = rtrim(explode('/', $cleanDom)[0], '.');
@@ -674,7 +727,19 @@ try {
                     render_layout('Vermelding bewerken', view_admin_entry_form($entryId, $input, $err), ['noindex' => true]);
                     exit;
                 }
-                repo_admin_update_entry($pdo, (int) $user['id'], $entryId, $input['title'], $input['category'], $input['district'], $input['description'], $domain, $input['isPublished']);
+                repo_admin_update_entry(
+                    $pdo,
+                    (int) $user['id'],
+                    $entryId,
+                    $input['title'],
+                    $input['category'],
+                    $input['district'],
+                    $input['description'],
+                    $domain,
+                    $input['isPublished'],
+                    $input['titleEn'],
+                    $input['descriptionEn']
+                );
                 happy_flash_set('status', 'Wijzigingen voor "' . $input['title'] . '" zijn opgeslagen.');
                 happy_redirect('/admin/plekken');
             }

@@ -98,6 +98,38 @@ Assert-True ($robots -match 'Disallow: /') "robots.txt defaults fail-closed (Dis
 
 $sitemap = (curl.exe -sS "$BaseUrl/sitemap.xml") -join "`n"
 Assert-True ($sitemap -match '<loc>http://localhost:8089/ontdek/almeerderstrand</loc>') "sitemap.xml lists Almere spots"
+Assert-True ($sitemap -match 'xmlns:xhtml="http://www\.w3\.org/1999/xhtml"') "sitemap.xml declares xhtml namespace"
+Assert-True ($sitemap -match 'hreflang="en" href="https://happyalmere\.com/ontdek/almeerderstrand"') "sitemap.xml includes EN hreflang alternate"
+
+# 3b. Unified Bilingual Multi-Host (happyalmere.nl [NL] + happyalmere.com [EN]) & hreflang
+$nlHostHtml = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/") -join "`n"
+Assert-True ($nlHostHtml -match '<html lang="nl">') "happyalmere.nl renders lang=nl"
+Assert-True ($nlHostHtml -match '<link rel="canonical" href="https://happyalmere\.nl/">') "happyalmere.nl canonical points to .nl"
+Assert-True ($nlHostHtml -match '<link rel="alternate" hreflang="en" href="https://happyalmere\.com/">') "happyalmere.nl declares EN hreflang"
+Assert-True ($nlHostHtml -match '<link rel="alternate" hreflang="x-default" href="https://happyalmere\.nl/">') "happyalmere.nl declares x-default hreflang"
+Assert-True ($nlHostHtml -match 'class="nav-lang" href="https://happyalmere\.com/"') "happyalmere.nl shows EN switcher pill"
+
+$enHealth = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/healthz") -join "`n"
+Assert-True ($enHealth -match '"locale":"en"') "happyalmere.com /healthz reports locale=en"
+
+$enHostHtml = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/") -join "`n"
+Assert-True ($enHostHtml -match '<html lang="en">') "happyalmere.com renders lang=en"
+Assert-True ($enHostHtml -match 'Get more out of') "happyalmere.com renders English hero copy"
+Assert-True ($enHostHtml -match '60 spots') "happyalmere.com renders 60 English spots"
+Assert-True ($enHostHtml -match '<link rel="canonical" href="https://happyalmere\.com/">') "happyalmere.com canonical points to .com"
+Assert-True ($enHostHtml -match '<link rel="alternate" hreflang="nl" href="https://happyalmere\.nl/">') "happyalmere.com declares NL hreflang"
+Assert-True ($enHostHtml -match 'class="nav-lang" href="https://happyalmere\.nl/"') "happyalmere.com shows NL switcher pill"
+
+$enDetailHtml = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+Assert-True ($enDetailHtml -match 'Kunstlinie Arts &amp; Theater') "happyalmere.com detail renders curated English title"
+Assert-True ($enDetailHtml -match 'Official website \(kunstlinie\.nl\)') "happyalmere.com detail renders English official website CTA"
+
+$enSearchHtml = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/?q=swimming") -join "`n"
+Assert-True ($enSearchHtml -match 'Almere Poort Swimming Pool') "English search ?q=swimming finds Almere Poort Swimming Pool"
+
+$enAboutHtml = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/about") -join "`n"
+Assert-True ($enAboutHtml -match 'About HappyAlmere') "happyalmere.com /about renders English About page"
+Assert-True ($enAboutHtml -match '<link rel="alternate" hreflang="nl" href="https://happyalmere\.nl/over">') "/about maps hreflang=nl cleanly to /over"
 
 # 4. R2 User Registration + Favorite + Non-Admin 403 + R3 Business Submission
 $userJar = Join-Path $env:TEMP ("ha_php_user_" + [guid]::NewGuid().ToString('N') + ".txt")
