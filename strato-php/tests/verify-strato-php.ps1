@@ -59,7 +59,9 @@ Assert-True ($wwwRaw -match 'HTTP/1\.[01] 301') "www.happyalmere.nl redirects wi
 Assert-True ($wwwRaw -match 'Location:\s*https://happyalmere\.nl/ontdek/kunstlinie-almere') "www 301 preserves path to apex https://happyalmere.nl"
 
 $homeHtml = (curl.exe -sS "$BaseUrl/") -join "`n"
-Assert-True ($homeHtml -match '34 plekken') "Home renders all 34 Almere spots"
+Assert-True ($homeHtml -match '60 plekken') "Home renders all 60 Almere spots"
+Assert-True ($homeHtml -match 'Poppodium De Meester') "Home includes expanded Almere Stad spot (Poppodium De Meester)"
+Assert-True ($homeHtml -match 'Burgerboerderij Oosterwold') "Home includes expanded Almere Oosterwold spot (Burgerboerderij)"
 Assert-True ($homeHtml -match 'class="venue-icon"') "Home renders inline SVG icons"
 Assert-True ($homeHtml -match 'Almere Oosterwold') "Home includes Almere Oosterwold district"
 Assert-True ($homeHtml -match '<link rel="canonical" href="http://localhost:8089/">') "Home renders canonical link"
@@ -171,6 +173,75 @@ try {
     # Verify newly approved spot is IMMEDIATELY LIVE in public search!
     $liveSearch = (curl.exe -sS "$BaseUrl/?q=fietswerkplaats") -join "`n"
     Assert-True ($liveSearch -match [regex]::Escape($spotTitle)) "Approved submission is IMMEDIATELY LIVE in public search"
+
+    # 5b. Admin Listing Manager (/admin/plekken): Non-admin 403, Admin create, edit, unpublish (404), republish (200)
+    $nonAdminCmsCode = curl.exe -sS -b $userJar -o NUL -w '%{http_code}' "$BaseUrl/admin/plekken"
+    Assert-True ($nonAdminCmsCode -eq '403') "Non-admin user gets 403 on /admin/plekken"
+
+    $newFormHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/plekken/nieuw") -join "`n"
+    $cmsCsrf = Extract-Csrf $newFormHtml
+    $cmsTitle = "Almere Buurttuin " + [guid]::NewGuid().ToString('N').Substring(0, 5)
+    $cmsCreateCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$cmsCsrf" `
+        --data-urlencode "title=$cmsTitle" `
+        --data-urlencode "category=activiteiten" `
+        --data-urlencode "district=Almere Oosterwold" `
+        --data-urlencode "description=Groene buurttuin in Almere Oosterwold waar buurtbewoners samen groenten en kruiden verbouwen." `
+        --data-urlencode "officialDomain=almere.nl" `
+        --data-urlencode "isPublished=1" `
+        "$BaseUrl/admin/plekken/nieuw"
+    Assert-True ($cmsCreateCode -eq '302') "Admin creates new listing via /admin/plekken/nieuw (302)"
+
+    $cmsListHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/plekken?q=Buurttuin") -join "`n"
+    Assert-True ($cmsListHtml -match [regex]::Escape($cmsTitle)) "Admin listing manager shows newly created listing"
+    $editMatch = [regex]::Match($cmsListHtml, 'href="/admin/plekken/(\d+)/bewerken"')
+    Assert-True $editMatch.Success "Found listing ID for edit and visibility toggle"
+    $cmsId = $editMatch.Groups[1].Value
+    $slugMatch = [regex]::Match($cmsListHtml, '/ontdek/([a-z0-9-]+)')
+    Assert-True $slugMatch.Success "Found slug for live detail verification"
+    $cmsSlug = $slugMatch.Groups[1].Value
+
+    $editGetHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/plekken/$cmsId/bewerken") -join "`n"
+    $editCsrf = Extract-Csrf $editGetHtml
+    $cmsUpdatedTitle = "$cmsTitle Bijgewerkt"
+    $editPostCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$editCsrf" `
+        --data-urlencode "title=$cmsUpdatedTitle" `
+        --data-urlencode "category=activiteiten" `
+        --data-urlencode "district=Almere Oosterwold" `
+        --data-urlencode "description=Bijgewerkte beschrijving van de groene buurttuin in Almere Oosterwold met seizoensactiviteiten." `
+        --data-urlencode "officialDomain=almere.nl" `
+        --data-urlencode "isPublished=1" `
+        "$BaseUrl/admin/plekken/$cmsId/bewerken"
+    Assert-True ($editPostCode -eq '302') "Admin edits listing via /admin/plekken/{id}/bewerken (302)"
+
+    $cmsDetailLive = (curl.exe -sS "$BaseUrl/ontdek/$cmsSlug") -join "`n"
+    Assert-True ($cmsDetailLive -match [regex]::Escape($cmsUpdatedTitle)) "Edited title renders immediately on /ontdek/$cmsSlug"
+
+    # Unpublish -> /ontdek/{slug} becomes 404 & excluded from sitemap.xml
+    $cmsListForToggle = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/plekken?q=Bijgewerkt") -join "`n"
+    $togCsrf = Extract-Csrf $cmsListForToggle
+    $unpubCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$togCsrf" `
+        "$BaseUrl/admin/plekken/$cmsId/zichtbaarheid"
+    Assert-True ($unpubCode -eq '302') "Admin unpublishes listing via 1-click toggle (302)"
+
+    $hiddenDetailCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/ontdek/$cmsSlug"
+    Assert-True ($hiddenDetailCode -eq '404') "Unpublished listing immediately returns 404 on /ontdek/$cmsSlug"
+
+    $sitemapAfterHide = (curl.exe -sS "$BaseUrl/sitemap.xml") -join "`n"
+    Assert-True (-not ($sitemapAfterHide -match [regex]::Escape($cmsSlug))) "Unpublished listing excluded from sitemap.xml"
+
+    # Republish -> 200 again
+    $cmsListHidden = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/plekken?status=hidden") -join "`n"
+    Assert-True ($cmsListHidden -match [regex]::Escape($cmsUpdatedTitle)) "Hidden filter in /admin/plekken lists unpublished entry"
+    $repubCsrf = Extract-Csrf $cmsListHidden
+    $repubCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$repubCsrf" `
+        "$BaseUrl/admin/plekken/$cmsId/zichtbaarheid"
+    Assert-True ($repubCode -eq '302') "Admin republishes listing via 1-click toggle (302)"
+    $repubDetailCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/ontdek/$cmsSlug"
+    Assert-True ($repubDetailCode -eq '200') "Republished listing immediately returns 200 again"
 
     # 6. AVG/GDPR Self-Service Account Deletion
     $acctForDel = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"
