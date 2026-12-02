@@ -1,7 +1,9 @@
 namespace HappyCity.Web.Security;
 
-public sealed class SecurityHeadersMiddleware(RequestDelegate next)
+public sealed class SecurityHeadersMiddleware(RequestDelegate next, SeoPolicy? seoPolicy = null)
 {
+    private readonly SeoPolicy _seo = seoPolicy ?? new SeoPolicy(false);
+
     public Task InvokeAsync(HttpContext context)
     {
         context.Response.OnStarting(() =>
@@ -12,7 +14,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
             headers.XFrameOptions = "DENY";
             headers["Referrer-Policy"] = "no-referrer";
             headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
-            headers["X-Robots-Tag"] = "noindex, nofollow";
+            headers["X-Robots-Tag"] = _seo.ShouldIndexResponse(context) ? "index, follow" : "noindex, nofollow";
             return Task.CompletedTask;
         });
         return next(context);

@@ -36,8 +36,13 @@ services:
       TrustedLocalCities__localhost: ${HAPPYCITY_LOCAL_CITY:-}
       TrustedProxy__Enabled: "true"
       TrustedProxy__KnownProxies__0: "10.89.0.10"
-      IdentityFoundation__Enabled: "false"
+      Seo__AllowIndexing: ${HAPPYCITY_ALLOW_INDEXING:-false}
+      IdentityFoundation__Enabled: ${HAPPYCITY_IDENTITY_ENABLED:-false}
+      AccountsPortal__Enabled: ${HAPPYCITY_PORTAL_ENABLED:-false}
       ConnectionStrings__HappyCity: ${HAPPYCITY_RUNTIME_CONNECTION:?Set VerifyFull happy_app connection string}
+      ConnectionStrings__HappyCityIdentity: ${HAPPYCITY_IDENTITY_CONNECTION:-}
+      ConnectionStrings__HappyCityPortal: ${HAPPYCITY_PORTAL_CONNECTION:-}
+      ConnectionStrings__HappyCityCatalogModerator: ${HAPPYCITY_MODERATOR_CONNECTION:-}
     volumes:
       - postgres-tls:/var/lib/postgresql-tls:ro
       - web-keys:/home/app/.aspnet/DataProtection-Keys

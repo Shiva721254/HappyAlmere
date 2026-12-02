@@ -1,7 +1,10 @@
 using System.Security.Claims;
+using System.Text;
+using System.Xml.Linq;
 using HappyCity.Application;
 using HappyCity.Application.Portal;
 using HappyCity.Domain;
+using HappyCity.Web.Security;
 using HappyCity.Web.ViewModels;
 using HappyCity.Web.CityContext;
 using Microsoft.AspNetCore.Mvc;
@@ -13,6 +16,7 @@ public sealed class HomeController(
     IDiscoveryService discovery,
     ICityContext city,
     IPortalFeature portalFeature,
+    SeoPolicy seoPolicy,
     IServiceProvider services) : Controller
 {
     [HttpGet, EnableRateLimiting("search"), CityScoped]
@@ -82,6 +86,49 @@ public sealed class HomeController(
 
     [HttpGet]
     public IActionResult Privacy() => View();
+
+    [HttpGet("/robots.txt")]
+    public IActionResult RobotsTxt()
+    {
+        if (!seoPolicy.AllowIndexing)
+            return Content("User-agent: *\nDisallow: /\n", "text/plain", Encoding.UTF8);
+
+        var origin = $"{Request.Scheme}://{Request.Host.ToUriComponent()}";
+        var body = string.Join('\n',
+            "User-agent: *",
+            "Allow: /",
+            "Disallow: /account",
+            "Disallow: /portal",
+            "Disallow: /admin",
+            "Disallow: /healthz",
+            $"Sitemap: {origin}/sitemap.xml",
+            "");
+        return Content(body, "text/plain", Encoding.UTF8);
+    }
+
+    [HttpGet("/sitemap.xml"), EnableRateLimiting("search"), CityScoped]
+    public async Task<IActionResult> SitemapXml(CancellationToken cancellationToken)
+    {
+        var origin = $"{Request.Scheme}://{Request.Host.ToUriComponent()}";
+        var items = await discovery.FindAsync(new DiscoveryFilter(city.CitySlug, null, null), cancellationToken);
+        XNamespace ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
+        var urls = new List<XElement>
+        {
+            new(ns + "url", new XElement(ns + "loc", origin + "/")),
+            new(ns + "url", new XElement(ns + "loc", origin + "/Home/Over")),
+            new(ns + "url", new XElement(ns + "loc", origin + "/Home/Business")),
+            new(ns + "url", new XElement(ns + "loc", origin + "/Home/Privacy"))
+        };
+
+        foreach (var item in items)
+        {
+            if (DiscoveryFilter.IsValidSlug(item.Slug))
+                urls.Add(new XElement(ns + "url", new XElement(ns + "loc", $"{origin}/ontdek/{item.Slug}")));
+        }
+
+        var doc = new XDocument(new XDeclaration("1.0", "utf-8", null), new XElement(ns + "urlset", urls));
+        return Content(doc.Declaration + "\n" + doc.Root, "application/xml", Encoding.UTF8);
+    }
 
     [HttpGet("/Home/NotFoundPage"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public IActionResult NotFoundPage()

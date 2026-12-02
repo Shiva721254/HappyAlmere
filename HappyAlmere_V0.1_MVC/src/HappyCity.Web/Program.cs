@@ -17,6 +17,7 @@ var accountsPortalEnabled = builder.Configuration.GetValue<bool>("AccountsPortal
 var allowHttpLoopbackCookie = accountsPortalEnabled
     && builder.Configuration.GetValue<bool>("AccountsPortal:AllowHttpLoopbackCookie");
 builder.Services.AddSingleton<IPortalFeature>(new PortalFeature(accountsPortalEnabled, allowHttpLoopbackCookie));
+builder.Services.AddSingleton(new SeoPolicy(builder.Configuration.GetValue<bool>("Seo:AllowIndexing")));
 builder.Services.AddIdentityFoundation(builder.Configuration);
 if (accountsPortalEnabled)
 {
