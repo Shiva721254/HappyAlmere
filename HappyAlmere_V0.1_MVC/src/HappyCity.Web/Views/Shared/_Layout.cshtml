@@ -1,10 +1,21 @@
+@{
+    var pageTitle = ViewData["Title"]?.ToString() ?? "HappyAlmere";
+    var pageDescription = ViewData["Description"]?.ToString()
+        ?? "Ontdek lokale plekken, activiteiten, horeca, kringloop en diensten in alle stadsdelen van Almere — onafhankelijk, snel en zonder tracking.";
+}
 <!doctype html>
 <html lang="nl">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex,nofollow">
-    <title>@ViewData["Title"] | HappyAlmere</title>
+    <meta name="description" content="@pageDescription">
+    <meta property="og:site_name" content="HappyAlmere">
+    <meta property="og:locale" content="nl_NL">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="@pageTitle | HappyAlmere">
+    <meta property="og:description" content="@pageDescription">
+    <title>@pageTitle | HappyAlmere</title>
     <link rel="icon" type="image/svg+xml" href="~/favicon.svg" asp-append-version="true">
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true">
 </head>

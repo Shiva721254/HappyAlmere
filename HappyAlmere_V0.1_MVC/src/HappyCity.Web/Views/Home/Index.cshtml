@@ -45,16 +45,16 @@
     </div>
     <div class="categories">
         <a class="@(Model.Category == DiscoveryCategories.Activities ? "is-active" : null)"
-           asp-action="Index" asp-route-category="@DiscoveryCategories.Activities" asp-route-district="@Model.District">☀ Activiteiten</a>
+           asp-action="Index" asp-route-category="@DiscoveryCategories.Activities" asp-route-district="@Model.District" asp-route-q="@Model.Query">☀ Activiteiten</a>
         <a class="@(Model.Category == DiscoveryCategories.Savings ? "is-active" : null)"
-           asp-action="Index" asp-route-category="@DiscoveryCategories.Savings" asp-route-district="@Model.District">€ Besparen</a>
+           asp-action="Index" asp-route-category="@DiscoveryCategories.Savings" asp-route-district="@Model.District" asp-route-q="@Model.Query">€ Besparen</a>
         <a class="@(Model.Category == DiscoveryCategories.Food ? "is-active" : null)"
-           asp-action="Index" asp-route-category="@DiscoveryCategories.Food" asp-route-district="@Model.District">♨ Eten &amp; drinken</a>
+           asp-action="Index" asp-route-category="@DiscoveryCategories.Food" asp-route-district="@Model.District" asp-route-q="@Model.Query">♨ Eten &amp; drinken</a>
         <a class="@(Model.Category == DiscoveryCategories.Services ? "is-active" : null)"
-           asp-action="Index" asp-route-category="@DiscoveryCategories.Services" asp-route-district="@Model.District">⌂ Diensten</a>
+           asp-action="Index" asp-route-category="@DiscoveryCategories.Services" asp-route-district="@Model.District" asp-route-q="@Model.Query">⌂ Diensten</a>
         <a class="@(Model.Category == DiscoveryCategories.Shopping ? "is-active" : null)"
-           asp-action="Index" asp-route-category="@DiscoveryCategories.Shopping" asp-route-district="@Model.District">◇ Winkelen</a>
-        <a class="@(Model.Category is null && Model.District is null ? "is-active" : null)"
+           asp-action="Index" asp-route-category="@DiscoveryCategories.Shopping" asp-route-district="@Model.District" asp-route-q="@Model.Query">◇ Winkelen</a>
+        <a class="@(Model.Category is null && Model.District is null && Model.Query is null ? "is-active" : null)"
            asp-action="Index">Alles bekijken</a>
     </div>
     @if (Model.AvailableDistricts.Count > 1)

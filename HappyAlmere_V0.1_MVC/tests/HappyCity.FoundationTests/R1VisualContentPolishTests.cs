@@ -94,6 +94,24 @@ public sealed class R1VisualContentPolishTests
     }
 
     [Fact]
+    public async Task Category_pills_preserve_active_query_and_layout_emits_opengraph_metadata()
+    {
+        await using var factory = new FoundationFactory();
+        using var client = factory.HttpsClient();
+
+        var filteredHtml = await client.GetStringAsync("/?q=familie&district=Almere%20Buiten");
+        Assert.Contains("category=activiteiten", filteredHtml);
+        Assert.Contains("q=familie", filteredHtml);
+        Assert.Contains("meta name=\"description\"", filteredHtml);
+        Assert.Contains("property=\"og:locale\" content=\"nl_NL\"", filteredHtml);
+        Assert.Contains("property=\"og:title\" content=\"Haal meer uit jouw Almere | HappyAlmere\"", filteredHtml);
+
+        var detailHtml = await client.GetStringAsync("/ontdek/wandeling");
+        Assert.Contains("property=\"og:title\" content=\"Een wandeling aan het water | HappyAlmere\"", detailHtml);
+        Assert.Contains("property=\"og:description\"", detailHtml);
+    }
+
+    [Fact]
     public async Task Detail_page_renders_safe_external_official_website_button_for_sourced_entries()
     {
         await using var factory = new FoundationFactory().WithWebHostBuilder(builder =>

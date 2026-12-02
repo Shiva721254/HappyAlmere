@@ -1,5 +1,17 @@
 # Governance and integration chronology — 19 November 2026
 
+## R1-rc1 to R1-rc3 Mainline Chronology (23 November – 2 December 2026)
+
+- **PR #55 (`672e392`):** Synchronized `PROJECT_STATUS.md`, `HANDOVER.md`, and `CHANGELOG.md` for `r1-rc1`.
+- **PR #56 (`7b77bf6`):** Added 1-command local Docker CI runner (`scripts/Run-LocalCi.ps1`) and documentation (`docs/deployment/local-docker-ci.md`).
+- **PR #3 (`a38107d`, tag `r1-rc1`):** Promoted verified `integration/ha-001-v02` into protected `main`.
+- **PR #57 (`d3bf063`):** Added isolated local Docker preview (`scripts/Start-LocalPreview.ps1` on `127.0.0.1:8088`) and opt-in curated Almere seed (`infrastructure/deploy/seed-almere-r1-draft.sql`).
+- **PR #58 (`9d366ce`, tag `r1-rc2`):** Added `/ontdek/{slug}` detail pages, dynamic Almere stadsdeel filtering (`/?district=...`), and live Dutch FTS relevance ranking on `/`.
+- **PR #59 (`4e80dab`):** Added `/Home/Over` (`/over`), full AVG/GDPR `Privacy.cshtml` with `#correctie` takedown channel, `Business.cshtml` FAQ, branded Dutch `404` page, SVG favicon (`/favicon.svg`), and `R1PolishTrustTests`.
+- **PR #60 (`649b8ba`):** Added per-category palettes, strictly allowlisted official venue website buttons (`DiscoveryPresentation`), hero quick-search chips, enriched Almere descriptions, and `R1VisualContentPolishTests`.
+- **PR #61 (`52fe700`):** Added 15 context-matched inline vector SVG venue icons (`_VenueIcon.cshtml`), warmer sunlit card palette with frosted medallions, and UTF-8 `docker cp` seed loading in `Start-LocalPreview.ps1`.
+- **`feature/r1-rc3-final-polish` (2 December 2026):** Added 3-way filter preservation (`q` retained across category pills), Dutch `<meta name="description">` & OpenGraph tags, expanded Almere Poort & Oosterwold seed coverage (34 venues total), and synced `r1-rc3` documentation.
+
 ## R1-rc1 Integration Chronology (22–23 November 2026)
 
 All eight R1 engineering PRs merged into `integration/ha-001-v02` (latest merge commit `f1e00fe05e91079bf27893541925824012dcca1a`), with protected `main` (`0e7739d3f72f08b095c3316e6680053ae99915f6`) and `develop` (`c2964eeff4232dd1f925c63af06f8c97c751b161`) preserved untouched pending separate owner release-gate approval on [PR #3](https://github.com/Shiva721254/HappyAlmere/pull/3):

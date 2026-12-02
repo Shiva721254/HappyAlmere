@@ -144,7 +144,25 @@ VALUES
   ('a1000000-0000-4000-8000-000000000030', NULL, '00000001-0000-8000-8000-000000000001', '00000002-0000-8000-8000-000000000005',
    'boerenmarkt-de-stadsboerderij', 'Biologische Boerenmarkt De Stadsboerderij',
    'Wekelijkse biologische boerenmarkt op Stadslandgoed De Kemphaan met verse streekproducten rechtstreeks van lokale telers en makers. Bron: stadsboerderijalmere.nl.',
-   'Almere Hout', '◇', true)
+   'Almere Hout', '◇', true),
+
+  -- 6. Extra stadsdeel coverage: Almere Poort & Almere Oosterwold (R03-31..R03-34)
+  ('a1000000-0000-4000-8000-000000000031', NULL, '00000001-0000-8000-8000-000000000001', '00000002-0000-8000-8000-000000000001',
+   'almeerderstrand', 'Almeerderstrand',
+   'Uitgestrekt stadsstrand aan het IJmeer in Almere Poort voor wandelen langs het water, zwemmen, watersport en zonsondergangen nabij DUIN. Bron: almere.nl.',
+   'Almere Poort', '☀', true),
+  ('a1000000-0000-4000-8000-000000000032', NULL, '00000001-0000-8000-8000-000000000001', '00000002-0000-8000-8000-000000000001',
+   'pampushout-almere', 'Stadsbos Pampushout',
+   'Rustig stadsbos in Almere Poort met verharde en onverharde wandel- en fietspaden, speelplekken en groene routes richting het IJmeer. Bron: staatsbosbeheer.nl.',
+   'Almere Poort', '♧', true),
+  ('a1000000-0000-4000-8000-000000000033', NULL, '00000001-0000-8000-8000-000000000001', '00000002-0000-8000-8000-000000000005',
+   'odin-oosterwold', 'Odin Biologische Supermarkt Oosterwold',
+   'Biologische voedselcoöperatie en winkel in Almere Oosterwold met verse biologische groenten, brood en duurzame streekproducten. Bron: odin.nl.',
+   'Almere Oosterwold', '◇', true),
+  ('a1000000-0000-4000-8000-000000000034', NULL, '00000001-0000-8000-8000-000000000001', '00000002-0000-8000-8000-000000000002',
+   'de-vliervelden-oosterwold', 'Stadsboerderij De Vliervelden',
+   'Biologisch-dynamische stadsboerderij in Almere Oosterwold met boerderijwinkel, verse oogst uit het seizoen en koffie in het groen. Bron: vliervelden.nl.',
+   'Almere Oosterwold', '♨', true)
 ON CONFLICT (city_id, slug) DO UPDATE SET
   category_id = EXCLUDED.category_id,
   title = EXCLUDED.title,
