@@ -8,6 +8,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/app/bootstrap.php';
 require_once __DIR__ . '/app/i18n.php';
 require_once __DIR__ . '/app/districts.php';
+require_once __DIR__ . '/app/guides.php';
 require_once __DIR__ . '/app/presentation.php';
 require_once __DIR__ . '/app/repository.php';
 require_once __DIR__ . '/app/views.php';
@@ -123,8 +124,11 @@ try {
             }
             echo "</url>\n";
         };
-        foreach (['home', 'events', 'about', 'business', 'privacy'] as $staticKey) {
+        foreach (['home', 'guides', 'events', 'about', 'business', 'privacy'] as $staticKey) {
             $emitUrl($staticKey);
+        }
+        foreach (happy_guide_catalog() as $guide) {
+            $emitUrl('guide', $guide['tag']);
         }
         foreach (happy_district_catalog() as $dist) {
             $emitUrl('district', $dist['slug']);
@@ -267,6 +271,40 @@ try {
             'canonical_path' => happy_route_path('district', null, $dist['slug']),
             'route_key' => 'district',
             'route_slug' => $dist['slug'],
+        ]);
+        exit;
+    }
+
+    // 5a3. High-Intent Bilingual SEO Guides Index: /gids (NL) & /guides (EN)
+    if (in_array(strtolower($path), ['/gids', '/guides'], true) && ($method === 'GET' || $method === 'HEAD')) {
+        $counts = repo_tag_counts($pdo);
+        render_layout(t('guides_title'), view_guides_index($counts), [
+            'description' => t('guides_lead'),
+            'canonical_path' => happy_route_path('guides'),
+            'route_key' => 'guides',
+        ]);
+        exit;
+    }
+
+    // 5a4. Bilingual SEO Guide Detail: /gids/{slug} (NL) & /guide/{slug} (EN)
+    if (preg_match('#^/(?:gids|guide)/([a-z0-9-]+)$#i', $path, $m) && ($method === 'GET' || $method === 'HEAD')) {
+        $guide = happy_find_guide_by_slug($m[1]);
+        if ($guide === null) {
+            send_404();
+        }
+        $rawDistrict = isset($_GET['district']) ? trim((string) $_GET['district']) : null;
+        $district = ($rawDistrict !== null && $rawDistrict !== '' && mb_strlen($rawDistrict, 'UTF-8') <= 80) ? $rawDistrict : null;
+
+        $districts = repo_list_districts($pdo);
+        $items = repo_list_entries_by_tag($pdo, $guide['tag'], $district);
+        $seoTitle = happy_is_en() ? $guide['title_en'] : $guide['title_nl'];
+        $seoMeta = happy_is_en() ? $guide['meta_en'] : $guide['meta_nl'];
+
+        render_layout($seoTitle, view_guide_detail($guide, $items, $districts, $district), [
+            'description' => $seoMeta,
+            'canonical_path' => happy_route_path('guide', null, $guide['tag']),
+            'route_key' => 'guide',
+            'route_slug' => $guide['tag'],
         ]);
         exit;
     }
@@ -988,6 +1026,7 @@ try {
                     'partnerTagline' => (string) ($existing['partner_tagline'] ?? ''),
                     'partnerTaglineEn' => (string) ($existing['partner_tagline_en'] ?? ''),
                     'partnerCtaLabel' => (string) ($existing['partner_cta_label'] ?? ''),
+                    'guideTags' => repo_entry_tags($pdo, (string) $existing['slug']),
                     'isPublished' => ((int) $existing['is_published']) === 1,
                     'ownerUserId' => $existing['owner_user_id'] ?? null,
                     'ownerVerifiedAt' => $existing['owner_verified_at'] ?? null,
@@ -1060,6 +1099,8 @@ try {
                     $input['descriptionEn'],
                     $input
                 );
+                $rawTags = isset($_POST['guideTags']) && is_array($_POST['guideTags']) ? $_POST['guideTags'] : [];
+                repo_set_entry_tags($pdo, (string) $existing['slug'], $rawTags);
                 happy_flash_set('status', 'Wijzigingen voor "' . $input['title'] . '" zijn opgeslagen.');
                 happy_redirect('/admin/plekken');
             }

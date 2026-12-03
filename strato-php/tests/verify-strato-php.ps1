@@ -203,6 +203,30 @@ Assert-True ($sitemap -match 'hreflang="en" href="https://happyalmere\.com/distr
 $distMissingCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/wijk/bestaat-niet"
 Assert-True ($distMissingCode -eq '404') "Unknown district slug returns 404"
 
+# 3e. High-Intent Bilingual SEO Guides (/gids/* NL <-> /guide/* EN + Schema.org ItemList + Sitemap)
+$guidesNl = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/gids") -join "`n"
+Assert-True ($guidesNl -match 'Almere Gidsen &amp; Collecties') "happyalmere.nl /gids renders NL Guides index"
+Assert-True ($guidesNl -match '<link rel="alternate" hreflang="en" href="https://happyalmere\.com/guides">') "/gids declares EN hreflang -> /guides"
+
+$guidesEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/guides") -join "`n"
+Assert-True ($guidesEn -match 'Almere Guides &amp; Collections') "happyalmere.com /guides renders EN Guides index"
+Assert-True ($guidesEn -match '<link rel="alternate" hreflang="nl" href="https://happyalmere\.nl/gids">') "/guides declares NL hreflang -> /gids"
+
+$expatNl = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/gids/nieuw-in-almere") -join "`n"
+Assert-True ($expatNl -match 'Nieuw in Almere') "/gids/nieuw-in-almere renders NL newcomer guide"
+Assert-True ($expatNl -match 'International School Almere') "/gids/nieuw-in-almere lists tagged spots"
+Assert-True ($expatNl -match 'itemtype="https://schema\.org/ItemList"') "/gids/nieuw-in-almere renders Schema.org ItemList Microdata"
+Assert-True ($expatNl -match '<link rel="alternate" hreflang="en" href="https://happyalmere\.com/guide/expat-guide-almere">') "/gids/nieuw-in-almere maps hreflang=en -> /guide/expat-guide-almere"
+
+$expatEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/guide/expat-guide-almere") -join "`n"
+Assert-True ($expatEn -match 'Expat &amp; Newcomer Guide to Almere') "/guide/expat-guide-almere renders EN Expat Guide"
+Assert-True ($expatEn -match '<link rel="alternate" hreflang="nl" href="https://happyalmere\.nl/gids/nieuw-in-almere">') "/guide/expat-guide-almere maps hreflang=nl -> /gids/nieuw-in-almere"
+Assert-True (-not ($expatEn -match '<script')) "/guide/expat-guide-almere has zero <script> tags"
+Assert-True ($sitemap -match '/gids/nieuw-in-almere') "sitemap.xml includes bilingual editorial guides"
+Assert-True ($sitemap -match 'hreflang="en" href="https://happyalmere\.com/guide/expat-guide-almere"') "sitemap.xml includes EN guide hreflang alternate"
+$guideMissingCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/gids/bestaat-niet"
+Assert-True ($guideMissingCode -eq '404') "Unknown guide slug returns 404"
+
 # 4. R2 User Registration + Favorite + Non-Admin 403 + R3 Business Submission
 $userJar = Join-Path $env:TEMP ("ha_php_user_" + [guid]::NewGuid().ToString('N') + ".txt")
 $adminJar = Join-Path $env:TEMP ("ha_php_admin_" + [guid]::NewGuid().ToString('N') + ".txt")

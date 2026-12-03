@@ -994,3 +994,66 @@ function repo_find_partner_order_by_payment_id(PDO $pdo, string $paymentId): ?ar
     $row = $stmt->fetch();
     return $row ?: null;
 }
+
+// --- High-Intent Bilingual SEO Guides & Tag Collections ---
+
+function repo_list_entries_by_tag(PDO $pdo, string $tagSlug, ?string $district = null): array
+{
+    $where = ['d.is_published = 1', 't.tag_slug = ?'];
+    $params = [$tagSlug];
+    if ($district !== null && $district !== '') {
+        $where[] = 'd.district = ?';
+        $params[] = $district;
+    }
+    $sql = 'SELECT d.id, d.slug, d.category, d.title, d.description, d.title_en, d.description_en, d.district, '
+        . 'd.street_address, d.postal_code, d.opening_hours_note, d.opening_hours_note_en, '
+        . 'd.is_free_entry, d.is_family_friendly, d.is_wheelchair_accessible, '
+        . 'd.partner_tier, d.partner_until, d.partner_tagline, d.partner_tagline_en, d.partner_cta_label '
+        . 'FROM discovery_entries d '
+        . 'INNER JOIN entry_tags t ON t.entry_slug = d.slug '
+        . 'WHERE ' . implode(' AND ', $where) . ' '
+        . 'ORDER BY d.id ASC LIMIT 120';
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    return $stmt->fetchAll();
+}
+
+function repo_entry_tags(PDO $pdo, string $slug): array
+{
+    $stmt = $pdo->prepare('SELECT tag_slug FROM entry_tags WHERE entry_slug = ? ORDER BY tag_slug ASC');
+    $stmt->execute([$slug]);
+    return array_column($stmt->fetchAll(), 'tag_slug');
+}
+
+function repo_set_entry_tags(PDO $pdo, string $slug, array $tags): void
+{
+    $allowed = array_keys(happy_guide_catalog());
+    $clean = [];
+    foreach ($tags as $t) {
+        $k = strtolower(trim((string) $t));
+        if (in_array($k, $allowed, true)) {
+            $clean[$k] = true;
+        }
+    }
+    $pdo->prepare('DELETE FROM entry_tags WHERE entry_slug = ?')->execute([$slug]);
+    if (count($clean) > 0) {
+        $ins = $pdo->prepare('INSERT IGNORE INTO entry_tags (entry_slug, tag_slug) VALUES (?, ?)');
+        foreach (array_keys($clean) as $tagKey) {
+            $ins->execute([$slug, $tagKey]);
+        }
+    }
+}
+
+function repo_tag_counts(PDO $pdo): array
+{
+    $stmt = $pdo->query(
+        'SELECT t.tag_slug, COUNT(*) AS cnt FROM entry_tags t '
+        . 'INNER JOIN discovery_entries d ON d.slug = t.entry_slug '
+        . 'WHERE d.is_published = 1 GROUP BY t.tag_slug'
+    );
+    $out = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $out[(string) $row['tag_slug']] = (int) $row['cnt'];
+    }
+    return $out;
+}

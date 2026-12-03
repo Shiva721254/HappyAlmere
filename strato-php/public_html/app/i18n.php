@@ -184,6 +184,13 @@ function happy_i18n_catalog(): array
             'portal_partner_cta' => '★ Word lokale partner',
             'portal_orders_h2' => 'Mijn partner-aanvragen & facturen',
             'portal_orders_empty' => 'Geen lopende partnerpakketten. Steun HappyAlmere optioneel als lokale partner voor een uitgelichte vermelding — zonder reclame of tracking.',
+            'nav_guides' => 'Gidsen',
+            'guides_eyebrow' => 'THEMAGIDSEN ALMERE',
+            'guides_title' => 'Almere Gidsen & Collecties',
+            'guides_lead' => 'Samengestelde themagidsen voor inwoners, gezinnen en nieuwkomers — direct filterbaar en altijd zonder advertenties.',
+            'guides_home_h2' => 'Populaire themagidsen',
+            'guides_other_h2' => 'Meer Almere gidsen ontdekken',
+            'guides_all_link' => 'Alle 6 gidsen →',
         ],
         'en' => [
             'site_tagline' => 'Independent City Guide · Almere',
@@ -344,6 +351,13 @@ function happy_i18n_catalog(): array
             'portal_partner_cta' => '★ Become a local partner',
             'portal_orders_h2' => 'My partner packages & invoices',
             'portal_orders_empty' => 'No active partner packages yet. Optionally support HappyAlmere as a local partner for a transparent highlight — zero ads or tracking.',
+            'nav_guides' => 'Guides',
+            'guides_eyebrow' => 'CURATED ALMERE GUIDES',
+            'guides_title' => 'Almere Guides & Collections',
+            'guides_lead' => 'Editorially curated collections for residents, families, and internationals — fast, local, and 100% ad-free.',
+            'guides_home_h2' => 'Popular Almere guides',
+            'guides_other_h2' => 'Explore more Almere guides',
+            'guides_all_link' => 'All 6 guides →',
         ],
     ];
 
@@ -377,6 +391,10 @@ function happy_route_path(string $routeKey, ?string $locale = null, ?string $slu
         'events' => $loc === 'en' ? '/events' : '/agenda',
         'event_detail' => ($loc === 'en' ? '/events/' : '/agenda/') . rawurlencode((string) $slug),
         'district' => ($loc === 'en' ? '/district/' : '/wijk/') . rawurlencode((string) $slug),
+        'guides' => $loc === 'en' ? '/guides' : '/gids',
+        'guide' => function_exists('happy_guide_path_for_tag')
+            ? happy_guide_path_for_tag((string) $slug, $loc)
+            : (($loc === 'en' ? '/guide/' : '/gids/') . rawurlencode((string) $slug)),
         'about' => $loc === 'en' ? '/about' : '/over',
         'business' => $loc === 'en' ? '/business' : '/ondernemers',
         'privacy' => '/privacy',

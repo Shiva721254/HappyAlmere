@@ -42,6 +42,7 @@ services:
       - ../sql/07_expand_100_almere_spots.sql:/docker-entrypoint-initdb.d/07_expand_100_almere_spots.sql:ro
       - ../sql/08_practical_utility_and_tips.sql:/docker-entrypoint-initdb.d/08_practical_utility_and_tips.sql:ro
       - ../sql/09_local_partner_tiers.sql:/docker-entrypoint-initdb.d/09_local_partner_tiers.sql:ro
+      - ../sql/10_editorial_guides_and_tags.sql:/docker-entrypoint-initdb.d/10_editorial_guides_and_tags.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "healthcheck.sh --connect --innodb_initialized"]
       interval: 5s

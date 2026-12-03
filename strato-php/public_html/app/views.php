@@ -60,6 +60,7 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
             <a class="brand" href="/">happy<span>almere.</span></a>
             <nav aria-label="<?= e(t('nav_label')) ?>">
                 <a href="/?category=activiteiten"><?= e(t('nav_discover')) ?></a>
+                <a href="<?= e(happy_route_path('guides')) ?>"><?= e(t('nav_guides')) ?></a>
                 <a href="<?= e(happy_route_path('events')) ?>"><?= e(t('nav_events')) ?></a>
                 <a href="/?category=besparen"><?= e(t('nav_savings')) ?></a>
                 <a href="/?category=diensten"><?= e(t('nav_services')) ?></a>
@@ -91,6 +92,7 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
                 <span class="footer-meta"><?= e(t('site_tagline')) ?></span>
             </div>
             <div class="footer-links">
+                <a href="<?= e(happy_route_path('guides')) ?>"><?= e(t('nav_guides')) ?></a>
                 <a href="<?= e(happy_route_path('events')) ?>"><?= e(t('nav_events')) ?></a>
                 <a href="<?= e(happy_route_path('about')) ?>"><?= e(t('footer_about')) ?></a>
                 <a href="<?= e(happy_route_path('business')) ?>"><?= e(t('footer_business')) ?></a>
@@ -263,6 +265,21 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
             <a class="button" href="/"><?= e(t('view_all_spots')) ?></a>
         </div>
     <?php endif; ?>
+</section>
+
+<section class="wrap section">
+    <div class="section-head">
+        <h2><?= e(t('guides_home_h2')) ?></h2>
+        <a class="reset-link" href="<?= e(happy_route_path('guides')) ?>"><?= e(t('guides_all_link')) ?></a>
+    </div>
+    <div class="info-grid">
+        <?php foreach (happy_guide_catalog() as $g): ?>
+            <article class="info-card">
+                <h2><a class="card-link" href="<?= e(happy_route_path('guide', null, $g['tag'])) ?>"><?= e(happy_is_en() ? $g['name_en'] : $g['name_nl']) ?> →</a></h2>
+                <p><?= e(happy_is_en() ? $g['meta_en'] : $g['meta_nl']) ?></p>
+            </article>
+        <?php endforeach; ?>
+    </div>
 </section>
 
 <section class="wrap section">
@@ -1561,6 +1578,16 @@ function view_admin_entry_form(?int $entryId, array $input, ?string $error): str
                     <label for="partnerCtaLabel">Aangepaste website-knoptekst (optioneel, bijv. Reserveer een tafel)</label>
                     <input id="partnerCtaLabel" name="partnerCtaLabel" type="text" maxlength="60" value="<?= e($input['partnerCtaLabel'] ?? '') ?>">
                 </div>
+                <div class="form-field">
+                    <span>Themagidsen (tags voor /gids/* en /guide/*):</span>
+                    <?php $curTags = is_array($input['guideTags'] ?? null) ? $input['guideTags'] : []; ?>
+                    <?php foreach (happy_guide_catalog() as $gTag => $gMeta): ?>
+                        <label>
+                            <input type="checkbox" name="guideTags[]" value="<?= e($gTag) ?>" <?= in_array($gTag, $curTags, true) ? 'checked' : '' ?>>
+                            <?= e($gMeta['name_nl']) ?> (<?= e($gTag) ?>)
+                        </label>
+                    <?php endforeach; ?>
+                </div>
             <?php endif; ?>
             <div class="form-field">
                 <label>
@@ -2275,6 +2302,133 @@ function view_admin_partners(array $orders, ?string $status): string
         <?php endif; ?>
     </section>
 </section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_guides_index(array $tagCounts): string
+{
+    $isEn = happy_is_en();
+    $guides = happy_guide_catalog();
+    ob_start();
+    ?>
+<section class="hero">
+    <div class="wrap hero-inner">
+        <p class="eyebrow"><?= e(t('guides_eyebrow')) ?></p>
+        <h1><?= e(t('guides_title')) ?></h1>
+        <p class="hero-lead"><?= e(t('guides_lead')) ?></p>
+    </div>
+</section>
+
+<section class="wrap section">
+    <div class="info-grid">
+        <?php foreach ($guides as $g): ?>
+            <?php $cnt = (int) ($tagCounts[$g['tag']] ?? 0); ?>
+            <article class="info-card">
+                <p class="eyebrow page-eyebrow"><?= $cnt ?> <?= e($cnt === 1 ? t('spot_singular') : t('spot_plural')) ?></p>
+                <h2><a class="card-link" href="<?= e(happy_route_path('guide', null, $g['tag'])) ?>"><?= e($isEn ? $g['name_en'] : $g['name_nl']) ?> →</a></h2>
+                <p><?= e($isEn ? $g['meta_en'] : $g['meta_nl']) ?></p>
+            </article>
+        <?php endforeach; ?>
+    </div>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_guide_detail(array $guide, array $items, array $districts, ?string $district): string
+{
+    $cfg = happy_load_config();
+    $isEn = happy_is_en();
+    $basePath = happy_route_path('guide', null, $guide['tag']);
+    $guidesIndex = happy_route_path('guides');
+    $canonical = rtrim((string) $cfg['site_url'], '/') . $basePath;
+    $name = $isEn ? $guide['name_en'] : $guide['name_nl'];
+    $intro = $isEn ? $guide['intro_en'] : $guide['intro_nl'];
+    $count = count($items);
+    $otherGuides = array_filter(
+        happy_guide_catalog(),
+        static fn(array $g): bool => $g['tag'] !== $guide['tag']
+    );
+
+    ob_start();
+    ?>
+<div itemscope itemtype="https://schema.org/ItemList">
+    <meta itemprop="url" content="<?= e($canonical) ?>">
+    <meta itemprop="numberOfItems" content="<?= $count ?>">
+    <section class="hero">
+        <div class="wrap hero-inner">
+            <nav class="detail-breadcrumb" aria-label="<?= e(t('breadcrumb_label')) ?>" itemscope itemtype="https://schema.org/BreadcrumbList">
+                <span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+                    <a itemprop="item" href="/"><span itemprop="name"><?= e(t('breadcrumb_back')) ?></span></a>
+                    <meta itemprop="position" content="1">
+                </span>
+                <span aria-hidden="true">·</span>
+                <span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+                    <a itemprop="item" href="<?= e($guidesIndex) ?>"><span itemprop="name"><?= e(t('nav_guides')) ?></span></a>
+                    <meta itemprop="position" content="2">
+                </span>
+                <span aria-hidden="true">·</span>
+                <span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+                    <span itemprop="name"><?= e($name) ?></span>
+                    <meta itemprop="position" content="3">
+                </span>
+            </nav>
+            <p class="eyebrow"><?= e(t('guides_eyebrow')) ?></p>
+            <h1 itemprop="name"><?= e($name) ?></h1>
+            <p class="hero-lead" itemprop="description"><?= e($intro) ?></p>
+        </div>
+    </section>
+
+    <section class="wrap section section-categories">
+        <div class="districts" role="region" aria-label="<?= e(t('district_label')) ?>">
+            <span class="districts-label"><?= e(t('district_label')) ?></span>
+            <a class="<?= !$district ? 'is-active' : '' ?>" href="<?= e($basePath) ?>"><?= e(t('district_all')) ?></a>
+            <?php foreach ($districts as $d): ?>
+                <a class="<?= ($district !== null && strcasecmp($district, $d) === 0) ? 'is-active' : '' ?>"
+                   href="<?= e($basePath . '?district=' . rawurlencode($d)) ?>"><?= e($d) ?></a>
+            <?php endforeach; ?>
+        </div>
+    </section>
+
+    <section class="wrap section">
+        <div class="section-head">
+            <h2><?= e($name) ?></h2>
+            <span class="tag"><?= $count ?> <?= e($count === 1 ? t('spot_singular') : t('spot_plural')) ?></span>
+        </div>
+        <?php if ($count === 0): ?>
+            <div class="empty-state">
+                <p><?= e(t('empty_search')) ?></p>
+                <a class="button" href="<?= e($basePath) ?>"><?= e(t('district_all')) ?></a>
+            </div>
+        <?php else: ?>
+            <div class="cards">
+                <?php foreach ($items as $pos => $item): ?>
+                    <div itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+                        <meta itemprop="position" content="<?= $pos + 1 ?>">
+                        <meta itemprop="url" content="<?= e(rtrim((string) $cfg['site_url'], '/') . '/ontdek/' . rawurlencode((string) $item['slug'])) ?>">
+                        <?= render_card_html($item) ?>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </section>
+
+    <section class="wrap section">
+        <div class="section-head">
+            <h2><?= e(t('guides_other_h2')) ?></h2>
+            <a class="reset-link" href="<?= e($guidesIndex) ?>"><?= e(t('guides_all_link')) ?></a>
+        </div>
+        <div class="info-grid">
+            <?php foreach ($otherGuides as $og): ?>
+                <article class="info-card">
+                    <h2><a class="card-link" href="<?= e(happy_route_path('guide', null, $og['tag'])) ?>"><?= e($isEn ? $og['name_en'] : $og['name_nl']) ?> →</a></h2>
+                    <p><?= e($isEn ? $og['meta_en'] : $og['meta_nl']) ?></p>
+                </article>
+            <?php endforeach; ?>
+        </div>
+    </section>
+</div>
     <?php
     return (string) ob_get_clean();
 }
