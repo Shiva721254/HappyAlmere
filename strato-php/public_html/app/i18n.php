@@ -154,6 +154,12 @@ function happy_i18n_catalog(): array
             'events_manage' => 'Beheer agenda',
             'event_singular' => 'activiteit',
             'event_plural' => 'activiteiten',
+            'insights_manage' => 'Statistieken',
+            'district_hub_eyebrow' => 'STADSDEELGIDS ALMERE',
+            'district_hub_spots_h2' => 'Lokale plekken in {dist}',
+            'district_hub_events_h2' => 'Agenda & weekmarkten in {dist}',
+            'district_hub_other_h2' => 'Ontdek andere stadsdelen in Almere',
+            'home_districts_h2' => 'Ontdek per stadsdeel',
         ],
         'en' => [
             'site_tagline' => 'Independent City Guide · Almere',
@@ -284,6 +290,12 @@ function happy_i18n_catalog(): array
             'events_manage' => 'Manage events',
             'event_singular' => 'event',
             'event_plural' => 'events',
+            'insights_manage' => 'Insights',
+            'district_hub_eyebrow' => 'ALMERE NEIGHBORHOOD GUIDE',
+            'district_hub_spots_h2' => 'Local spots in {dist}',
+            'district_hub_events_h2' => 'Events & weekly markets in {dist}',
+            'district_hub_other_h2' => 'Explore other Almere districts',
+            'home_districts_h2' => 'Explore by neighborhood',
         ],
     ];
 
@@ -316,6 +328,7 @@ function happy_route_path(string $routeKey, ?string $locale = null, ?string $slu
         'detail' => '/ontdek/' . rawurlencode((string) $slug),
         'events' => $loc === 'en' ? '/events' : '/agenda',
         'event_detail' => ($loc === 'en' ? '/events/' : '/agenda/') . rawurlencode((string) $slug),
+        'district' => ($loc === 'en' ? '/district/' : '/wijk/') . rawurlencode((string) $slug),
         'about' => $loc === 'en' ? '/about' : '/over',
         'business' => $loc === 'en' ? '/business' : '/ondernemers',
         'privacy' => '/privacy',

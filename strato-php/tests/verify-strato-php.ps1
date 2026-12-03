@@ -69,11 +69,19 @@ Assert-True ($homeHtml -match '<meta property="og:url" content="http://localhost
 Assert-True (-not ($homeHtml -match '<script')) "Home has zero <script> tags (strict zero-JS CSP)"
 
 $detailHtml = (curl.exe -sS "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
-Assert-True ($detailHtml -match 'href="https://kunstlinie\.nl"') "Detail page renders allowlisted official link"
+Assert-True ($detailHtml -match 'href="/go/kunstlinie-almere"') "Detail page routes official link via cookieless /go/kunstlinie-almere"
+Assert-True ($detailHtml -match 'itemprop="sameAs" content="https://kunstlinie\.nl"') "Detail page preserves Schema.org sameAs official URL"
 Assert-True ($detailHtml -match '<link rel="canonical" href="http://localhost:8089/ontdek/kunstlinie-almere">') "Detail renders self-canonical link"
 Assert-True ($detailHtml -match 'itemtype="https://schema\.org/Place"') "Detail renders Schema.org Place Microdata"
 Assert-True ($detailHtml -match 'itemtype="https://schema\.org/BreadcrumbList"') "Detail renders Schema.org BreadcrumbList Microdata"
 Assert-True ($detailHtml -match 'itemtype="https://schema\.org/PostalAddress"') "Detail renders Schema.org PostalAddress Microdata"
+
+$goRaw = (curl.exe -sS -i "$BaseUrl/go/kunstlinie-almere") -join "`n"
+Assert-True ($goRaw -match 'HTTP/1\.[01] 302') "/go/kunstlinie-almere returns 302 redirect"
+Assert-True ($goRaw -match 'Location:\s*https://kunstlinie\.nl') "/go/kunstlinie-almere redirects to allowlisted official URL"
+Assert-True ($goRaw -match 'X-Robots-Tag:\s*noindex,\s*nofollow') "/go/kunstlinie-almere sends X-Robots-Tag: noindex, nofollow"
+$goMissingCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/go/does-not-exist"
+Assert-True ($goMissingCode -eq '404') "/go/does-not-exist returns 404 (open-redirect impossible)"
 
 $searchHtml = (curl.exe -sS "$BaseUrl/?q=wandelen") -join "`n"
 Assert-True ($searchHtml -match 'Stadslandgoed De Kemphaan') "Search ?q=wandelen finds Kemphaan"
@@ -147,6 +155,25 @@ Assert-True ($evDetailEn -match 'itemtype="https://schema\.org/Event"') "Event d
 Assert-True ($evDetailEn -match 'itemprop="startDate"') "Event detail renders Schema.org startDate"
 Assert-True ($evDetailEn -match 'itemprop="location"') "Event detail renders Schema.org location"
 Assert-True ($sitemap -match '/agenda/boerenmarkt-de-kemphaan') "sitemap.xml includes approved events"
+
+# 3d. Bilingual District SEO Landing Pages (/wijk/{slug} NL <-> /district/{slug} EN + Sitemap)
+$distNl = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/wijk/almere-poort") -join "`n"
+Assert-True ($distNl -match '<html lang="nl">') "happyalmere.nl /wijk/almere-poort renders NL"
+Assert-True ($distNl -match 'Almeerderstrand') "/wijk/almere-poort lists local Almere Poort spots"
+Assert-True ($distNl -match 'itemtype="https://schema\.org/CollectionPage"') "/wijk/almere-poort renders Schema.org CollectionPage Microdata"
+Assert-True ($distNl -match '<link rel="canonical" href="https://happyalmere\.nl/wijk/almere-poort">') "/wijk/almere-poort renders NL self-canonical"
+Assert-True ($distNl -match '<link rel="alternate" hreflang="en" href="https://happyalmere\.com/district/almere-poort">') "/wijk/almere-poort declares EN hreflang -> /district/almere-poort"
+
+$distEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/district/almere-poort") -join "`n"
+Assert-True ($distEn -match '<html lang="en">') "happyalmere.com /district/almere-poort renders EN"
+Assert-True ($distEn -match 'Almeerderstrand City Beach') "/district/almere-poort renders curated EN spot titles"
+Assert-True ($distEn -match 'Repair Cafe Almere') "/district/almere-poort includes local district events"
+Assert-True ($distEn -match '<link rel="alternate" hreflang="nl" href="https://happyalmere\.nl/wijk/almere-poort">') "/district/almere-poort declares NL hreflang -> /wijk/almere-poort"
+Assert-True (-not ($distEn -match '<script')) "/district/almere-poort has zero <script> tags"
+Assert-True ($sitemap -match '/wijk/almere-poort') "sitemap.xml includes district landing pages"
+Assert-True ($sitemap -match 'hreflang="en" href="https://happyalmere\.com/district/almere-poort"') "sitemap.xml includes EN district hreflang"
+$distMissingCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/wijk/bestaat-niet"
+Assert-True ($distMissingCode -eq '404') "Unknown district slug returns 404"
 
 # 4. R2 User Registration + Favorite + Non-Admin 403 + R3 Business Submission
 $userJar = Join-Path $env:TEMP ("ha_php_user_" + [guid]::NewGuid().ToString('N') + ".txt")
@@ -331,6 +358,15 @@ try {
 
     $evLiveEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/events") -join "`n"
     Assert-True ($evLiveEn -match [regex]::Escape($evTitleEn)) "Approved future event appears IMMEDIATELY in English /events Upcoming list"
+
+    # 5d. Admin Cookieless Insights (/admin/statistieken): Non-admin 403, Admin 200 showing recorded views & clicks
+    $nonAdminInsCode = curl.exe -sS -b $userJar -o NUL -w '%{http_code}' "$BaseUrl/admin/statistieken"
+    Assert-True ($nonAdminInsCode -eq '403') "Non-admin user gets 403 on /admin/statistieken"
+
+    $admInsHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/statistieken") -join "`n"
+    Assert-True ($admInsHtml -match 'Privacy-vriendelijke statistieken') "Admin /admin/statistieken renders cookieless insights dashboard"
+    Assert-True ($admInsHtml -match 'kunstlinie-almere') "Cookieless insights recorded views and clicks for kunstlinie-almere"
+    Assert-True ($admInsHtml -match '1 kliks') "Cookieless outbound redirect /go/kunstlinie-almere counted 1 click"
 
     # 6. AVG/GDPR Self-Service Account Deletion
     $acctForDel = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"
