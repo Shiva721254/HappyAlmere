@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/app/bootstrap.php';
 require_once __DIR__ . '/app/i18n.php';
+require_once __DIR__ . '/app/districts.php';
 require_once __DIR__ . '/app/presentation.php';
 require_once __DIR__ . '/app/repository.php';
 require_once __DIR__ . '/app/views.php';
@@ -22,6 +23,7 @@ if ($path === '//') {
 $isPrivateRoute = str_starts_with($path, '/account')
     || str_starts_with($path, '/portal')
     || str_starts_with($path, '/admin')
+    || str_starts_with($path, '/go/')
     || $path === '/healthz';
 
 happy_send_security_headers((bool) $cfg['allow_indexing'], $isPrivateRoute);
@@ -92,7 +94,7 @@ try {
     if ($path === '/robots.txt' && ($method === 'GET' || $method === 'HEAD')) {
         header('Content-Type: text/plain; charset=utf-8');
         if (!empty($cfg['allow_indexing'])) {
-            echo "User-agent: *\nAllow: /\nDisallow: /account\nDisallow: /portal\nDisallow: /admin\nDisallow: /healthz\nSitemap: {$cfg['site_url']}/sitemap.xml\n";
+            echo "User-agent: *\nAllow: /\nDisallow: /account\nDisallow: /portal\nDisallow: /admin\nDisallow: /go\nDisallow: /healthz\nSitemap: {$cfg['site_url']}/sitemap.xml\n";
         } else {
             echo "User-agent: *\nDisallow: /\n";
         }
@@ -122,6 +124,9 @@ try {
         };
         foreach (['home', 'events', 'about', 'business', 'privacy'] as $staticKey) {
             $emitUrl($staticKey);
+        }
+        foreach (happy_district_catalog() as $dist) {
+            $emitUrl('district', $dist['slug']);
         }
         foreach ($slugs as $slug) {
             $emitUrl('detail', $slug);
@@ -165,6 +170,9 @@ try {
         if ($item === null) {
             send_404();
         }
+        if ($method === 'GET') {
+            repo_record_entry_view($pdo, $slug, happy_locale());
+        }
         $related = repo_related_entries($pdo, (string) $item['category'], $slug, 3);
         $user = happy_current_user();
         $isFavorite = ($user !== null) && repo_is_favorite($pdo, (int) $user['id'], $slug);
@@ -176,6 +184,53 @@ try {
             'canonical_path' => '/ontdek/' . rawurlencode($slug),
             'route_key' => 'detail',
             'route_slug' => $slug,
+        ]);
+        exit;
+    }
+
+    // 5a. Safe Allowlisted Outbound Click Redirect (/go/{slug} — cookieless aggregate counter)
+    if (preg_match('#^/go/([a-z0-9-]+)$#i', $path, $m) && ($method === 'GET' || $method === 'HEAD')) {
+        $slug = strtolower($m[1]);
+        $item = repo_find_entry_by_slug($pdo, $slug);
+        if ($item === null) {
+            send_404();
+        }
+        $src = happy_extract_source((string) ($item['description'] ?? ''));
+        if ($src['url'] === null) {
+            $src = happy_extract_source((string) ($item['description_en'] ?? ''));
+        }
+        if ($src['url'] === null) {
+            send_404();
+        }
+        if ($method === 'GET') {
+            repo_record_outbound_click($pdo, $slug, happy_locale());
+        }
+        header('X-Robots-Tag: noindex, nofollow');
+        header('Cache-Control: no-store, no-cache, must-revalidate');
+        header('Location: ' . $src['url'], true, 302);
+        exit;
+    }
+
+    // 5a2. Bilingual Stadsdeel / District SEO Landing Pages: /wijk/{slug} (NL) & /district/{slug} (EN)
+    if (preg_match('#^/(?:wijk|district)/([a-z0-9-]+)$#i', $path, $m) && ($method === 'GET' || $method === 'HEAD')) {
+        $dist = happy_find_district_by_slug($m[1]);
+        if ($dist === null) {
+            send_404();
+        }
+        $validCats = array_keys(happy_valid_categories());
+        $rawCat = isset($_GET['category']) ? strtolower(trim((string) $_GET['category'])) : null;
+        $category = ($rawCat !== null && in_array($rawCat, $validCats, true)) ? $rawCat : null;
+
+        $items = repo_search_entries($pdo, $category, $dist['name'], null);
+        $events = repo_list_active_events($pdo, $category, $dist['name']);
+        $seoTitle = happy_is_en() ? $dist['title_en'] : $dist['title_nl'];
+        $seoMeta = happy_is_en() ? $dist['meta_en'] : $dist['meta_nl'];
+
+        render_layout($seoTitle, view_district_hub($dist, $items, $events, $category), [
+            'description' => $seoMeta,
+            'canonical_path' => happy_route_path('district', null, $dist['slug']),
+            'route_key' => 'district',
+            'route_slug' => $dist['slug'],
         ]);
         exit;
     }
@@ -967,6 +1022,20 @@ try {
             }
             happy_redirect('/admin/agenda');
         }
+    }
+
+    // 14. Admin Privacy-First Cookieless Insights (/admin/statistieken — strictly Admin role)
+    if ($path === '/admin/statistieken' && $method === 'GET') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/admin/statistieken');
+        if ($user['role'] !== 'admin') {
+            send_403();
+        }
+        $rawDays = isset($_GET['days']) ? (int) $_GET['days'] : 30;
+        $days = in_array($rawDays, [7, 30, 90], true) ? $rawDays : 30;
+        $summary = repo_admin_insights_summary($pdo, $days);
+        render_layout('Cookieless statistieken', view_admin_insights($summary), ['noindex' => true]);
+        exit;
     }
 
     send_404();

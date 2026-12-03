@@ -584,3 +584,88 @@ function repo_admin_set_event_status(PDO $pdo, int $adminUserId, int $id, string
     }
     return $ok;
 }
+
+// --- Privacy-First Cookieless Aggregate Insights (Zero IPs, Zero Cookies, Zero PII) ---
+
+function repo_is_probable_bot(): bool
+{
+    $ua = strtolower((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''));
+    if ($ua === '') {
+        return true;
+    }
+    return (bool) preg_match('/bot|crawl|spider|slurp|mediapartners|lighthouse|headless|pingdom|uptimerobot/i', $ua);
+}
+
+function repo_record_entry_view(PDO $pdo, string $slug, string $locale): void
+{
+    if (repo_is_probable_bot()) {
+        return;
+    }
+    $loc = $locale === 'en' ? 'en' : 'nl';
+    try {
+        $pdo->prepare(
+            'INSERT INTO entry_daily_stats (entry_slug, stat_date, locale, views, outbound_clicks) '
+            . 'VALUES (?, UTC_DATE(), ?, 1, 0) '
+            . 'ON DUPLICATE KEY UPDATE views = views + 1'
+        )->execute([$slug, $loc]);
+    } catch (Throwable) {
+        // Best-effort aggregate metric; never disrupt public rendering
+    }
+}
+
+function repo_record_outbound_click(PDO $pdo, string $slug, string $locale): void
+{
+    if (repo_is_probable_bot()) {
+        return;
+    }
+    $loc = $locale === 'en' ? 'en' : 'nl';
+    try {
+        $pdo->prepare(
+            'INSERT INTO entry_daily_stats (entry_slug, stat_date, locale, views, outbound_clicks) '
+            . 'VALUES (?, UTC_DATE(), ?, 0, 1) '
+            . 'ON DUPLICATE KEY UPDATE outbound_clicks = outbound_clicks + 1'
+        )->execute([$slug, $loc]);
+    } catch (Throwable) {
+        // Best-effort aggregate metric; never block outbound redirect
+    }
+}
+
+function repo_admin_insights_summary(PDO $pdo, int $days = 30): array
+{
+    $days = max(1, min(365, $days));
+    $totStmt = $pdo->prepare(
+        'SELECT '
+        . 'COALESCE(SUM(views), 0) AS total_views, '
+        . "COALESCE(SUM(CASE WHEN locale = 'nl' THEN views ELSE 0 END), 0) AS nl_views, "
+        . "COALESCE(SUM(CASE WHEN locale = 'en' THEN views ELSE 0 END), 0) AS en_views, "
+        . 'COALESCE(SUM(outbound_clicks), 0) AS total_clicks, '
+        . 'COUNT(DISTINCT entry_slug) AS active_entries '
+        . 'FROM entry_daily_stats WHERE stat_date >= (UTC_DATE() - INTERVAL ? DAY)'
+    );
+    $totStmt->bindValue(1, $days, PDO::PARAM_INT);
+    $totStmt->execute();
+    $totals = $totStmt->fetch() ?: [
+        'total_views' => 0, 'nl_views' => 0, 'en_views' => 0, 'total_clicks' => 0, 'active_entries' => 0,
+    ];
+
+    $topStmt = $pdo->prepare(
+        'SELECT s.entry_slug, COALESCE(d.title, s.entry_slug) AS title, COALESCE(d.district, \'\') AS district, '
+        . "SUM(CASE WHEN s.locale = 'nl' THEN s.views ELSE 0 END) AS nl_views, "
+        . "SUM(CASE WHEN s.locale = 'en' THEN s.views ELSE 0 END) AS en_views, "
+        . 'SUM(s.views) AS total_views, '
+        . 'SUM(s.outbound_clicks) AS total_clicks '
+        . 'FROM entry_daily_stats s '
+        . 'LEFT JOIN discovery_entries d ON d.slug = s.entry_slug '
+        . 'WHERE s.stat_date >= (UTC_DATE() - INTERVAL ? DAY) '
+        . 'GROUP BY s.entry_slug, d.title, d.district '
+        . 'ORDER BY total_clicks DESC, total_views DESC LIMIT 100'
+    );
+    $topStmt->bindValue(1, $days, PDO::PARAM_INT);
+    $topStmt->execute();
+
+    return [
+        'days' => $days,
+        'totals' => $totals,
+        'top_entries' => $topStmt->fetchAll(),
+    ];
+}

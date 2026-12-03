@@ -33,6 +33,7 @@ $pdo = happy_pdo();
 $tables = [
     'discovery_entries',
     'local_events',
+    'entry_daily_stats',
     'users',
     'user_favorites',
     'business_submissions',

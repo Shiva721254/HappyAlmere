@@ -241,6 +241,21 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
 </section>
 
 <section class="wrap section">
+    <div class="section-head">
+        <h2><?= e(t('home_districts_h2')) ?></h2>
+        <span class="tag">6</span>
+    </div>
+    <div class="info-grid">
+        <?php foreach (happy_district_catalog() as $dist): ?>
+            <article class="info-card">
+                <h2><a class="card-link" href="<?= e(happy_route_path('district', null, $dist['slug'])) ?>"><?= e($dist['name']) ?> →</a></h2>
+                <p><?= e(happy_is_en() ? $dist['meta_en'] : $dist['meta_nl']) ?></p>
+            </article>
+        <?php endforeach; ?>
+    </div>
+</section>
+
+<section class="wrap section">
     <div class="business-banner">
         <div>
             <h2><?= e(t('biz_banner_h2')) ?></h2>
@@ -267,6 +282,11 @@ function view_detail(array $item, array $related, bool $isFavorite): string
     $slug = (string) $item['slug'];
     $baseUrl = rtrim((string) ($cfg['site_url'] ?? 'https://happyalmere.nl'), '/');
     $detailCanonical = $baseUrl . '/ontdek/' . rawurlencode($slug);
+    $distSlug = happy_slugify((string) ($item['district'] ?? ''));
+    $distHub = happy_find_district_by_slug($distSlug);
+    $distUrl = $distHub !== null
+        ? happy_route_path('district', null, $distHub['slug'])
+        : happy_build_query_url(['district' => $item['district']]);
 
     ob_start();
     ?>
@@ -283,19 +303,22 @@ function view_detail(array $item, array $related, bool $isFavorite): string
         </span>
         <span aria-hidden="true">·</span>
         <span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
-            <a itemprop="item" href="<?= e(happy_build_query_url(['district' => $item['district']])) ?>"><span itemprop="name"><?= e($item['district']) ?></span></a>
+            <a itemprop="item" href="<?= e($distUrl) ?>"><span itemprop="name"><?= e($item['district']) ?></span></a>
             <meta itemprop="position" content="3">
         </span>
     </nav>
 
     <article class="detail-card" itemscope itemtype="https://schema.org/Place">
         <meta itemprop="url" content="<?= e($detailCanonical) ?>">
+        <?php if ($src['url'] !== null): ?>
+            <meta itemprop="sameAs" content="<?= e($src['url']) ?>">
+        <?php endif; ?>
         <div class="detail-art <?= e($artClass) ?>" aria-hidden="true">
             <span class="art-badge detail-art-badge" data-icon="<?= e($iconKey) ?>"><?= $svg ?></span>
         </div>
         <div class="detail-body">
             <div class="detail-meta">
-                <a class="detail-pill" href="<?= e(happy_build_query_url(['district' => $item['district']])) ?>"><?= e($item['district']) ?></a>
+                <a class="detail-pill" href="<?= e($distUrl) ?>"><?= e($item['district']) ?></a>
                 <a class="detail-pill" href="<?= e(happy_build_query_url(['category' => $item['category']])) ?>"><?= e($catLabel) ?></a>
             </div>
             <h1 itemprop="name"><?= e($locItem['title']) ?></h1>
@@ -317,10 +340,10 @@ function view_detail(array $item, array $related, bool $isFavorite): string
             </div>
             <div class="detail-actions">
                 <?php if ($src['url'] !== null && $src['domain'] !== null): ?>
-                    <a class="button" itemprop="sameAs" href="<?= e($src['url']) ?>" target="_blank" rel="noopener noreferrer"><?= e(t('detail_official_btn', ['domain' => $src['domain']])) ?></a>
-                    <a class="button-secondary" href="<?= e(happy_build_query_url(['district' => $item['district']])) ?>"><?= e(t('detail_more_in_dist', ['dist' => $item['district']])) ?></a>
+                    <a class="button" href="/go/<?= rawurlencode($slug) ?>" target="_blank" rel="noopener noreferrer nofollow"><?= e(t('detail_official_btn', ['domain' => $src['domain']])) ?></a>
+                    <a class="button-secondary" href="<?= e($distUrl) ?>"><?= e(t('detail_more_in_dist', ['dist' => $item['district']])) ?></a>
                 <?php else: ?>
-                    <a class="button" href="<?= e(happy_build_query_url(['district' => $item['district']])) ?>"><?= e(t('detail_more_in_dist', ['dist' => $item['district']])) ?></a>
+                    <a class="button" href="<?= e($distUrl) ?>"><?= e(t('detail_more_in_dist', ['dist' => $item['district']])) ?></a>
                 <?php endif; ?>
 
                 <?php if ($portalOn): ?>
@@ -723,6 +746,7 @@ function view_account(array $user, array $favorites, ?string $status, ?string $e
                 <a class="button-secondary" href="/admin/moderatie"><?= e(t('account_mod_queue')) ?></a>
                 <a class="button-secondary" href="/admin/plekken"><?= e(t('account_manage_spots')) ?></a>
                 <a class="button-secondary" href="/admin/agenda"><?= e(t('events_manage')) ?></a>
+                <a class="button-secondary" href="/admin/statistieken"><?= e(t('insights_manage')) ?></a>
             <?php endif; ?>
             <a class="button-secondary" href="/"><?= e(t('section_discover')) ?></a>
             <form method="post" action="/account/logout" class="inline-form">
@@ -1005,6 +1029,8 @@ function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $
         </div>
         <div class="page-actions">
             <a class="button" href="/admin/plekken">Beheer alle plekken</a>
+            <a class="button-secondary" href="/admin/agenda">Beheer agenda</a>
+            <a class="button-secondary" href="/admin/statistieken">Statistieken</a>
             <a class="button-secondary" href="/portal">Ondernemersportaal</a>
             <a class="button-secondary" href="/account">Mijn account</a>
         </div>
@@ -1605,6 +1631,195 @@ function view_admin_events(array $events, ?string $status): string
                 </article>
             <?php endforeach; ?>
         </div>
+    </section>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_district_hub(array $dist, array $items, array $events, ?string $category): string
+{
+    $cfg = happy_load_config();
+    $isEn = happy_is_en();
+    $basePath = happy_route_path('district', null, $dist['slug']);
+    $canonical = rtrim((string) $cfg['site_url'], '/') . $basePath;
+    $intro = $isEn ? $dist['intro_en'] : $dist['intro_nl'];
+    $cats = happy_valid_categories();
+    $spotCount = count($items);
+    $eventCount = count($events);
+    $otherDistricts = array_filter(
+        happy_district_catalog(),
+        static fn(array $d): bool => $d['slug'] !== $dist['slug']
+    );
+
+    ob_start();
+    ?>
+<div itemscope itemtype="https://schema.org/CollectionPage">
+    <meta itemprop="url" content="<?= e($canonical) ?>">
+    <section class="hero">
+        <div class="wrap hero-inner">
+            <nav class="detail-breadcrumb" aria-label="<?= e(t('breadcrumb_label')) ?>" itemscope itemtype="https://schema.org/BreadcrumbList">
+                <span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+                    <a itemprop="item" href="/"><span itemprop="name"><?= e(t('breadcrumb_back')) ?></span></a>
+                    <meta itemprop="position" content="1">
+                </span>
+                <span aria-hidden="true">·</span>
+                <span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
+                    <span itemprop="name"><?= e($dist['name']) ?></span>
+                    <meta itemprop="position" content="2">
+                </span>
+            </nav>
+            <p class="eyebrow"><?= e(t('district_hub_eyebrow')) ?></p>
+            <h1 itemprop="name"><?= e($dist['name']) ?></h1>
+            <p class="hero-lead" itemprop="description"><?= e($intro) ?></p>
+        </div>
+    </section>
+
+    <section class="wrap section section-categories">
+        <div class="section-head">
+            <h2><?= e(t('section_mood')) ?></h2>
+            <?php if ($category !== null): ?>
+                <a class="reset-link" href="<?= e($basePath) ?>"><?= e(t('filter_clear')) ?></a>
+            <?php endif; ?>
+        </div>
+        <div class="categories">
+            <?php foreach ($cats as $catSlug => $catLabel): ?>
+                <a class="<?= $category === $catSlug ? 'is-active' : '' ?>"
+                   href="<?= e($basePath . '?category=' . rawurlencode($catSlug)) ?>"><?= e($catLabel) ?></a>
+            <?php endforeach; ?>
+            <a class="<?= $category === null ? 'is-active' : '' ?>" href="<?= e($basePath) ?>"><?= e(t('cat_all')) ?></a>
+        </div>
+    </section>
+
+    <section class="wrap section">
+        <div class="section-head">
+            <h2><?= e(t('district_hub_spots_h2', ['dist' => $dist['name']])) ?></h2>
+            <span class="tag"><?= $spotCount ?> <?= e($spotCount === 1 ? t('spot_singular') : t('spot_plural')) ?></span>
+        </div>
+        <?php if ($spotCount === 0): ?>
+            <div class="empty-state">
+                <p><?= e(t('empty_search')) ?></p>
+                <a class="button" href="<?= e($basePath) ?>"><?= e(t('cat_all')) ?></a>
+            </div>
+        <?php else: ?>
+            <div class="cards">
+                <?php foreach ($items as $item): ?>
+                    <?= render_card_html($item) ?>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </section>
+
+    <?php if ($eventCount > 0): ?>
+    <section class="wrap section">
+        <div class="section-head">
+            <h2><?= e(t('district_hub_events_h2', ['dist' => $dist['name']])) ?></h2>
+            <span class="tag"><?= $eventCount ?> <?= e($eventCount === 1 ? t('event_singular') : t('event_plural')) ?></span>
+        </div>
+        <div class="cards detail-related">
+            <?php foreach ($events as $ev): ?>
+                <?= render_event_card_html($ev) ?>
+            <?php endforeach; ?>
+        </div>
+    </section>
+    <?php endif; ?>
+
+    <section class="wrap section">
+        <div class="section-head">
+            <h2><?= e(t('district_hub_other_h2')) ?></h2>
+            <a class="reset-link" href="/"><?= e(t('detail_all_spots')) ?></a>
+        </div>
+        <div class="info-grid">
+            <?php foreach ($otherDistricts as $other): ?>
+                <article class="info-card">
+                    <h2><a class="card-link" href="<?= e(happy_route_path('district', null, $other['slug'])) ?>"><?= e($other['name']) ?> →</a></h2>
+                    <p><?= e($isEn ? $other['meta_en'] : $other['meta_nl']) ?></p>
+                </article>
+            <?php endforeach; ?>
+        </div>
+    </section>
+</div>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_admin_insights(array $summary): string
+{
+    $days = (int) ($summary['days'] ?? 30);
+    $totals = $summary['totals'] ?? [];
+    $topEntries = $summary['top_entries'] ?? [];
+    $totalViews = (int) ($totals['total_views'] ?? 0);
+    $nlViews = (int) ($totals['nl_views'] ?? 0);
+    $enViews = (int) ($totals['en_views'] ?? 0);
+    $totalClicks = (int) ($totals['total_clicks'] ?? 0);
+    $ctr = $totalViews > 0 ? number_format(($totalClicks / $totalViews) * 100, 1) : '0.0';
+
+    ob_start();
+    ?>
+<section class="wrap section">
+    <div class="account-header">
+        <div>
+            <p class="eyebrow page-eyebrow">Beheerder · Cookieless Insights</p>
+            <h1>Privacy-vriendelijke statistieken</h1>
+            <p class="muted">100% cookieless dagelijkse totaaltellingen per vermelding (geen cookies, geen IP-adressen, geen persoonsgegevens, bots uitgefilterd). Periode: laatste <?= $days ?> dagen.</p>
+        </div>
+        <div class="page-actions">
+            <a class="button-secondary" href="/admin/plekken">Beheer plekken</a>
+            <a class="button-secondary" href="/admin/agenda">Beheer agenda</a>
+            <a class="button-secondary" href="/admin/moderatie">Moderatie-wachtrij</a>
+            <a class="button-secondary" href="/account">Mijn account</a>
+        </div>
+    </div>
+
+    <div class="categories">
+        <a class="<?= $days === 7 ? 'is-active' : '' ?>" href="/admin/statistieken?days=7">Laatste 7 dagen</a>
+        <a class="<?= $days === 30 ? 'is-active' : '' ?>" href="/admin/statistieken?days=30">Laatste 30 dagen</a>
+        <a class="<?= $days === 90 ? 'is-active' : '' ?>" href="/admin/statistieken?days=90">Laatste 90 dagen</a>
+    </div>
+
+    <div class="info-grid">
+        <article class="info-card">
+            <h2>Weergaven totaal</h2>
+            <p><strong><?= $totalViews ?></strong> paginaweergaven op detailpagina&#39;s</p>
+        </article>
+        <article class="info-card">
+            <h2>Nederlands (.nl)</h2>
+            <p><strong><?= $nlViews ?></strong> weergaven via happyalmere.nl</p>
+        </article>
+        <article class="info-card">
+            <h2>Engels (.com)</h2>
+            <p><strong><?= $enViews ?></strong> weergaven via happyalmere.com</p>
+        </article>
+        <article class="info-card">
+            <h2>Doorkliks naar ondernemers</h2>
+            <p><strong><?= $totalClicks ?></strong> uitgaande kliks (<?= e($ctr) ?>% CTR)</p>
+        </article>
+    </div>
+
+    <section class="section">
+        <div class="section-head">
+            <h2>Meest bezochte &amp; aangeklikte plekken</h2>
+            <span class="tag"><?= count($topEntries) ?></span>
+        </div>
+        <?php if (count($topEntries) === 0): ?>
+            <p class="muted">Nog geen weergaven of doorkliks geregistreerd in deze periode.</p>
+        <?php else: ?>
+            <div class="audit-list">
+                <?php foreach ($topEntries as $row): ?>
+                    <?php
+                    $v = (int) ($row['total_views'] ?? 0);
+                    $c = (int) ($row['total_clicks'] ?? 0);
+                    $nlV = (int) ($row['nl_views'] ?? 0);
+                    $enV = (int) ($row['en_views'] ?? 0);
+                    ?>
+                    <div class="audit-row">
+                        <span class="audit-action"><a href="/ontdek/<?= rawurlencode((string) $row['entry_slug']) ?>"><?= e((string) $row['title']) ?></a></span>
+                        <span class="audit-summary"><?= e((string) ($row['district'] ?: $row['entry_slug'])) ?> · <?= $v ?> views (NL: <?= $nlV ?> / EN: <?= $enV ?>)</span>
+                        <span class="audit-time"><?= $c ?> kliks</span>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
     </section>
 </section>
     <?php
