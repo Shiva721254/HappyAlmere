@@ -24,6 +24,7 @@ $isPrivateRoute = str_starts_with($path, '/account')
     || str_starts_with($path, '/portal')
     || str_starts_with($path, '/admin')
     || str_starts_with($path, '/go/')
+    || str_starts_with($path, '/webhooks/')
     || $path === '/healthz';
 
 happy_send_security_headers((bool) $cfg['allow_indexing'], $isPrivateRoute);
@@ -94,7 +95,7 @@ try {
     if ($path === '/robots.txt' && ($method === 'GET' || $method === 'HEAD')) {
         header('Content-Type: text/plain; charset=utf-8');
         if (!empty($cfg['allow_indexing'])) {
-            echo "User-agent: *\nAllow: /\nDisallow: /account\nDisallow: /portal\nDisallow: /admin\nDisallow: /go\nDisallow: /healthz\nSitemap: {$cfg['site_url']}/sitemap.xml\n";
+            echo "User-agent: *\nAllow: /\nDisallow: /account\nDisallow: /portal\nDisallow: /admin\nDisallow: /go\nDisallow: /webhooks\nDisallow: /healthz\nSitemap: {$cfg['site_url']}/sitemap.xml\n";
         } else {
             echo "User-agent: *\nDisallow: /\n";
         }
@@ -553,15 +554,73 @@ try {
         happy_redirect('/');
     }
 
-    // 10. R3 Business Self-Service Portal + R4 Verified Owner Cookieless Insights
+    // 10. R3 Business Self-Service Portal + R4 Verified Owner Cookieless Insights & Partner Orders
     if ($path === '/portal' && $method === 'GET') {
         require_portal_enabled($cfg);
         $user = require_auth('/portal');
         $subs = repo_user_submissions($pdo, (int) $user['id']);
         $claims = repo_user_claims($pdo, (int) $user['id']);
         $owned = repo_owner_listings_with_insights($pdo, (int) $user['id'], 30);
-        render_layout(t('portal_title'), view_portal($subs, $claims, $owned, happy_flash_get('status')), ['noindex' => true]);
+        $orders = repo_user_partner_orders($pdo, (int) $user['id']);
+        render_layout(t('portal_title'), view_portal($subs, $claims, $owned, $orders, happy_flash_get('status')), ['noindex' => true]);
         exit;
+    }
+
+    // 10a2. R4 Local Partner Request (/portal/partner)
+    if ($path === '/portal/partner') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/portal/partner');
+        $owned = repo_owner_listings_with_insights($pdo, (int) $user['id'], 30);
+        $preSlug = isset($_REQUEST['slug']) ? strtolower(trim((string) $_REQUEST['slug'])) : '';
+        if ($method === 'GET') {
+            render_layout('Word lokale partner', view_portal_partner($owned, ['entrySlug' => $preSlug], null), ['noindex' => true]);
+            exit;
+        }
+        if ($method === 'POST') {
+            require_csrf_or_400();
+            $input = [
+                'entrySlug' => strtolower(trim((string) ($_POST['entrySlug'] ?? ''))),
+                'tier' => strtolower(trim((string) ($_POST['tier'] ?? 'supporter'))),
+                'billingMonths' => (int) ($_POST['billingMonths'] ?? 12),
+                'taglineNl' => mb_substr(trim((string) ($_POST['taglineNl'] ?? '')), 0, 180, 'UTF-8'),
+                'taglineEn' => mb_substr(trim((string) ($_POST['taglineEn'] ?? '')), 0, 180, 'UTF-8'),
+                'ctaLabel' => mb_substr(trim((string) ($_POST['ctaLabel'] ?? '')), 0, 60, 'UTF-8'),
+                'notes' => mb_substr(trim((string) ($_POST['notes'] ?? '')), 0, 200, 'UTF-8'),
+            ];
+            $err = null;
+            $targetEntry = $input['entrySlug'] !== '' ? repo_find_entry_by_slug($pdo, $input['entrySlug']) : null;
+            if (!happy_rate_limit_allow($pdo, 'partner_order', 6, 600)) {
+                http_response_code(429);
+                $err = 'Te veel aanvragen kort achter elkaar. Probeer het later opnieuw.';
+            } elseif ($targetEntry === null) {
+                $err = 'Kies een bestaande, gepubliceerde vermelding op HappyAlmere (bijv. kunstlinie-almere).';
+            } elseif (!array_key_exists($input['tier'], happy_partner_catalog())) {
+                $err = 'Kies een geldig partnerpakket.';
+            } elseif (!in_array($input['billingMonths'], [3, 12], true)) {
+                $err = 'Kies een geldige looptijd (3 of 12 maanden).';
+            }
+            if ($err !== null) {
+                render_layout('Word lokale partner', view_portal_partner($owned, $input, $err), ['noindex' => true]);
+                exit;
+            }
+            $created = repo_create_partner_order(
+                $pdo,
+                (int) $user['id'],
+                $input['entrySlug'],
+                $input['tier'],
+                $input['billingMonths'],
+                $input['taglineNl'],
+                $input['taglineEn'],
+                $input['ctaLabel'],
+                $input['notes']
+            );
+            $eur = number_format($created['amount_cents'] / 100, 2, ',', '.');
+            happy_flash_set(
+                'status',
+                'Bedankt! Partneraanvraag ' . $created['invoice_reference'] . ' (€' . $eur . ' excl. btw) is geregistreerd. Na betaling of goedkeuring wordt je partnerstatus direct geactiveerd.'
+            );
+            happy_redirect('/portal');
+        }
     }
 
     if ($path === '/portal/aanmelden') {
@@ -848,6 +907,11 @@ try {
                     'isFreeEntry' => isset($_POST['isFreeEntry']),
                     'isFamilyFriendly' => isset($_POST['isFamilyFriendly']),
                     'isWheelchairAccessible' => isset($_POST['isWheelchairAccessible']),
+                    'partnerTier' => strtolower(trim((string) ($_POST['partnerTier'] ?? 'free'))),
+                    'partnerUntil' => trim((string) ($_POST['partnerUntil'] ?? '')),
+                    'partnerTagline' => mb_substr(trim((string) ($_POST['partnerTagline'] ?? '')), 0, 180, 'UTF-8'),
+                    'partnerTaglineEn' => mb_substr(trim((string) ($_POST['partnerTaglineEn'] ?? '')), 0, 180, 'UTF-8'),
+                    'partnerCtaLabel' => mb_substr(trim((string) ($_POST['partnerCtaLabel'] ?? '')), 0, 60, 'UTF-8'),
                     'isPublished' => isset($_POST['isPublished']),
                 ];
                 $err = null;
@@ -919,6 +983,11 @@ try {
                     'isFreeEntry' => ((int) ($existing['is_free_entry'] ?? 0)) === 1,
                     'isFamilyFriendly' => ((int) ($existing['is_family_friendly'] ?? 0)) === 1,
                     'isWheelchairAccessible' => ((int) ($existing['is_wheelchair_accessible'] ?? 0)) === 1,
+                    'partnerTier' => (string) ($existing['partner_tier'] ?? 'free'),
+                    'partnerUntil' => (string) ($existing['partner_until'] ?? ''),
+                    'partnerTagline' => (string) ($existing['partner_tagline'] ?? ''),
+                    'partnerTaglineEn' => (string) ($existing['partner_tagline_en'] ?? ''),
+                    'partnerCtaLabel' => (string) ($existing['partner_cta_label'] ?? ''),
                     'isPublished' => ((int) $existing['is_published']) === 1,
                     'ownerUserId' => $existing['owner_user_id'] ?? null,
                     'ownerVerifiedAt' => $existing['owner_verified_at'] ?? null,
@@ -943,6 +1012,11 @@ try {
                     'isFreeEntry' => isset($_POST['isFreeEntry']),
                     'isFamilyFriendly' => isset($_POST['isFamilyFriendly']),
                     'isWheelchairAccessible' => isset($_POST['isWheelchairAccessible']),
+                    'partnerTier' => strtolower(trim((string) ($_POST['partnerTier'] ?? 'free'))),
+                    'partnerUntil' => trim((string) ($_POST['partnerUntil'] ?? '')),
+                    'partnerTagline' => mb_substr(trim((string) ($_POST['partnerTagline'] ?? '')), 0, 180, 'UTF-8'),
+                    'partnerTaglineEn' => mb_substr(trim((string) ($_POST['partnerTaglineEn'] ?? '')), 0, 180, 'UTF-8'),
+                    'partnerCtaLabel' => mb_substr(trim((string) ($_POST['partnerCtaLabel'] ?? '')), 0, 60, 'UTF-8'),
                     'isPublished' => isset($_POST['isPublished']),
                 ];
                 $err = null;
@@ -1116,6 +1190,75 @@ try {
         $days = in_array($rawDays, [7, 30, 90], true) ? $rawDays : 30;
         $summary = repo_admin_insights_summary($pdo, $days);
         render_layout('Cookieless statistieken', view_admin_insights($summary), ['noindex' => true]);
+        exit;
+    }
+
+    // 15. R4 Admin Local Partner Manager (/admin/partners — strictly Admin role)
+    if (str_starts_with($path, '/admin/partners')) {
+        require_portal_enabled($cfg);
+        $user = require_auth($path);
+        if ($user['role'] !== 'admin') {
+            send_403();
+        }
+
+        if ($path === '/admin/partners' && $method === 'GET') {
+            $orders = repo_admin_list_partner_orders($pdo);
+            render_layout('Beheer lokale partners', view_admin_partners($orders, happy_flash_get('status')), ['noindex' => true]);
+            exit;
+        }
+
+        if (preg_match('#^/admin/partners/(\d+)/activeren$#', $path, $m) && $method === 'POST') {
+            require_csrf_or_400();
+            if (repo_admin_activate_partner_order($pdo, (int) $m[1], (int) $user['id'])) {
+                happy_flash_set('status', 'Partnerpakket gemarkeerd als betaald en direct geactiveerd op HappyAlmere.');
+            }
+            happy_redirect('/admin/partners');
+        }
+
+        if (preg_match('#^/admin/partners/(\d+)/annuleren$#', $path, $m) && $method === 'POST') {
+            require_csrf_or_400();
+            if (repo_admin_cancel_partner_order($pdo, (int) $m[1], (int) $user['id'])) {
+                happy_flash_set('status', 'Partnerpakket is geannuleerd (en eventuele partnerstatus teruggezet naar gratis).');
+            }
+            happy_redirect('/admin/partners');
+        }
+    }
+
+    // 16. Optional Mollie / iDEAL Webhook (fail-closed 503 when mollie_api_key is unset)
+    if ($path === '/webhooks/mollie' && $method === 'POST') {
+        header('Content-Type: application/json; charset=utf-8');
+        $mollieKey = trim((string) ($cfg['mollie_api_key'] ?? ''));
+        if ($mollieKey === '') {
+            http_response_code(503);
+            echo json_encode(['status' => 'disabled', 'message' => 'Mollie webhook not configured']);
+            exit;
+        }
+        $paymentId = trim((string) ($_POST['id'] ?? ''));
+        if (!preg_match('/^tr_[A-Za-z0-9]{6,40}$/', $paymentId)) {
+            http_response_code(400);
+            echo json_encode(['status' => 'invalid_payment_id']);
+            exit;
+        }
+        $order = repo_find_partner_order_by_payment_id($pdo, $paymentId);
+        if ($order === null) {
+            http_response_code(200);
+            echo json_encode(['status' => 'ignored']);
+            exit;
+        }
+        $ctx = stream_context_create([
+            'http' => [
+                'method' => 'GET',
+                'header' => "Authorization: Bearer {$mollieKey}\r\nAccept: application/json\r\n",
+                'timeout' => 8,
+            ],
+        ]);
+        $raw = @file_get_contents('https://api.mollie.com/v2/payments/' . rawurlencode($paymentId), false, $ctx);
+        $data = is_string($raw) ? json_decode($raw, true) : null;
+        if (is_array($data) && ($data['status'] ?? '') === 'paid') {
+            repo_admin_activate_partner_order($pdo, (int) $order['id'], null, $paymentId);
+        }
+        http_response_code(200);
+        echo json_encode(['status' => 'ok']);
         exit;
     }
 

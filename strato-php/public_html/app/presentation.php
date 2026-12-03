@@ -158,6 +158,52 @@ function happy_valid_tip_types(): array
     ];
 }
 
+function happy_partner_catalog(): array
+{
+    return [
+        'supporter' => [
+            'name_nl' => 'Lokale Partner',
+            'name_en' => 'Local Supporter',
+            'monthly_eur' => 9,
+            'prices_cents' => [3 => 2700, 12 => 9900],
+        ],
+        'featured' => [
+            'name_nl' => 'Stadsdeel Partner (Uitgelicht)',
+            'name_en' => 'Featured District Partner',
+            'monthly_eur' => 19,
+            'prices_cents' => [3 => 5700, 12 => 19900],
+        ],
+    ];
+}
+
+function happy_active_partner_tier(array $item): string
+{
+    $tier = strtolower(trim((string) ($item['partner_tier'] ?? 'free')));
+    if (!in_array($tier, ['supporter', 'featured'], true)) {
+        return 'free';
+    }
+    $until = trim((string) ($item['partner_until'] ?? ''));
+    if ($until !== '' && $until < gmdate('Y-m-d')) {
+        return 'free';
+    }
+    return $tier;
+}
+
+function happy_is_active_partner(array $item): bool
+{
+    return happy_active_partner_tier($item) !== 'free';
+}
+
+function happy_partner_status_label(string $status): string
+{
+    return match (strtolower($status)) {
+        'requested' => 'Aangevraagd',
+        'paid' => 'Betaald & actief',
+        'cancelled' => 'Geannuleerd',
+        default => $status,
+    };
+}
+
 function happy_resolve_icon_key(array $item): string
 {
     $text = mb_strtolower(

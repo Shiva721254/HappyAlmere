@@ -177,6 +177,13 @@ function happy_i18n_catalog(): array
             'tip_msg_label' => 'Korte toelichting (min. 10 tekens)',
             'tip_submit_btn' => 'Correctietip versturen',
             'tip_saved' => 'Bedankt! Je correctietip is anoniem ontvangen en staat klaar voor de redactie.',
+            'partner_badge' => '★ Lokale partner',
+            'partner_featured_h2' => 'Uitgelichte lokale partners in {dist}',
+            'partner_featured_note' => 'Lokale partners steunen HappyAlmere zodat de stadsgids voor inwoners 100% gratis en reclamevrij blijft.',
+            'partner_manage' => 'Partners',
+            'portal_partner_cta' => '★ Word lokale partner',
+            'portal_orders_h2' => 'Mijn partner-aanvragen & facturen',
+            'portal_orders_empty' => 'Geen lopende partnerpakketten. Steun HappyAlmere optioneel als lokale partner voor een uitgelichte vermelding — zonder reclame of tracking.',
         ],
         'en' => [
             'site_tagline' => 'Independent City Guide · Almere',
@@ -330,6 +337,13 @@ function happy_i18n_catalog(): array
             'tip_msg_label' => 'Short note (min. 10 characters)',
             'tip_submit_btn' => 'Send correction tip',
             'tip_saved' => 'Thank you! Your anonymous correction tip has been queued for editorial review.',
+            'partner_badge' => '★ Local partner',
+            'partner_featured_h2' => 'Featured local partners in {dist}',
+            'partner_featured_note' => 'Local partners support HappyAlmere so the city guide stays 100% free, independent, and ad-free for residents.',
+            'partner_manage' => 'Partners',
+            'portal_partner_cta' => '★ Become a local partner',
+            'portal_orders_h2' => 'My partner packages & invoices',
+            'portal_orders_empty' => 'No active partner packages yet. Optionally support HappyAlmere as a local partner for a transparent highlight — zero ads or tracking.',
         ],
     ];
 

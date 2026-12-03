@@ -83,7 +83,8 @@ function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?st
 
     $sql = 'SELECT id, slug, category, title, description, title_en, description_en, district, '
         . 'street_address, postal_code, opening_hours_note, opening_hours_note_en, '
-        . 'is_free_entry, is_family_friendly, is_wheelchair_accessible '
+        . 'is_free_entry, is_family_friendly, is_wheelchair_accessible, '
+        . 'partner_tier, partner_until, partner_tagline, partner_tagline_en, partner_cta_label '
         . 'FROM discovery_entries '
         . 'WHERE ' . implode(' AND ', $where)
         . ' ORDER BY id ASC LIMIT 250';
@@ -98,7 +99,8 @@ function repo_find_entry_by_slug(PDO $pdo, string $slug): ?array
     $stmt = $pdo->prepare(
         'SELECT id, slug, category, title, description, title_en, description_en, district, '
         . 'owner_user_id, owner_verified_at, street_address, postal_code, '
-        . 'opening_hours_note, opening_hours_note_en, is_free_entry, is_family_friendly, is_wheelchair_accessible '
+        . 'opening_hours_note, opening_hours_note_en, is_free_entry, is_family_friendly, is_wheelchair_accessible, '
+        . 'partner_tier, partner_until, partner_tagline, partner_tagline_en, partner_cta_label '
         . 'FROM discovery_entries WHERE slug = ? AND is_published = 1 LIMIT 1'
     );
     $stmt->execute([$slug]);
@@ -109,7 +111,8 @@ function repo_find_entry_by_slug(PDO $pdo, string $slug): ?array
 function repo_related_entries(PDO $pdo, string $category, string $excludeSlug, int $limit = 3): array
 {
     $stmt = $pdo->prepare(
-        'SELECT id, slug, category, title, description, title_en, description_en, district FROM discovery_entries '
+        'SELECT id, slug, category, title, description, title_en, description_en, district, '
+        . 'partner_tier, partner_until FROM discovery_entries '
         . 'WHERE is_published = 1 AND category = ? AND slug <> ? ORDER BY id ASC LIMIT ?'
     );
     $stmt->bindValue(1, $category, PDO::PARAM_STR);
@@ -400,7 +403,8 @@ function repo_admin_find_entry(PDO $pdo, int $id): ?array
     $stmt = $pdo->prepare(
         'SELECT id, slug, category, title, description, title_en, description_en, district, is_published, '
         . 'owner_user_id, owner_verified_at, street_address, postal_code, '
-        . 'opening_hours_note, opening_hours_note_en, is_free_entry, is_family_friendly, is_wheelchair_accessible '
+        . 'opening_hours_note, opening_hours_note_en, is_free_entry, is_family_friendly, is_wheelchair_accessible, '
+        . 'partner_tier, partner_until, partner_tagline, partner_tagline_en, partner_cta_label '
         . 'FROM discovery_entries WHERE id = ? LIMIT 1'
     );
     $stmt->execute([$id]);
@@ -510,15 +514,24 @@ function repo_admin_update_entry(
     $freeVal = !empty($practical['isFreeEntry']) ? 1 : 0;
     $famVal = !empty($practical['isFamilyFriendly']) ? 1 : 0;
     $accVal = !empty($practical['isWheelchairAccessible']) ? 1 : 0;
+    $rawTier = strtolower(trim((string) ($practical['partnerTier'] ?? 'free')));
+    $tierVal = in_array($rawTier, ['free', 'supporter', 'featured'], true) ? $rawTier : 'free';
+    $rawUntil = trim((string) ($practical['partnerUntil'] ?? ''));
+    $untilVal = ($tierVal !== 'free' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawUntil)) ? $rawUntil : null;
+    $tagNl = trim((string) ($practical['partnerTagline'] ?? '')) ?: null;
+    $tagEn = trim((string) ($practical['partnerTaglineEn'] ?? '')) ?: null;
+    $ctaVal = trim((string) ($practical['partnerCtaLabel'] ?? '')) ?: null;
 
     $stmt = $pdo->prepare(
         'UPDATE discovery_entries SET title = ?, category = ?, district = ?, description = ?, title_en = ?, description_en = ?, is_published = ?, '
         . 'street_address = ?, postal_code = ?, opening_hours_note = ?, opening_hours_note_en = ?, '
-        . 'is_free_entry = ?, is_family_friendly = ?, is_wheelchair_accessible = ? WHERE id = ?'
+        . 'is_free_entry = ?, is_family_friendly = ?, is_wheelchair_accessible = ?, '
+        . 'partner_tier = ?, partner_until = ?, partner_tagline = ?, partner_tagline_en = ?, partner_cta_label = ? WHERE id = ?'
     );
     $stmt->execute([
         $title, $category, $district, $fullDesc, $titleEnVal, $descEnVal, $isPublished ? 1 : 0,
-        $streetVal, $postalVal, $hoursVal, $hoursEnVal, $freeVal, $famVal, $accVal, $id,
+        $streetVal, $postalVal, $hoursVal, $hoursEnVal, $freeVal, $famVal, $accVal,
+        $tierVal, $untilVal, $tagNl, $tagEn, $ctaVal, $id,
     ]);
     repo_record_audit($pdo, $adminUserId, 'entry.updated', 'Plek #' . $id . ' bijgewerkt: ' . $title);
     return true;
@@ -818,4 +831,166 @@ function repo_decide_correction_tip(PDO $pdo, int $id, int $adminUserId, string 
         repo_record_audit($pdo, $adminUserId, 'tip.' . $decision, 'Correctietip #' . $id . ' -> ' . $decision);
     }
     return $ok;
+}
+
+// --- R4 Ethical Local Partner Tiers & Mollie/iDEAL-Ready Order Ledger ---
+
+function repo_create_partner_order(
+    PDO $pdo,
+    int $userId,
+    string $slug,
+    string $tier,
+    int $billingMonths,
+    ?string $taglineNl,
+    ?string $taglineEn,
+    ?string $ctaLabel,
+    ?string $notes
+): array {
+    $catalog = happy_partner_catalog();
+    if (!isset($catalog[$tier])) {
+        throw new InvalidArgumentException('Invalid partner tier');
+    }
+    $months = in_array($billingMonths, [3, 12], true) ? $billingMonths : 12;
+    $amountCents = (int) $catalog[$tier]['prices_cents'][$months];
+    $ref = 'HA-' . gmdate('Y') . '-' . strtoupper(bin2hex(random_bytes(3)));
+
+    $combinedNotes = trim((string) ($notes ?? ''));
+    if ($taglineNl !== null && trim($taglineNl) !== '') {
+        $combinedNotes = trim($combinedNotes . ' | NL: ' . trim($taglineNl), ' |');
+    }
+    if ($taglineEn !== null && trim($taglineEn) !== '') {
+        $combinedNotes = trim($combinedNotes . ' | EN: ' . trim($taglineEn), ' |');
+    }
+    if ($ctaLabel !== null && trim($ctaLabel) !== '') {
+        $combinedNotes = trim($combinedNotes . ' | CTA: ' . trim($ctaLabel), ' |');
+    }
+    $combinedNotes = $combinedNotes !== '' ? mb_substr($combinedNotes, 0, 400, 'UTF-8') : null;
+
+    $stmt = $pdo->prepare(
+        'INSERT INTO partner_orders (user_id, entry_slug, tier, billing_months, amount_cents, currency, status, provider, invoice_reference, notes) '
+        . "VALUES (?, ?, ?, ?, ?, 'EUR', 'requested', 'manual', ?, ?)"
+    );
+    $stmt->execute([$userId, $slug, $tier, $months, $amountCents, $ref, $combinedNotes]);
+    $orderId = (int) $pdo->lastInsertId();
+
+    // Store requested tagline/CTA preview on entry only if currently empty (remains inactive until partner_tier is activated)
+    if ($taglineNl || $taglineEn || $ctaLabel) {
+        $pdo->prepare(
+            'UPDATE discovery_entries SET '
+            . 'partner_tagline = COALESCE(NULLIF(?, \'\'), partner_tagline), '
+            . 'partner_tagline_en = COALESCE(NULLIF(?, \'\'), partner_tagline_en), '
+            . 'partner_cta_label = COALESCE(NULLIF(?, \'\'), partner_cta_label) '
+            . 'WHERE slug = ? AND owner_user_id = ?'
+        )->execute([trim((string) $taglineNl), trim((string) $taglineEn), trim((string) $ctaLabel), $slug, $userId]);
+    }
+
+    repo_record_audit($pdo, $userId, 'partner.requested', 'Partnerpakket ' . $tier . ' (' . $months . 'm, ' . $ref . ') aangevraagd voor /ontdek/' . $slug);
+    return ['id' => $orderId, 'invoice_reference' => $ref, 'amount_cents' => $amountCents];
+}
+
+function repo_user_partner_orders(PDO $pdo, int $userId): array
+{
+    $stmt = $pdo->prepare(
+        'SELECT o.id, o.entry_slug, o.tier, o.billing_months, o.amount_cents, o.currency, o.status, '
+        . 'o.invoice_reference, o.created_at, o.paid_at, o.activated_until, COALESCE(d.title, o.entry_slug) AS entry_title '
+        . 'FROM partner_orders o LEFT JOIN discovery_entries d ON d.slug = o.entry_slug '
+        . 'WHERE o.user_id = ? ORDER BY o.created_at DESC LIMIT 50'
+    );
+    $stmt->execute([$userId]);
+    return $stmt->fetchAll();
+}
+
+function repo_admin_list_partner_orders(PDO $pdo): array
+{
+    $stmt = $pdo->query(
+        'SELECT o.id, o.user_id, o.entry_slug, o.tier, o.billing_months, o.amount_cents, o.currency, o.status, '
+        . 'o.provider, o.provider_payment_id, o.invoice_reference, o.notes, o.created_at, o.paid_at, o.activated_until, '
+        . 'COALESCE(d.title, o.entry_slug) AS entry_title, COALESCE(u.email, \'\') AS user_email '
+        . 'FROM partner_orders o '
+        . 'LEFT JOIN discovery_entries d ON d.slug = o.entry_slug '
+        . 'LEFT JOIN users u ON u.id = o.user_id '
+        . "ORDER BY FIELD(o.status, 'requested', 'paid', 'cancelled'), o.created_at DESC LIMIT 100"
+    );
+    return $stmt->fetchAll();
+}
+
+function repo_admin_activate_partner_order(PDO $pdo, int $orderId, ?int $adminUserId, ?string $providerPaymentId = null): bool
+{
+    $pdo->beginTransaction();
+    try {
+        $sel = $pdo->prepare('SELECT * FROM partner_orders WHERE id = ? FOR UPDATE');
+        $sel->execute([$orderId]);
+        $ord = $sel->fetch();
+        if (!$ord || $ord['status'] === 'paid') {
+            $pdo->rollBack();
+            return false;
+        }
+        $months = max(1, min(24, (int) $ord['billing_months']));
+        $untilDate = gmdate('Y-m-d', strtotime('+' . $months . ' months'));
+        $provider = $providerPaymentId ? 'mollie' : (string) $ord['provider'];
+
+        $pdo->prepare(
+            "UPDATE partner_orders SET status = 'paid', provider = ?, provider_payment_id = COALESCE(?, provider_payment_id), "
+            . 'paid_at = UTC_TIMESTAMP(), activated_until = ? WHERE id = ?'
+        )->execute([$provider, $providerPaymentId, $untilDate, $orderId]);
+
+        $pdo->prepare(
+            'UPDATE discovery_entries SET partner_tier = ?, partner_until = ? WHERE slug = ?'
+        )->execute([(string) $ord['tier'], $untilDate, (string) $ord['entry_slug']]);
+
+        repo_record_audit(
+            $pdo,
+            $adminUserId,
+            'partner.activated',
+            'Partnerpakket ' . $ord['tier'] . ' (' . $ord['invoice_reference'] . ') geactiveerd voor /ontdek/' . $ord['entry_slug'] . ' t/m ' . $untilDate
+        );
+        $pdo->commit();
+        return true;
+    } catch (Throwable $ex) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $ex;
+    }
+}
+
+function repo_admin_cancel_partner_order(PDO $pdo, int $orderId, int $adminUserId): bool
+{
+    $pdo->beginTransaction();
+    try {
+        $sel = $pdo->prepare('SELECT * FROM partner_orders WHERE id = ? FOR UPDATE');
+        $sel->execute([$orderId]);
+        $ord = $sel->fetch();
+        if (!$ord || $ord['status'] === 'cancelled') {
+            $pdo->rollBack();
+            return false;
+        }
+        $wasPaid = $ord['status'] === 'paid';
+        $pdo->prepare("UPDATE partner_orders SET status = 'cancelled' WHERE id = ?")->execute([$orderId]);
+        if ($wasPaid) {
+            $pdo->prepare("UPDATE discovery_entries SET partner_tier = 'free', partner_until = NULL WHERE slug = ?")
+                ->execute([(string) $ord['entry_slug']]);
+        }
+        repo_record_audit(
+            $pdo,
+            $adminUserId,
+            'partner.cancelled',
+            'Partnerpakket ' . $ord['invoice_reference'] . ' geannuleerd voor /ontdek/' . $ord['entry_slug']
+        );
+        $pdo->commit();
+        return true;
+    } catch (Throwable $ex) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $ex;
+    }
+}
+
+function repo_find_partner_order_by_payment_id(PDO $pdo, string $paymentId): ?array
+{
+    $stmt = $pdo->prepare('SELECT * FROM partner_orders WHERE provider_payment_id = ? LIMIT 1');
+    $stmt->execute([$paymentId]);
+    $row = $stmt->fetch();
+    return $row ?: null;
 }
