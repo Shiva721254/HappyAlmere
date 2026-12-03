@@ -187,6 +187,31 @@ function happy_verify_csrf(): bool
     return is_string($expected) && $expected !== '' && is_string($provided) && hash_equals($expected, $provided);
 }
 
+function happy_public_tip_token(string $slug): string
+{
+    $cfg = happy_load_config();
+    $bucket = (int) floor(time() / 1800);
+    $key = (string) ($cfg['db_secret'] ?? '') . '|happy-public-tip-v1';
+    return $bucket . '.' . hash_hmac('sha256', $slug . '|' . $bucket, $key);
+}
+
+function happy_verify_public_tip_token(string $slug, string $provided): bool
+{
+    $parts = explode('.', $provided, 2);
+    if (count($parts) !== 2 || !ctype_digit($parts[0])) {
+        return false;
+    }
+    $bucket = (int) $parts[0];
+    $nowBucket = (int) floor(time() / 1800);
+    if ($bucket < $nowBucket - 1 || $bucket > $nowBucket) {
+        return false;
+    }
+    $cfg = happy_load_config();
+    $key = (string) ($cfg['db_secret'] ?? '') . '|happy-public-tip-v1';
+    $expected = hash_hmac('sha256', $slug . '|' . $bucket, $key);
+    return hash_equals($expected, $parts[1]);
+}
+
 function happy_flash_set(string $key, string $message): void
 {
     happy_start_session();

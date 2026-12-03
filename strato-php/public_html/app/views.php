@@ -136,10 +136,21 @@ function render_card_html(array $item): string
     return (string) ob_get_clean();
 }
 
-function view_home(array $items, array $districts, ?string $category, ?string $district, ?string $query): string
+function view_home(array $items, array $districts, ?string $category, ?string $district, ?string $query, array $flags = []): string
 {
-    $hasFilter = ($category !== null && $category !== '') || ($district !== null && $district !== '') || ($query !== null && $query !== '');
+    $isFree = !empty($flags['free']);
+    $isFamily = !empty($flags['family']);
+    $isAcc = !empty($flags['accessible']);
+    $hasFilter = ($category !== null && $category !== '') || ($district !== null && $district !== '') || ($query !== null && $query !== '') || $isFree || $isFamily || $isAcc;
     $count = count($items);
+    $baseFilterParams = [
+        'category' => $category,
+        'district' => $district,
+        'q' => $query,
+        'free' => $isFree ? '1' : null,
+        'family' => $isFamily ? '1' : null,
+        'accessible' => $isAcc ? '1' : null,
+    ];
     $catButtons = [
         'activiteiten' => '☀ ' . happy_category_display_name('activiteiten'),
         'besparen' => '€ ' . happy_category_display_name('besparen'),
@@ -201,10 +212,19 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
                href="<?= e(happy_build_query_url(['category' => $category, 'q' => $query])) ?>"><?= e(t('district_all')) ?></a>
             <?php foreach ($districts as $d): ?>
                 <a class="<?= ($district !== null && strcasecmp($district, $d) === 0) ? 'is-active' : '' ?>"
-                   href="<?= e(happy_build_query_url(['category' => $category, 'district' => $d, 'q' => $query])) ?>"><?= e($d) ?></a>
+                   href="<?= e(happy_build_query_url(array_merge($baseFilterParams, ['district' => $d]))) ?>"><?= e($d) ?></a>
             <?php endforeach; ?>
         </div>
     <?php endif; ?>
+    <div class="districts" role="region" aria-label="<?= e(t('practical_label')) ?>">
+        <span class="districts-label"><?= e(t('practical_label')) ?></span>
+        <a class="<?= $isFree ? 'is-active' : '' ?>"
+           href="<?= e(happy_build_query_url(array_merge($baseFilterParams, ['free' => $isFree ? null : '1']))) ?>"><?= e(t('badge_free')) ?></a>
+        <a class="<?= $isFamily ? 'is-active' : '' ?>"
+           href="<?= e(happy_build_query_url(array_merge($baseFilterParams, ['family' => $isFamily ? null : '1']))) ?>"><?= e(t('badge_family')) ?></a>
+        <a class="<?= $isAcc ? 'is-active' : '' ?>"
+           href="<?= e(happy_build_query_url(array_merge($baseFilterParams, ['accessible' => $isAcc ? null : '1']))) ?>"><?= e(t('badge_accessible')) ?></a>
+    </div>
 </section>
 
 <section class="wrap section">
@@ -268,7 +288,7 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
     return (string) ob_get_clean();
 }
 
-function view_detail(array $item, array $related, bool $isFavorite): string
+function view_detail(array $item, array $related, bool $isFavorite, ?string $tipStatus = null): string
 {
     $cfg = happy_load_config();
     $portalOn = (bool) ($cfg['portal_enabled'] ?? true);
@@ -287,6 +307,14 @@ function view_detail(array $item, array $related, bool $isFavorite): string
     $distUrl = $distHub !== null
         ? happy_route_path('district', null, $distHub['slug'])
         : happy_build_query_url(['district' => $item['district']]);
+    $street = trim((string) ($item['street_address'] ?? ''));
+    $postal = trim((string) ($item['postal_code'] ?? ''));
+    $hours = happy_is_en()
+        ? trim((string) (($item['opening_hours_note_en'] ?? '') ?: ($item['opening_hours_note'] ?? '')))
+        : trim((string) ($item['opening_hours_note'] ?? ''));
+    $osmUrl = happy_osm_directions_url($item);
+    $tipToken = happy_public_tip_token($slug);
+    $tipTypes = happy_valid_tip_types();
 
     ob_start();
     ?>
@@ -323,14 +351,46 @@ function view_detail(array $item, array $related, bool $isFavorite): string
                 <?php if (!empty($item['owner_verified_at'])): ?>
                     <span class="status-pill status-approved"><?= e(t('verified_owner_badge')) ?></span>
                 <?php endif; ?>
+                <?php if (!empty($item['is_free_entry'])): ?>
+                    <span class="detail-pill"><?= e(t('badge_free')) ?></span>
+                <?php endif; ?>
+                <?php if (!empty($item['is_family_friendly'])): ?>
+                    <span class="detail-pill"><?= e(t('badge_family')) ?></span>
+                <?php endif; ?>
+                <?php if (!empty($item['is_wheelchair_accessible'])): ?>
+                    <span class="detail-pill"><?= e(t('badge_accessible')) ?></span>
+                <?php endif; ?>
             </div>
             <h1 itemprop="name"><?= e($locItem['title']) ?></h1>
             <p class="detail-description" itemprop="description"><?= e($src['clean']) ?></p>
             <div itemprop="address" itemscope itemtype="https://schema.org/PostalAddress">
+                <?php if ($street !== ''): ?>
+                    <meta itemprop="streetAddress" content="<?= e($street) ?>">
+                <?php endif; ?>
+                <?php if ($postal !== ''): ?>
+                    <meta itemprop="postalCode" content="<?= e($postal) ?>">
+                <?php endif; ?>
                 <meta itemprop="addressLocality" content="Almere">
                 <meta itemprop="addressRegion" content="Flevoland">
                 <meta itemprop="addressCountry" content="NL">
             </div>
+            <?php if ($street !== '' || $hours !== ''): ?>
+                <div class="detail-notice">
+                    <?php if ($street !== ''): ?>
+                        <p><strong><?= e(t('detail_address')) ?>:</strong> <?= e($street) ?><?= $postal !== '' ? ', ' . e($postal) : '' ?>, Almere</p>
+                    <?php endif; ?>
+                    <?php if ($hours !== ''): ?>
+                        <p class="muted"><strong><?= e(t('detail_hours')) ?>:</strong> <?= e($hours) ?></p>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
+            <?php if ($tipStatus === 'ok'): ?>
+                <div class="alert-success" role="status"><?= e(t('tip_saved')) ?></div>
+            <?php elseif ($tipStatus === 'short'): ?>
+                <div class="alert-error" role="alert"><?= e(t('tip_msg_label')) ?></div>
+            <?php elseif ($tipStatus === 'limit'): ?>
+                <div class="alert-error" role="alert">Te veel meldingen kort achter elkaar. Probeer het over enkele minuten opnieuw.</div>
+            <?php endif; ?>
             <div class="detail-notice">
                 <p class="muted"><?= e(t('detail_notice')) ?></p>
                 <p class="detail-correction">
@@ -340,13 +400,36 @@ function view_detail(array $item, array $related, bool $isFavorite): string
                     <?php endif; ?>
                     <a href="/privacy#correctie"><?= e(t('detail_report_link')) ?></a>
                 </p>
+                <details class="tip-details">
+                    <summary><?= e(t('tip_summary')) ?></summary>
+                    <p class="muted"><?= e(t('tip_lead')) ?></p>
+                    <form method="post" action="/ontdek/<?= rawurlencode($slug) ?>/tip" class="stack-form">
+                        <input type="hidden" name="_tip_token" value="<?= e($tipToken) ?>">
+                        <input type="text" name="website" value="" tabindex="-1" autocomplete="off" class="hp-field" aria-hidden="true">
+                        <div class="form-field">
+                            <label for="tipType"><?= e(t('tip_type_label')) ?></label>
+                            <select id="tipType" name="tipType">
+                                <?php foreach ($tipTypes as $tk => $tl): ?>
+                                    <option value="<?= e($tk) ?>"><?= e($tl) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="form-field">
+                            <label for="tipMessage"><?= e(t('tip_msg_label')) ?></label>
+                            <textarea id="tipMessage" name="tipMessage" required minlength="10" maxlength="600"></textarea>
+                        </div>
+                        <button type="submit" class="button-secondary"><?= e(t('tip_submit_btn')) ?></button>
+                    </form>
+                </details>
             </div>
             <div class="detail-actions">
                 <?php if ($src['url'] !== null && $src['domain'] !== null): ?>
                     <a class="button" href="/go/<?= rawurlencode($slug) ?>" target="_blank" rel="noopener noreferrer nofollow"><?= e(t('detail_official_btn', ['domain' => $src['domain']])) ?></a>
+                    <a class="button-secondary" href="<?= e($osmUrl) ?>" target="_blank" rel="noopener noreferrer"><?= e(t('detail_directions_btn')) ?></a>
                     <a class="button-secondary" href="<?= e($distUrl) ?>"><?= e(t('detail_more_in_dist', ['dist' => $item['district']])) ?></a>
                 <?php else: ?>
-                    <a class="button" href="<?= e($distUrl) ?>"><?= e(t('detail_more_in_dist', ['dist' => $item['district']])) ?></a>
+                    <a class="button" href="<?= e($osmUrl) ?>" target="_blank" rel="noopener noreferrer"><?= e(t('detail_directions_btn')) ?></a>
+                    <a class="button-secondary" href="<?= e($distUrl) ?>"><?= e(t('detail_more_in_dist', ['dist' => $item['district']])) ?></a>
                 <?php endif; ?>
 
                 <?php if ($portalOn): ?>
@@ -1058,7 +1141,7 @@ function view_portal_claim(array $entry, array $input, ?string $error): string
     return (string) ob_get_clean();
 }
 
-function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $auditEvents, ?string $status): string
+function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $pendingTips, array $auditEvents, ?string $status): string
 {
     $csrf = happy_csrf_token();
     ob_start();
@@ -1147,6 +1230,40 @@ function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $
                             <form method="post" action="/admin/moderatie/claim/<?= (int) $claim['id'] ?>/afwijzen" class="mod-form">
                                 <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
                                 <input type="text" name="moderatorNote" maxlength="400" placeholder="Reden van afwijzing">
+                                <button type="submit" class="button-danger">Afwijzen</button>
+                            </form>
+                        </div>
+                    </article>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </section>
+
+    <section class="section">
+        <div class="section-head">
+            <h2>Snelle correctietips van bezoekers</h2>
+            <span class="tag"><?= count($pendingTips) ?></span>
+        </div>
+        <?php if (count($pendingTips) === 0): ?>
+            <p class="muted">Geen openstaande correctietips op dit moment.</p>
+        <?php else: ?>
+            <div class="portal-list">
+                <?php foreach ($pendingTips as $tip): ?>
+                    <article class="info-card portal-item">
+                        <div class="card-meta">
+                            <span class="eyebrow page-eyebrow"><a href="/ontdek/<?= rawurlencode((string) $tip['entry_slug']) ?>"><?= e((string) $tip['entry_title']) ?></a> · <?= e((string) $tip['tip_type']) ?></span>
+                            <span class="status-pill status-pending">Anonieme tip</span>
+                        </div>
+                        <p><?= e((string) $tip['message']) ?></p>
+                        <div class="mod-actions">
+                            <form method="post" action="/admin/moderatie/tip/<?= (int) $tip['id'] ?>/verwerkt" class="mod-form">
+                                <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+                                <input type="text" name="moderatorNote" maxlength="400" placeholder="Optionele redactionele notitie">
+                                <button type="submit" class="button">Markeer verwerkt</button>
+                            </form>
+                            <form method="post" action="/admin/moderatie/tip/<?= (int) $tip['id'] ?>/afwijzen" class="mod-form">
+                                <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+                                <input type="text" name="moderatorNote" maxlength="400" placeholder="Reden (optioneel)">
                                 <button type="submit" class="button-danger">Afwijzen</button>
                             </form>
                         </div>
@@ -1312,6 +1429,27 @@ function view_admin_entry_form(?int $entryId, array $input, ?string $error): str
             <div class="form-field">
                 <label for="officialDomain">Officiële website (optioneel, alleen domeinnaam)</label>
                 <input id="officialDomain" name="officialDomain" type="text" maxlength="100" placeholder="bijvoorbeeld: almere.nl" value="<?= e($input['officialDomain'] ?? '') ?>">
+            </div>
+            <div class="form-field">
+                <label for="streetAddress">Straat en huisnummer (optioneel, voor route &amp; Schema.org)</label>
+                <input id="streetAddress" name="streetAddress" type="text" maxlength="160" placeholder="bijvoorbeeld: Esplanade 10" value="<?= e($input['streetAddress'] ?? '') ?>">
+            </div>
+            <div class="form-field">
+                <label for="postalCode">Postcode (optioneel)</label>
+                <input id="postalCode" name="postalCode" type="text" maxlength="16" placeholder="bijvoorbeeld: 1315 TA" value="<?= e($input['postalCode'] ?? '') ?>">
+            </div>
+            <div class="form-field">
+                <label for="openingHoursNote">Openingstijden / toegang (NL, optioneel)</label>
+                <input id="openingHoursNote" name="openingHoursNote" type="text" maxlength="220" placeholder="bijvoorbeeld: Dagelijks vrij toegankelijk" value="<?= e($input['openingHoursNote'] ?? '') ?>">
+            </div>
+            <div class="form-field">
+                <label for="openingHoursNoteEn">Opening hours note (EN, optional)</label>
+                <input id="openingHoursNoteEn" name="openingHoursNoteEn" type="text" maxlength="220" placeholder="e.g. Open daily" value="<?= e($input['openingHoursNoteEn'] ?? '') ?>">
+            </div>
+            <div class="form-field">
+                <label><input type="checkbox" name="isFreeEntry" value="1" <?= !empty($input['isFreeEntry']) ? 'checked' : '' ?>> Gratis toegang / Free entry</label>
+                <label><input type="checkbox" name="isFamilyFriendly" value="1" <?= !empty($input['isFamilyFriendly']) ? 'checked' : '' ?>> Kindvriendelijk / Family-friendly</label>
+                <label><input type="checkbox" name="isWheelchairAccessible" value="1" <?= !empty($input['isWheelchairAccessible']) ? 'checked' : '' ?>> Rolstoeltoegankelijk / Wheelchair accessible</label>
             </div>
             <div class="form-field">
                 <label>

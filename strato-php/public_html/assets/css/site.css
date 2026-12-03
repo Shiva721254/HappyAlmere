@@ -1205,3 +1205,28 @@ nav a.nav-lang:hover {
         flex-direction: row;
     }
 }
+
+.hp-field {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.tip-details {
+    margin-top: 0.75rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--line);
+}
+
+.tip-details summary {
+    cursor: pointer;
+    font-weight: 650;
+    color: var(--green);
+}
+
+.tip-details .stack-form {
+    margin-top: 0.75rem;
+}
