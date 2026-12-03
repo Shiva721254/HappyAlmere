@@ -60,6 +60,7 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
             <a class="brand" href="/">happy<span>almere.</span></a>
             <nav aria-label="<?= e(t('nav_label')) ?>">
                 <a href="/?category=activiteiten"><?= e(t('nav_discover')) ?></a>
+                <a href="<?= e(happy_route_path('events')) ?>"><?= e(t('nav_events')) ?></a>
                 <a href="/?category=besparen"><?= e(t('nav_savings')) ?></a>
                 <a href="/?category=diensten"><?= e(t('nav_services')) ?></a>
                 <a class="nav-cta" href="<?= e(happy_route_path('business')) ?>"><?= e(t('nav_business')) ?></a>
@@ -90,6 +91,7 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
                 <span class="footer-meta"><?= e(t('site_tagline')) ?></span>
             </div>
             <div class="footer-links">
+                <a href="<?= e(happy_route_path('events')) ?>"><?= e(t('nav_events')) ?></a>
                 <a href="<?= e(happy_route_path('about')) ?>"><?= e(t('footer_about')) ?></a>
                 <a href="<?= e(happy_route_path('business')) ?>"><?= e(t('footer_business')) ?></a>
                 <a href="/privacy"><?= e(t('footer_privacy')) ?></a>
@@ -720,6 +722,7 @@ function view_account(array $user, array $favorites, ?string $status, ?string $e
             <?php if ($user['role'] === 'admin'): ?>
                 <a class="button-secondary" href="/admin/moderatie"><?= e(t('account_mod_queue')) ?></a>
                 <a class="button-secondary" href="/admin/plekken"><?= e(t('account_manage_spots')) ?></a>
+                <a class="button-secondary" href="/admin/agenda"><?= e(t('events_manage')) ?></a>
             <?php endif; ?>
             <a class="button-secondary" href="/"><?= e(t('section_discover')) ?></a>
             <form method="post" action="/account/logout" class="inline-form">
@@ -812,6 +815,7 @@ function view_portal(array $submissions, array $claims, ?string $status): string
         </div>
         <div class="page-actions">
             <a class="button" href="/portal/aanmelden">+ Nieuwe plek aanmelden</a>
+            <a class="button-secondary" href="/portal/agenda/nieuw"><?= e(t('events_submit_cta')) ?></a>
             <a class="button-secondary" href="/account">Mijn account</a>
         </div>
     </div>
@@ -1252,6 +1256,356 @@ function view_admin_entry_form(?int $entryId, array $input, ?string $error): str
             </div>
         </form>
     </div>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function happy_format_event_schedule(array $ev): string
+{
+    if (!empty($ev['is_recurring_weekly'])) {
+        $note = happy_is_en()
+            ? (string) ($ev['recurrence_note_en'] ?: $ev['recurrence_note_nl'] ?: 'Weekly / recurring')
+            : (string) ($ev['recurrence_note_nl'] ?: 'Wekelijks / terugkerend');
+        return $note;
+    }
+    $start = substr((string) ($ev['starts_at'] ?? ''), 0, 16);
+    $end = !empty($ev['ends_at']) ? substr((string) $ev['ends_at'], 11, 5) : '';
+    return $end !== '' ? ($start . ' – ' . $end) : $start;
+}
+
+function render_event_card_html(array $ev): string
+{
+    $locEv = happy_localized_entry($ev);
+    $artClass = happy_category_art_class($ev['category'] ?? '');
+    $catLabel = happy_category_display_name($ev['category'] ?? '');
+    $iconKey = happy_resolve_icon_key($ev);
+    $svg = happy_render_venue_icon_svg($iconKey);
+    $detailUrl = happy_route_path('event_detail', null, (string) $ev['slug']);
+    $when = happy_format_event_schedule($ev);
+
+    ob_start();
+    ?>
+<article class="card">
+    <div class="art <?= e($artClass) ?>" aria-hidden="true">
+        <span class="art-badge" data-icon="<?= e($iconKey) ?>"><?= $svg ?></span>
+    </div>
+    <div class="card-body">
+        <div class="card-meta">
+            <p class="eyebrow"><?= e($ev['district']) ?> · <?= e($catLabel) ?></p>
+            <span class="card-badge"><?= e(!empty($ev['is_recurring_weekly']) ? (happy_is_en() ? 'Recurring' : 'Terugkerend') : substr((string) $ev['starts_at'], 0, 10)) ?></span>
+        </div>
+        <h3><a class="card-link" href="<?= e($detailUrl) ?>"><?= e($locEv['title']) ?></a></h3>
+        <p class="muted"><strong><?= e($when) ?></strong> · <?= e($ev['venue_name']) ?></p>
+        <p><?= e($locEv['description']) ?></p>
+        <div class="card-footer">
+            <a class="card-more" href="<?= e($detailUrl) ?>"><?= e(t('card_more')) ?></a>
+        </div>
+    </div>
+</article>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_events(array $events, array $districts, ?string $category, ?string $district): string
+{
+    $cfg = happy_load_config();
+    $portalOn = (bool) ($cfg['portal_enabled'] ?? true);
+    $basePath = happy_route_path('events');
+    $upcoming = array_values(array_filter($events, static fn(array $r): bool => empty($r['is_recurring_weekly'])));
+    $recurring = array_values(array_filter($events, static fn(array $r): bool => !empty($r['is_recurring_weekly'])));
+    $count = count($events);
+    $cats = happy_valid_categories();
+    $buildEvtUrl = static function (array $p) use ($basePath): string {
+        $clean = array_filter($p, static fn($v): bool => $v !== null && $v !== '');
+        return $clean === [] ? $basePath : $basePath . '?' . http_build_query($clean);
+    };
+
+    ob_start();
+    ?>
+<section class="hero">
+    <div class="wrap hero-inner">
+        <p class="eyebrow"><?= e(t('events_eyebrow')) ?></p>
+        <h1><?= e(t('events_h1')) ?></h1>
+        <p class="hero-lead"><?= e(t('events_lead')) ?></p>
+        <?php if ($portalOn): ?>
+            <div class="page-actions">
+                <a class="button" href="/portal/agenda/nieuw"><?= e(t('events_submit_cta')) ?></a>
+            </div>
+        <?php endif; ?>
+    </div>
+</section>
+
+<section class="wrap section section-categories">
+    <div class="section-head">
+        <h2><?= e(t('section_mood')) ?></h2>
+        <?php if ($category || $district): ?>
+            <a class="reset-link" href="<?= e($basePath) ?>"><?= e(t('filter_clear')) ?></a>
+        <?php endif; ?>
+    </div>
+    <div class="categories">
+        <?php foreach ($cats as $slug => $label): ?>
+            <a class="<?= $category === $slug ? 'is-active' : '' ?>"
+               href="<?= e($buildEvtUrl(['category' => $slug, 'district' => $district])) ?>"><?= e($label) ?></a>
+        <?php endforeach; ?>
+        <a class="<?= !$category && !$district ? 'is-active' : '' ?>" href="<?= e($basePath) ?>"><?= e(t('cat_all')) ?></a>
+    </div>
+    <div class="districts" role="region" aria-label="<?= e(t('district_label')) ?>">
+        <span class="districts-label"><?= e(t('district_label')) ?></span>
+        <a class="<?= !$district ? 'is-active' : '' ?>" href="<?= e($buildEvtUrl(['category' => $category])) ?>"><?= e(t('district_all')) ?></a>
+        <?php foreach ($districts as $d): ?>
+            <a class="<?= ($district !== null && strcasecmp($district, $d) === 0) ? 'is-active' : '' ?>"
+               href="<?= e($buildEvtUrl(['category' => $category, 'district' => $d])) ?>"><?= e($d) ?></a>
+        <?php endforeach; ?>
+    </div>
+</section>
+
+<?php if (count($upcoming) > 0): ?>
+<section class="wrap section">
+    <div class="section-head">
+        <h2><?= e(t('events_upcoming_h2')) ?></h2>
+        <span class="tag"><?= count($upcoming) ?> <?= e(count($upcoming) === 1 ? t('event_singular') : t('event_plural')) ?></span>
+    </div>
+    <div class="cards detail-related">
+        <?php foreach ($upcoming as $ev): ?>
+            <?= render_event_card_html($ev) ?>
+        <?php endforeach; ?>
+    </div>
+</section>
+<?php endif; ?>
+
+<section class="wrap section">
+    <div class="section-head">
+        <h2><?= e(t('events_recurring_h2')) ?></h2>
+        <span class="tag"><?= count($recurring) ?> <?= e(count($recurring) === 1 ? t('event_singular') : t('event_plural')) ?></span>
+    </div>
+    <?php if ($count === 0): ?>
+        <div class="empty-state">
+            <p><?= e(t('events_empty')) ?></p>
+            <a class="button" href="<?= e($basePath) ?>"><?= e(t('cat_all')) ?></a>
+        </div>
+    <?php else: ?>
+        <div class="cards detail-related">
+            <?php foreach ($recurring as $ev): ?>
+                <?= render_event_card_html($ev) ?>
+            <?php endforeach; ?>
+        </div>
+    <?php endif; ?>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_event_detail(array $ev): string
+{
+    $cfg = happy_load_config();
+    $locEv = happy_localized_entry($ev);
+    $artClass = happy_category_art_class($ev['category'] ?? '');
+    $catLabel = happy_category_display_name($ev['category'] ?? '');
+    $iconKey = happy_resolve_icon_key($ev);
+    $svg = happy_render_venue_icon_svg($iconKey);
+    $when = happy_format_event_schedule($ev);
+    $eventsIndex = happy_route_path('events');
+    $canonical = rtrim((string) $cfg['site_url'], '/') . happy_route_path('event_detail', null, (string) $ev['slug']);
+    $startIso = str_replace(' ', 'T', substr((string) $ev['starts_at'], 0, 19)) . 'Z';
+    $domain = !empty($ev['official_domain']) && happy_is_valid_public_domain((string) $ev['official_domain'])
+        ? strtolower((string) $ev['official_domain'])
+        : null;
+
+    ob_start();
+    ?>
+<section class="wrap section detail-page">
+    <nav class="detail-breadcrumb" aria-label="<?= e(t('breadcrumb_label')) ?>">
+        <a href="<?= e($eventsIndex) ?>"><?= e(t('events_back')) ?></a>
+        <span aria-hidden="true">·</span>
+        <a href="<?= e($eventsIndex . '?district=' . rawurlencode((string) $ev['district'])) ?>"><?= e($ev['district']) ?></a>
+    </nav>
+
+    <article class="detail-card" itemscope itemtype="https://schema.org/Event">
+        <meta itemprop="url" content="<?= e($canonical) ?>">
+        <meta itemprop="startDate" content="<?= e($startIso) ?>">
+        <div class="detail-art <?= e($artClass) ?>" aria-hidden="true">
+            <span class="art-badge detail-art-badge" data-icon="<?= e($iconKey) ?>"><?= $svg ?></span>
+        </div>
+        <div class="detail-body">
+            <div class="detail-meta">
+                <span class="detail-pill"><?= e($ev['district']) ?></span>
+                <span class="detail-pill"><?= e($catLabel) ?></span>
+            </div>
+            <h1 itemprop="name"><?= e($locEv['title']) ?></h1>
+            <p class="muted"><strong><?= e(t('events_when')) ?>:</strong> <?= e($when) ?></p>
+            <p class="muted" itemprop="location" itemscope itemtype="https://schema.org/Place">
+                <strong><?= e(t('events_venue')) ?>:</strong> <span itemprop="name"><?= e($ev['venue_name']) ?></span>
+                <span itemprop="address" itemscope itemtype="https://schema.org/PostalAddress">
+                    <meta itemprop="addressLocality" content="Almere">
+                    <meta itemprop="addressRegion" content="Flevoland">
+                    <meta itemprop="addressCountry" content="NL">
+                </span>
+            </p>
+            <p class="detail-description" itemprop="description"><?= e($locEv['description']) ?></p>
+            <div class="detail-notice">
+                <p class="muted"><?= e(t('events_notice')) ?></p>
+            </div>
+            <div class="detail-actions">
+                <?php if ($domain !== null): ?>
+                    <a class="button" itemprop="sameAs" href="https://<?= e($domain) ?>" target="_blank" rel="noopener noreferrer"><?= e(t('detail_official_btn', ['domain' => $domain])) ?></a>
+                <?php endif; ?>
+                <a class="button-secondary" href="<?= e($eventsIndex) ?>"><?= e(t('events_back')) ?></a>
+                <a class="reset-link" href="/"><?= e(t('detail_all_spots')) ?></a>
+            </div>
+        </div>
+    </article>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_event_submit_form(string $actionPath, bool $isAdmin, array $input, ?string $error): string
+{
+    $csrf = happy_csrf_token();
+    $cats = happy_valid_categories();
+    $districts = happy_valid_districts();
+    ob_start();
+    ?>
+<section class="wrap section">
+    <div class="auth-card portal-form-card">
+        <p class="eyebrow page-eyebrow"><?= $isAdmin ? 'Beheerder · Agenda' : e(t('portal_eyebrow')) ?></p>
+        <h1><?= $isAdmin ? 'Nieuwe activiteit toevoegen' : e(t('events_submit_cta')) ?></h1>
+        <p class="muted"><?= $isAdmin ? 'Direct gepubliceerd op /agenda (NL) en /events (EN).' : 'Meld een lokaal evenement, markt of workshop in Almere aan. Na controle verschijnt het gratis in de agenda.' ?></p>
+        <?php if ($error): ?><div class="alert-error" role="alert"><?= e($error) ?></div><?php endif; ?>
+        <form method="post" action="<?= e($actionPath) ?>" class="stack-form">
+            <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+            <div class="form-field">
+                <label for="title">Titel van de activiteit (NL)</label>
+                <input id="title" name="title" type="text" required minlength="3" maxlength="180" value="<?= e($input['title'] ?? '') ?>">
+            </div>
+            <div class="form-field">
+                <label for="titleEn">English title (optional for happyalmere.com)</label>
+                <input id="titleEn" name="titleEn" type="text" maxlength="180" value="<?= e($input['titleEn'] ?? '') ?>">
+            </div>
+            <div class="form-field">
+                <label for="category">Categorie</label>
+                <select id="category" name="category" required>
+                    <?php foreach ($cats as $key => $label): ?>
+                        <option value="<?= e($key) ?>" <?= ($input['category'] ?? '') === $key ? 'selected' : '' ?>><?= e($label) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="form-field">
+                <label for="district">Stadsdeel in Almere</label>
+                <select id="district" name="district" required>
+                    <?php foreach ($districts as $dist): ?>
+                        <option value="<?= e($dist) ?>" <?= ($input['district'] ?? '') === $dist ? 'selected' : '' ?>><?= e($dist) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="form-field">
+                <label for="venueName">Locatie / adres in Almere</label>
+                <input id="venueName" name="venueName" type="text" required minlength="2" maxlength="160" value="<?= e($input['venueName'] ?? '') ?>">
+            </div>
+            <div class="form-field">
+                <label for="startsDate">Startdatum (YYYY-MM-DD)</label>
+                <input id="startsDate" name="startsDate" type="date" required value="<?= e($input['startsDate'] ?? gmdate('Y-m-d', strtotime('+7 days'))) ?>">
+            </div>
+            <div class="form-field">
+                <label for="startsTime">Starttijd (HH:MM)</label>
+                <input id="startsTime" name="startsTime" type="time" required value="<?= e($input['startsTime'] ?? '10:00') ?>">
+            </div>
+            <div class="form-field">
+                <label>
+                    <input type="checkbox" name="isRecurring" value="1" <?= !empty($input['isRecurring']) ? 'checked' : '' ?>>
+                    Wekelijks / terugkerende activiteit (verloopt niet automatisch)
+                </label>
+            </div>
+            <div class="form-field">
+                <label for="recurrenceNote">Herhalingsnotitie (optioneel, bijv. "Elke zaterdag 10:00 - 14:00")</label>
+                <input id="recurrenceNote" name="recurrenceNote" type="text" maxlength="140" value="<?= e($input['recurrenceNote'] ?? '') ?>">
+            </div>
+            <div class="form-field">
+                <label for="description">Beschrijving (NL)</label>
+                <textarea id="description" name="description" required minlength="20" maxlength="800"><?= e($input['description'] ?? '') ?></textarea>
+            </div>
+            <div class="form-field">
+                <label for="descriptionEn">English description (optional for happyalmere.com)</label>
+                <textarea id="descriptionEn" name="descriptionEn" maxlength="800"><?= e($input['descriptionEn'] ?? '') ?></textarea>
+            </div>
+            <div class="form-field">
+                <label for="officialDomain">Officiële website (optioneel, alleen domeinnaam)</label>
+                <input id="officialDomain" name="officialDomain" type="text" maxlength="100" placeholder="bijvoorbeeld: almere.nl" value="<?= e($input['officialDomain'] ?? '') ?>">
+            </div>
+            <div class="page-actions">
+                <button type="submit" class="button"><?= $isAdmin ? 'Opslaan & publiceren' : 'Activiteit indienen' ?></button>
+                <a class="reset-link" href="<?= $isAdmin ? '/admin/agenda' : '/portal' ?>">Annuleren</a>
+            </div>
+        </form>
+    </div>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_admin_events(array $events, ?string $status): string
+{
+    $csrf = happy_csrf_token();
+    ob_start();
+    ?>
+<section class="wrap section">
+    <div class="account-header">
+        <div>
+            <p class="eyebrow page-eyebrow">Beheerder · Agenda</p>
+            <h1>Beheer Almere Agenda</h1>
+            <p class="muted">Keur ingediende evenementen goed of verberg verouderde activiteiten. Verlopen eenmalige activiteiten verdwijnen automatisch uit de publieke agenda.</p>
+        </div>
+        <div class="page-actions">
+            <a class="button" href="/admin/agenda/nieuw">+ Activiteit toevoegen</a>
+            <a class="button-secondary" href="/admin/plekken">Beheer plekken</a>
+            <a class="button-secondary" href="/admin/moderatie">Moderatie-wachtrij</a>
+        </div>
+    </div>
+
+    <?php if ($status): ?><div class="alert-success" role="status"><?= e($status) ?></div><?php endif; ?>
+
+    <section class="section">
+        <div class="section-head">
+            <h2>Alle agenda-items</h2>
+            <span class="tag"><?= count($events) ?></span>
+        </div>
+        <div class="portal-list">
+            <?php foreach ($events as $ev): ?>
+                <article class="info-card portal-item">
+                    <div class="card-meta">
+                        <span class="eyebrow page-eyebrow"><?= e($ev['district']) ?> · <?= e(happy_category_display_name($ev['category'])) ?> · <?= e(substr((string) $ev['starts_at'], 0, 16)) ?></span>
+                        <span class="status-pill status-<?= e($ev['status'] === 'hidden' ? 'withdrawn' : $ev['status']) ?>"><?= e(happy_status_label($ev['status'])) ?></span>
+                    </div>
+                    <h3><?= e($ev['title']) ?></h3>
+                    <p class="muted"><?= e($ev['venue_name']) ?><?= !empty($ev['is_recurring_weekly']) ? ' · Terugkerend' : '' ?></p>
+                    <div class="page-actions">
+                        <?php if ($ev['status'] === 'approved'): ?>
+                            <a class="reset-link" href="/agenda/<?= rawurlencode($ev['slug']) ?>">Bekijk live →</a>
+                            <form method="post" action="/admin/agenda/<?= (int) $ev['id'] ?>/status" class="inline-form">
+                                <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+                                <input type="hidden" name="newStatus" value="hidden">
+                                <button type="submit" class="link-button">Verbergen</button>
+                            </form>
+                        <?php else: ?>
+                            <form method="post" action="/admin/agenda/<?= (int) $ev['id'] ?>/status" class="inline-form">
+                                <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+                                <input type="hidden" name="newStatus" value="approved">
+                                <button type="submit" class="button">Goedkeuren &amp; publiceren</button>
+                            </form>
+                            <?php if ($ev['status'] === 'pending'): ?>
+                                <form method="post" action="/admin/agenda/<?= (int) $ev['id'] ?>/status" class="inline-form">
+                                    <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+                                    <input type="hidden" name="newStatus" value="rejected">
+                                    <button type="submit" class="button-danger">Afwijzen</button>
+                                </form>
+                            <?php endif; ?>
+                        <?php endif; ?>
+                    </div>
+                </article>
+            <?php endforeach; ?>
+        </div>
+    </section>
 </section>
     <?php
     return (string) ob_get_clean();

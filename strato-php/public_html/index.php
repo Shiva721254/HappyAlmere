@@ -120,11 +120,14 @@ try {
             }
             echo "</url>\n";
         };
-        foreach (['home', 'about', 'business', 'privacy'] as $staticKey) {
+        foreach (['home', 'events', 'about', 'business', 'privacy'] as $staticKey) {
             $emitUrl($staticKey);
         }
         foreach ($slugs as $slug) {
             $emitUrl('detail', $slug);
+        }
+        foreach (repo_all_active_event_slugs($pdo) as $evSlug) {
+            $emitUrl('event_detail', $evSlug);
         }
         echo '</urlset>' . "\n";
         exit;
@@ -173,6 +176,43 @@ try {
             'canonical_path' => '/ontdek/' . rawurlencode($slug),
             'route_key' => 'detail',
             'route_slug' => $slug,
+        ]);
+        exit;
+    }
+
+    // 5b. Local Events Calendar: /agenda (NL) & /events (EN)
+    if (in_array(strtolower($path), ['/agenda', '/events'], true) && ($method === 'GET' || $method === 'HEAD')) {
+        $validCats = array_keys(happy_valid_categories());
+        $rawCat = isset($_GET['category']) ? strtolower(trim((string) $_GET['category'])) : null;
+        $category = ($rawCat !== null && in_array($rawCat, $validCats, true)) ? $rawCat : null;
+
+        $rawDistrict = isset($_GET['district']) ? trim((string) $_GET['district']) : null;
+        $district = ($rawDistrict !== null && $rawDistrict !== '' && mb_strlen($rawDistrict, 'UTF-8') <= 80) ? $rawDistrict : null;
+
+        $districts = repo_list_districts($pdo);
+        $events = repo_list_active_events($pdo, $category, $district);
+
+        render_layout(t('events_title'), view_events($events, $districts, $category, $district), [
+            'description' => t('events_lead'),
+            'canonical_path' => happy_route_path('events'),
+            'route_key' => 'events',
+        ]);
+        exit;
+    }
+
+    // 5c. Local Event Detail: /agenda/{slug} & /events/{slug}
+    if (preg_match('#^/(?:agenda|events)/([a-z0-9-]+)$#i', $path, $m) && ($method === 'GET' || $method === 'HEAD')) {
+        $evSlug = strtolower($m[1]);
+        $ev = repo_find_active_event_by_slug($pdo, $evSlug);
+        if ($ev === null) {
+            send_404();
+        }
+        $locEv = happy_localized_entry($ev);
+        render_layout((string) $locEv['title'], view_event_detail($ev), [
+            'description' => (string) $locEv['description'],
+            'canonical_path' => happy_route_path('event_detail', null, $evSlug),
+            'route_key' => 'event_detail',
+            'route_slug' => $evSlug,
         ]);
         exit;
     }
@@ -541,6 +581,84 @@ try {
         happy_redirect('/portal');
     }
 
+    // 10b. Portal Event Submission (/portal/agenda/nieuw)
+    if ($path === '/portal/agenda/nieuw') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/portal/agenda/nieuw');
+        if ($method === 'GET') {
+            render_layout(t('events_submit_cta'), view_event_submit_form('/portal/agenda/nieuw', false, [], null), ['noindex' => true]);
+            exit;
+        }
+        if ($method === 'POST') {
+            require_csrf_or_400();
+            $input = [
+                'title' => trim((string) ($_POST['title'] ?? '')),
+                'titleEn' => trim((string) ($_POST['titleEn'] ?? '')),
+                'category' => strtolower(trim((string) ($_POST['category'] ?? ''))),
+                'district' => trim((string) ($_POST['district'] ?? '')),
+                'venueName' => trim((string) ($_POST['venueName'] ?? '')),
+                'startsDate' => trim((string) ($_POST['startsDate'] ?? '')),
+                'startsTime' => trim((string) ($_POST['startsTime'] ?? '10:00')),
+                'isRecurring' => isset($_POST['isRecurring']),
+                'recurrenceNote' => trim((string) ($_POST['recurrenceNote'] ?? '')),
+                'description' => trim((string) ($_POST['description'] ?? '')),
+                'descriptionEn' => trim((string) ($_POST['descriptionEn'] ?? '')),
+                'officialDomain' => strtolower(trim((string) ($_POST['officialDomain'] ?? ''))),
+            ];
+            $err = null;
+            $domain = null;
+            if (!happy_rate_limit_allow($pdo, 'portal_event_submit', 10, 600)) {
+                http_response_code(429);
+                $err = 'Te veel aanmeldingen. Probeer het later opnieuw.';
+            } elseif (mb_strlen($input['title'], 'UTF-8') < 3 || mb_strlen($input['title'], 'UTF-8') > 180) {
+                $err = 'Geef een geldige titel op (3 tot 180 tekens).';
+            } elseif (!array_key_exists($input['category'], happy_valid_categories())) {
+                $err = 'Kies een geldige categorie.';
+            } elseif (!in_array($input['district'], happy_valid_districts(), true)) {
+                $err = 'Kies een geldig stadsdeel.';
+            } elseif (mb_strlen($input['venueName'], 'UTF-8') < 2 || mb_strlen($input['venueName'], 'UTF-8') > 160) {
+                $err = 'Vul de locatie of het adres in Almere in.';
+            } elseif (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $input['startsDate']) || !preg_match('/^\d{2}:\d{2}$/', $input['startsTime'])) {
+                $err = 'Vul een geldige datum (YYYY-MM-DD) en tijd (HH:MM) in.';
+            } elseif (mb_strlen($input['description'], 'UTF-8') < 20 || mb_strlen($input['description'], 'UTF-8') > 800) {
+                $err = 'Geef een beschrijving op van 20 tot 800 tekens.';
+            } elseif ($input['officialDomain'] !== '') {
+                $cleanDom = preg_replace('#^https?://#i', '', $input['officialDomain']) ?? '';
+                $cleanDom = rtrim(explode('/', $cleanDom)[0], '.');
+                if (!happy_is_valid_public_domain($cleanDom)) {
+                    $err = 'Vul alleen een geldige domeinnaam in (bijv. almere.nl).';
+                } else {
+                    $domain = $cleanDom;
+                }
+            }
+            if ($err !== null) {
+                render_layout(t('events_submit_cta'), view_event_submit_form('/portal/agenda/nieuw', false, $input, $err), ['noindex' => true]);
+                exit;
+            }
+            $startsAt = $input['startsDate'] . ' ' . $input['startsTime'] . ':00';
+            repo_create_event(
+                $pdo,
+                (int) $user['id'],
+                $input['title'],
+                $input['titleEn'],
+                $input['category'],
+                $input['district'],
+                $input['venueName'],
+                $input['description'],
+                $input['descriptionEn'],
+                $domain,
+                $startsAt,
+                null,
+                $input['isRecurring'],
+                $input['recurrenceNote'],
+                $input['recurrenceNote'],
+                'pending'
+            );
+            happy_flash_set('status', 'Bedankt! Je activiteit staat in de wachtrij voor redactionele goedkeuring.');
+            happy_redirect('/portal');
+        }
+    }
+
     // 11. R3 Admin Moderation (Admin role strictly required)
     if (str_starts_with($path, '/admin/moderatie')) {
         require_portal_enabled($cfg);
@@ -752,6 +870,102 @@ try {
                 happy_flash_set('status', $newState ? 'Vermelding staat weer live op HappyAlmere.' : 'Vermelding is verborgen (niet meer zichtbaar in gids of sitemap).');
             }
             happy_redirect('/admin/plekken');
+        }
+    }
+
+    // 13. Admin Events Management (/admin/agenda — strictly Admin role)
+    if (str_starts_with($path, '/admin/agenda')) {
+        require_portal_enabled($cfg);
+        $user = require_auth($path);
+        if ($user['role'] !== 'admin') {
+            send_403();
+        }
+
+        if ($path === '/admin/agenda' && $method === 'GET') {
+            $events = repo_admin_list_events($pdo);
+            render_layout('Beheer agenda', view_admin_events($events, happy_flash_get('status')), ['noindex' => true]);
+            exit;
+        }
+
+        if ($path === '/admin/agenda/nieuw') {
+            if ($method === 'GET') {
+                render_layout('Activiteit toevoegen', view_event_submit_form('/admin/agenda/nieuw', true, [], null), ['noindex' => true]);
+                exit;
+            }
+            if ($method === 'POST') {
+                require_csrf_or_400();
+                $input = [
+                    'title' => trim((string) ($_POST['title'] ?? '')),
+                    'titleEn' => trim((string) ($_POST['titleEn'] ?? '')),
+                    'category' => strtolower(trim((string) ($_POST['category'] ?? ''))),
+                    'district' => trim((string) ($_POST['district'] ?? '')),
+                    'venueName' => trim((string) ($_POST['venueName'] ?? '')),
+                    'startsDate' => trim((string) ($_POST['startsDate'] ?? '')),
+                    'startsTime' => trim((string) ($_POST['startsTime'] ?? '10:00')),
+                    'isRecurring' => isset($_POST['isRecurring']),
+                    'recurrenceNote' => trim((string) ($_POST['recurrenceNote'] ?? '')),
+                    'description' => trim((string) ($_POST['description'] ?? '')),
+                    'descriptionEn' => trim((string) ($_POST['descriptionEn'] ?? '')),
+                    'officialDomain' => strtolower(trim((string) ($_POST['officialDomain'] ?? ''))),
+                ];
+                $err = null;
+                $domain = null;
+                if (mb_strlen($input['title'], 'UTF-8') < 3 || mb_strlen($input['title'], 'UTF-8') > 180) {
+                    $err = 'Geef een geldige titel op (3 tot 180 tekens).';
+                } elseif (!array_key_exists($input['category'], happy_valid_categories())) {
+                    $err = 'Kies een geldige categorie.';
+                } elseif (!in_array($input['district'], happy_valid_districts(), true)) {
+                    $err = 'Kies een geldig stadsdeel.';
+                } elseif (mb_strlen($input['venueName'], 'UTF-8') < 2 || mb_strlen($input['venueName'], 'UTF-8') > 160) {
+                    $err = 'Vul de locatie in.';
+                } elseif (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $input['startsDate']) || !preg_match('/^\d{2}:\d{2}$/', $input['startsTime'])) {
+                    $err = 'Vul een geldige datum en tijd in.';
+                } elseif (mb_strlen($input['description'], 'UTF-8') < 20 || mb_strlen($input['description'], 'UTF-8') > 800) {
+                    $err = 'Geef een beschrijving op van 20 tot 800 tekens.';
+                } elseif ($input['officialDomain'] !== '') {
+                    $cleanDom = preg_replace('#^https?://#i', '', $input['officialDomain']) ?? '';
+                    $cleanDom = rtrim(explode('/', $cleanDom)[0], '.');
+                    if (!happy_is_valid_public_domain($cleanDom)) {
+                        $err = 'Vul alleen een geldige domeinnaam in.';
+                    } else {
+                        $domain = $cleanDom;
+                    }
+                }
+                if ($err !== null) {
+                    render_layout('Activiteit toevoegen', view_event_submit_form('/admin/agenda/nieuw', true, $input, $err), ['noindex' => true]);
+                    exit;
+                }
+                $startsAt = $input['startsDate'] . ' ' . $input['startsTime'] . ':00';
+                $evSlug = repo_create_event(
+                    $pdo,
+                    (int) $user['id'],
+                    $input['title'],
+                    $input['titleEn'],
+                    $input['category'],
+                    $input['district'],
+                    $input['venueName'],
+                    $input['description'],
+                    $input['descriptionEn'],
+                    $domain,
+                    $startsAt,
+                    null,
+                    $input['isRecurring'],
+                    $input['recurrenceNote'],
+                    $input['recurrenceNote'],
+                    'approved'
+                );
+                happy_flash_set('status', 'Activiteit direct gepubliceerd op /agenda/' . $evSlug);
+                happy_redirect('/admin/agenda');
+            }
+        }
+
+        if (preg_match('#^/admin/agenda/(\d+)/status$#', $path, $m) && $method === 'POST') {
+            require_csrf_or_400();
+            $newStatus = strtolower(trim((string) ($_POST['newStatus'] ?? '')));
+            if (repo_admin_set_event_status($pdo, (int) $user['id'], (int) $m[1], $newStatus)) {
+                happy_flash_set('status', 'Status bijgewerkt naar: ' . happy_status_label($newStatus));
+            }
+            happy_redirect('/admin/agenda');
         }
     }
 

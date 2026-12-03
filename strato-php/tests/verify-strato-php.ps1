@@ -131,6 +131,23 @@ $enAboutHtml = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/about") -join 
 Assert-True ($enAboutHtml -match 'About HappyAlmere') "happyalmere.com /about renders English About page"
 Assert-True ($enAboutHtml -match '<link rel="alternate" hreflang="nl" href="https://happyalmere\.nl/over">') "/about maps hreflang=nl cleanly to /over"
 
+# 3c. Bilingual Almere Events Calendar (/agenda NL + /events EN + Schema.org Event + Sitemap)
+$agendaNl = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/agenda") -join "`n"
+Assert-True ($agendaNl -match 'Almere Agenda') "happyalmere.nl /agenda renders Dutch Agenda"
+Assert-True ($agendaNl -match 'Biologische Boerenmarkt De Stadsboerderij') "/agenda lists recurring Almere markets"
+Assert-True ($agendaNl -match '<link rel="alternate" hreflang="en" href="https://happyalmere\.com/events">') "/agenda declares hreflang=en -> /events"
+
+$eventsEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/events") -join "`n"
+Assert-True ($eventsEn -match 'Almere Events') "happyalmere.com /events renders English Events"
+Assert-True ($eventsEn -match 'De Stadsboerderij Organic Farmers Market') "/events lists curated English market titles"
+Assert-True ($eventsEn -match '<link rel="alternate" hreflang="nl" href="https://happyalmere\.nl/agenda">') "/events declares hreflang=nl -> /agenda"
+
+$evDetailEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/events/boerenmarkt-de-kemphaan") -join "`n"
+Assert-True ($evDetailEn -match 'itemtype="https://schema\.org/Event"') "Event detail renders Schema.org Event Microdata"
+Assert-True ($evDetailEn -match 'itemprop="startDate"') "Event detail renders Schema.org startDate"
+Assert-True ($evDetailEn -match 'itemprop="location"') "Event detail renders Schema.org location"
+Assert-True ($sitemap -match '/agenda/boerenmarkt-de-kemphaan') "sitemap.xml includes approved events"
+
 # 4. R2 User Registration + Favorite + Non-Admin 403 + R3 Business Submission
 $userJar = Join-Path $env:TEMP ("ha_php_user_" + [guid]::NewGuid().ToString('N') + ".txt")
 $adminJar = Join-Path $env:TEMP ("ha_php_admin_" + [guid]::NewGuid().ToString('N') + ".txt")
@@ -274,6 +291,46 @@ try {
     Assert-True ($repubCode -eq '302') "Admin republishes listing via 1-click toggle (302)"
     $repubDetailCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/ontdek/$cmsSlug"
     Assert-True ($repubDetailCode -eq '200') "Republished listing immediately returns 200 again"
+
+    # 5c. Portal Event Submit + Non-Admin 403 + Admin Approve -> Live Upcoming Event!
+    $nonAdminEvCode = curl.exe -sS -b $userJar -o NUL -w '%{http_code}' "$BaseUrl/admin/agenda"
+    Assert-True ($nonAdminEvCode -eq '403') "Non-admin user gets 403 on /admin/agenda"
+
+    $evSubGet = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/portal/agenda/nieuw") -join "`n"
+    $evSubCsrf = Extract-Csrf $evSubGet
+    $futureDate = (Get-Date).AddDays(14).ToString('yyyy-MM-dd')
+    $evTitle = "Almere Zomerfestival " + [guid]::NewGuid().ToString('N').Substring(0, 5)
+    $evTitleEn = "Almere Summer Festival " + [guid]::NewGuid().ToString('N').Substring(0, 5)
+    $evPostCode = curl.exe -sS -b $userJar -c $userJar -o NUL -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$evSubCsrf" `
+        --data-urlencode "title=$evTitle" `
+        --data-urlencode "titleEn=$evTitleEn" `
+        --data-urlencode "category=activiteiten" `
+        --data-urlencode "district=Almere Stad" `
+        --data-urlencode "venueName=Esplanade Almere" `
+        --data-urlencode "startsDate=$futureDate" `
+        --data-urlencode "startsTime=14:00" `
+        --data-urlencode "description=Gezellig lokaal muziek- en cultuurfestival aan het Weerwater op de Esplanade in Almere Stad." `
+        --data-urlencode "descriptionEn=Lively local music and arts festival along the Weerwater waterfront on the Esplanade in Almere Stad." `
+        --data-urlencode "officialDomain=almere.nl" `
+        "$BaseUrl/portal/agenda/nieuw"
+    Assert-True ($evPostCode -eq '302') "Business user submits future event via /portal/agenda/nieuw (302)"
+
+    $admEvHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/agenda") -join "`n"
+    Assert-True ($admEvHtml -match [regex]::Escape($evTitle)) "Admin /admin/agenda shows pending event submission"
+    $evIdMatch = [regex]::Match($admEvHtml, 'action="/admin/agenda/(\d+)/status"[^>]*>[\s\S]{0,260}?value="approved"')
+    Assert-True $evIdMatch.Success "Found pending event ID for approval"
+    $evId = $evIdMatch.Groups[1].Value
+    $admEvCsrf = Extract-Csrf $admEvHtml
+
+    $evApproveCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$admEvCsrf" `
+        --data-urlencode "newStatus=approved" `
+        "$BaseUrl/admin/agenda/$evId/status"
+    Assert-True ($evApproveCode -eq '302') "Admin approves event via /admin/agenda/{id}/status (302)"
+
+    $evLiveEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/events") -join "`n"
+    Assert-True ($evLiveEn -match [regex]::Escape($evTitleEn)) "Approved future event appears IMMEDIATELY in English /events Upcoming list"
 
     # 6. AVG/GDPR Self-Service Account Deletion
     $acctForDel = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"
