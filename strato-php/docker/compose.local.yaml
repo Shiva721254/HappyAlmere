@@ -38,6 +38,8 @@ services:
       - ../sql/03_bilingual_en_support.sql:/docker-entrypoint-initdb.d/03_bilingual_en_support.sql:ro
       - ../sql/04_local_events_calendar.sql:/docker-entrypoint-initdb.d/04_local_events_calendar.sql:ro
       - ../sql/05_cookieless_insights.sql:/docker-entrypoint-initdb.d/05_cookieless_insights.sql:ro
+      - ../sql/06_verified_owner_insights.sql:/docker-entrypoint-initdb.d/06_verified_owner_insights.sql:ro
+      - ../sql/07_expand_100_almere_spots.sql:/docker-entrypoint-initdb.d/07_expand_100_almere_spots.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "healthcheck.sh --connect --innodb_initialized"]
       interval: 5s

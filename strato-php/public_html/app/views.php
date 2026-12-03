@@ -320,6 +320,9 @@ function view_detail(array $item, array $related, bool $isFavorite): string
             <div class="detail-meta">
                 <a class="detail-pill" href="<?= e($distUrl) ?>"><?= e($item['district']) ?></a>
                 <a class="detail-pill" href="<?= e(happy_build_query_url(['category' => $item['category']])) ?>"><?= e($catLabel) ?></a>
+                <?php if (!empty($item['owner_verified_at'])): ?>
+                    <span class="status-pill status-approved"><?= e(t('verified_owner_badge')) ?></span>
+                <?php endif; ?>
             </div>
             <h1 itemprop="name"><?= e($locItem['title']) ?></h1>
             <p class="detail-description" itemprop="description"><?= e($src['clean']) ?></p>
@@ -825,26 +828,66 @@ function view_account(array $user, array $favorites, ?string $status, ?string $e
     return (string) ob_get_clean();
 }
 
-function view_portal(array $submissions, array $claims, ?string $status): string
+function view_portal(array $submissions, array $claims, array $ownedListings, ?string $status): string
 {
     $csrf = happy_csrf_token();
+    $ownedCount = count($ownedListings);
     ob_start();
     ?>
 <section class="wrap section">
     <div class="account-header">
         <div>
-            <p class="eyebrow page-eyebrow">Ondernemers &amp; buurtinitiatieven</p>
-            <h1>Ondernemersportaal</h1>
-            <p class="muted">Meld een nieuwe plek in Almere aan of volg je lopende wijzigingsverzoeken. Elke aanmelding wordt redactioneel gecontroleerd.</p>
+            <p class="eyebrow page-eyebrow"><?= e(t('portal_eyebrow')) ?></p>
+            <h1><?= e(t('portal_title')) ?></h1>
+            <p class="muted"><?= e(t('portal_lead')) ?></p>
         </div>
         <div class="page-actions">
-            <a class="button" href="/portal/aanmelden">+ Nieuwe plek aanmelden</a>
+            <a class="button" href="/portal/aanmelden"><?= e(t('portal_new_btn')) ?></a>
             <a class="button-secondary" href="/portal/agenda/nieuw"><?= e(t('events_submit_cta')) ?></a>
-            <a class="button-secondary" href="/account">Mijn account</a>
+            <a class="button-secondary" href="/account"><?= e(t('nav_account')) ?></a>
         </div>
     </div>
 
     <?php if ($status): ?><div class="alert-success" role="status"><?= e($status) ?></div><?php endif; ?>
+
+    <section class="section">
+        <div class="section-head">
+            <h2><?= e(t('portal_owned_h2')) ?></h2>
+            <span class="tag"><?= $ownedCount ?></span>
+        </div>
+        <p class="muted"><?= e(t('portal_owned_lead')) ?></p>
+        <?php if ($ownedCount === 0): ?>
+            <p class="muted"><?= e(t('portal_owned_empty')) ?></p>
+        <?php else: ?>
+            <div class="portal-list">
+                <?php foreach ($ownedListings as $own): ?>
+                    <?php
+                    $ownTitle = happy_is_en() && !empty($own['title_en']) ? $own['title_en'] : $own['title'];
+                    $vTotal = (int) ($own['total_views'] ?? 0);
+                    $vNl = (int) ($own['nl_views'] ?? 0);
+                    $vEn = (int) ($own['en_views'] ?? 0);
+                    $clicks = (int) ($own['total_clicks'] ?? 0);
+                    $ctr = $vTotal > 0 ? number_format(($clicks / $vTotal) * 100, 1) : '0.0';
+                    ?>
+                    <article class="info-card portal-item">
+                        <div class="card-meta">
+                            <span class="eyebrow page-eyebrow"><?= e($own['district']) ?> · <?= e(happy_category_display_name($own['category'])) ?></span>
+                            <span class="status-pill status-approved"><?= e(t('verified_owner_badge')) ?></span>
+                        </div>
+                        <h3><?= e($ownTitle) ?></h3>
+                        <p>
+                            <strong><?= $vTotal ?></strong> views (NL: <?= $vNl ?> / EN: <?= $vEn ?>) ·
+                            <strong><?= $clicks ?></strong> website kliks (<?= e($ctr) ?>% CTR · 30d)
+                        </p>
+                        <div class="page-actions">
+                            <a class="reset-link" href="/ontdek/<?= rawurlencode((string) $own['slug']) ?>">Bekijk live vermelding →</a>
+                            <a class="reset-link" href="/portal/claim/<?= rawurlencode((string) $own['slug']) ?>">Tekstwijziging doorgeven</a>
+                        </div>
+                    </article>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </section>
 
     <section class="section">
         <div class="section-head">
@@ -1281,6 +1324,15 @@ function view_admin_entry_form(?int $entryId, array $input, ?string $error): str
                 <a class="reset-link" href="/admin/plekken">Terug naar overzicht</a>
             </div>
         </form>
+        <?php if ($isEdit && !empty($input['ownerUserId'])): ?>
+            <div class="detail-notice">
+                <p class="muted"><strong>Geverifieerde eigenaar gekoppeld</strong> (account #<?= (int) $input['ownerUserId'] ?>, sinds <?= e((string) ($input['ownerVerifiedAt'] ?? '')) ?> UTC).</p>
+                <form method="post" action="/admin/plekken/<?= (int) $entryId ?>/eigenaar-loskoppelen" class="inline-form">
+                    <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+                    <button type="submit" class="link-button">Eigenaar loskoppelen</button>
+                </form>
+            </div>
+        <?php endif; ?>
     </div>
 </section>
     <?php

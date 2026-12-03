@@ -59,9 +59,11 @@ Assert-True ($wwwRaw -match 'HTTP/1\.[01] 301') "www.happyalmere.nl redirects wi
 Assert-True ($wwwRaw -match 'Location:\s*https://happyalmere\.nl/ontdek/kunstlinie-almere') "www 301 preserves path to apex https://happyalmere.nl"
 
 $homeHtml = (curl.exe -sS "$BaseUrl/") -join "`n"
-Assert-True ($homeHtml -match '60 plekken') "Home renders all 60 Almere spots"
+Assert-True ($homeHtml -match '100 plekken') "Home renders all 100 Almere spots"
 Assert-True ($homeHtml -match 'Poppodium De Meester') "Home includes expanded Almere Stad spot (Poppodium De Meester)"
 Assert-True ($homeHtml -match 'Burgerboerderij Oosterwold') "Home includes expanded Almere Oosterwold spot (Burgerboerderij)"
+Assert-True ($homeHtml -match 'Klimbos Fun Forest Almere') "Home includes 100-spot expansion venue (Klimbos Fun Forest)"
+Assert-True ($homeHtml -match 'Marina Muiderzand') "Home includes 100-spot expansion venue (Marina Muiderzand)"
 Assert-True ($homeHtml -match 'class="venue-icon"') "Home renders inline SVG icons"
 Assert-True ($homeHtml -match 'Almere Oosterwold') "Home includes Almere Oosterwold district"
 Assert-True ($homeHtml -match '<link rel="canonical" href="http://localhost:8089/">') "Home renders canonical link"
@@ -123,7 +125,8 @@ Assert-True ($enHealth -match '"locale":"en"') "happyalmere.com /healthz reports
 $enHostHtml = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/") -join "`n"
 Assert-True ($enHostHtml -match '<html lang="en">') "happyalmere.com renders lang=en"
 Assert-True ($enHostHtml -match 'Get more out of') "happyalmere.com renders English hero copy"
-Assert-True ($enHostHtml -match '60 spots') "happyalmere.com renders 60 English spots"
+Assert-True ($enHostHtml -match '100 spots') "happyalmere.com renders 100 English spots"
+Assert-True ($enHostHtml -match 'International School Almere') "happyalmere.com includes International School Almere"
 Assert-True ($enHostHtml -match '<link rel="canonical" href="https://happyalmere\.com/">') "happyalmere.com canonical points to .com"
 Assert-True ($enHostHtml -match '<link rel="alternate" hreflang="nl" href="https://happyalmere\.nl/">') "happyalmere.com declares NL hreflang"
 Assert-True ($enHostHtml -match 'class="nav-lang" href="https://happyalmere\.nl/"') "happyalmere.com shows NL switcher pill"
@@ -368,7 +371,43 @@ try {
     Assert-True ($admInsHtml -match 'kunstlinie-almere') "Cookieless insights recorded views and clicks for kunstlinie-almere"
     Assert-True ($admInsHtml -match '1 kliks') "Cookieless outbound redirect /go/kunstlinie-almere counted 1 click"
 
-    # 6. AVG/GDPR Self-Service Account Deletion
+    # 5e. R4 Verified Business Owner Flow: Claim -> Admin Approve -> Verified Badge + Owner /portal Stats + GDPR Unlink
+    $claimGetHtml = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/portal/claim/kunstlinie-almere") -join "`n"
+    $claimCsrf = Extract-Csrf $claimGetHtml
+    $claimPostCode = curl.exe -sS -b $userJar -c $userJar -o NUL -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$claimCsrf" `
+        --data-urlencode "claimantRole=Eigenaar" `
+        --data-urlencode "proposedChanges=Officiele eigenaarsclaim voor Kunstlinie Almere om eigen cookieless statistieken te volgen." `
+        "$BaseUrl/portal/claim/kunstlinie-almere"
+    Assert-True ($claimPostCode -eq '302') "Business user submits ownership claim for kunstlinie-almere (302)"
+
+    $modForClaim = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/moderatie") -join "`n"
+    $claimIdMatch = [regex]::Match($modForClaim, 'action="/admin/moderatie/claim/(\d+)/goedkeuren"')
+    Assert-True $claimIdMatch.Success "Found pending ownership claim ID in moderation queue"
+    $claimId = $claimIdMatch.Groups[1].Value
+    $claimModCsrf = Extract-Csrf $modForClaim
+    $claimAppCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$claimModCsrf" `
+        --data-urlencode "moderatorNote=Eigenaar geverifieerd!" `
+        "$BaseUrl/admin/moderatie/claim/$claimId/goedkeuren"
+    Assert-True ($claimAppCode -eq '302') "Admin approves ownership claim (302)"
+
+    $verifiedDetailNl = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+    Assert-True ($verifiedDetailNl -match 'Geverifieerde lokale eigenaar') "Approved claim displays Dutch Verified Local Owner badge on /ontdek/kunstlinie-almere"
+    $verifiedDetailEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+    Assert-True ($verifiedDetailEn -match 'Verified local owner') "Approved claim displays English Verified Local Owner badge on happyalmere.com"
+
+    $ownerPortalHtml = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/portal") -join "`n"
+    Assert-True ($ownerPortalHtml -match 'Mijn geverifieerde plekken &amp; statistieken') "Owner /portal displays verified listings & cookieless insights section"
+    Assert-True ($ownerPortalHtml -match 'Kunstlinie Almere') "Owner /portal lists claimed Kunstlinie Almere"
+    Assert-True ($ownerPortalHtml -match '1</strong> website kliks') "Owner /portal displays verified listing outbound click count"
+    Assert-True ($ownerPortalHtml -match [regex]::Escape($spotTitle)) "Owner /portal automatically links approved business submission to its submitter"
+
+    # Non-owner (admin who did not claim kunstlinie-almere) must NOT see kunstlinie-almere in their /portal owned list
+    $adminPortalHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/portal") -join "`n"
+    Assert-True (-not ($adminPortalHtml -match '1</strong> website kliks')) "Other users cannot see another owner's private listing insights"
+
+    # 6. AVG/GDPR Self-Service Account Deletion (also cleanly unlinks owner_user_id without deleting public spot)
     $acctForDel = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"
     $delCsrf = Extract-Csrf $acctForDel
     $delCode = curl.exe -sS -b $userJar -c $userJar -o NUL -w '%{http_code}' -X POST `
@@ -376,6 +415,10 @@ try {
         --data-urlencode "confirmPassphrase=$testPhrase" `
         "$BaseUrl/account/verwijderen"
     Assert-True ($delCode -eq '302') "AVG/GDPR self-service account deletion succeeds (302)"
+
+    $postDelDetail = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+    Assert-True ($postDelDetail -match 'Kunstlinie') "Public listing stays live after owner GDPR account deletion"
+    Assert-True (-not ($postDelDetail -match 'Geverifieerde lokale eigenaar')) "Verified owner badge cleanly removed upon GDPR account deletion"
 } finally {
     Remove-Item -Force -ErrorAction SilentlyContinue $userJar, $adminJar
 }

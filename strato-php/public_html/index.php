@@ -511,19 +511,21 @@ try {
         }
 
         repo_record_audit($pdo, null, 'account.deleted', 'Gebruiker heeft eigen account verwijderd (AVG/GDPR).');
+        $pdo->prepare('UPDATE discovery_entries SET owner_user_id = NULL, owner_verified_at = NULL WHERE owner_user_id = ?')->execute([$user['id']]);
         $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$user['id']]);
         $_SESSION = [];
         session_destroy();
         happy_redirect('/');
     }
 
-    // 10. R3 Business Self-Service Portal
+    // 10. R3 Business Self-Service Portal + R4 Verified Owner Cookieless Insights
     if ($path === '/portal' && $method === 'GET') {
         require_portal_enabled($cfg);
         $user = require_auth('/portal');
         $subs = repo_user_submissions($pdo, (int) $user['id']);
         $claims = repo_user_claims($pdo, (int) $user['id']);
-        render_layout('Ondernemersportaal', view_portal($subs, $claims, happy_flash_get('status')), ['noindex' => true]);
+        $owned = repo_owner_listings_with_insights($pdo, (int) $user['id'], 30);
+        render_layout(t('portal_title'), view_portal($subs, $claims, $owned, happy_flash_get('status')), ['noindex' => true]);
         exit;
     }
 
@@ -857,6 +859,8 @@ try {
                     'descriptionEn' => $srcEn['clean'],
                     'officialDomain' => $src['domain'] ?? ($srcEn['domain'] ?? ''),
                     'isPublished' => ((int) $existing['is_published']) === 1,
+                    'ownerUserId' => $existing['owner_user_id'] ?? null,
+                    'ownerVerifiedAt' => $existing['owner_verified_at'] ?? null,
                 ];
                 render_layout('Vermelding bewerken', view_admin_entry_form($entryId, $prefill, null), ['noindex' => true]);
                 exit;
@@ -923,6 +927,14 @@ try {
             $newState = repo_admin_toggle_published($pdo, (int) $user['id'], (int) $m[1]);
             if ($newState !== null) {
                 happy_flash_set('status', $newState ? 'Vermelding staat weer live op HappyAlmere.' : 'Vermelding is verborgen (niet meer zichtbaar in gids of sitemap).');
+            }
+            happy_redirect('/admin/plekken');
+        }
+
+        if (preg_match('#^/admin/plekken/(\d+)/eigenaar-loskoppelen$#', $path, $m) && $method === 'POST') {
+            require_csrf_or_400();
+            if (repo_admin_unlink_owner($pdo, (int) $user['id'], (int) $m[1])) {
+                happy_flash_set('status', 'Geverifieerde eigenaar is losgekoppeld van deze vermelding.');
             }
             happy_redirect('/admin/plekken');
         }
