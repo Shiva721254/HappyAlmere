@@ -73,7 +73,7 @@ function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?st
 
     $sql = 'SELECT id, slug, category, title, description, title_en, description_en, district FROM discovery_entries '
         . 'WHERE ' . implode(' AND ', $where)
-        . ' ORDER BY id ASC LIMIT 100';
+        . ' ORDER BY id ASC LIMIT 250';
 
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
@@ -82,7 +82,7 @@ function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?st
 
 function repo_find_entry_by_slug(PDO $pdo, string $slug): ?array
 {
-    $stmt = $pdo->prepare('SELECT id, slug, category, title, description, title_en, description_en, district FROM discovery_entries WHERE slug = ? AND is_published = 1 LIMIT 1');
+    $stmt = $pdo->prepare('SELECT id, slug, category, title, description, title_en, description_en, district, owner_user_id, owner_verified_at FROM discovery_entries WHERE slug = ? AND is_published = 1 LIMIT 1');
     $stmt->execute([$slug]);
     $row = $stmt->fetch();
     return $row ?: null;
@@ -274,9 +274,9 @@ function repo_approve_submission(PDO $pdo, int $id, int $adminUserId, ?string $n
         }
 
         $pdo->prepare(
-            'INSERT INTO discovery_entries (slug, category, title, description, district, is_published) '
-            . 'VALUES (?, ?, ?, ?, ?, 1)'
-        )->execute([$slug, $sub['category'], $sub['title'], $desc, $sub['district']]);
+            'INSERT INTO discovery_entries (slug, category, title, description, district, is_published, owner_user_id, owner_verified_at) '
+            . 'VALUES (?, ?, ?, ?, ?, 1, ?, UTC_TIMESTAMP())'
+        )->execute([$slug, $sub['category'], $sub['title'], $desc, $sub['district'], (int) $sub['user_id']]);
 
         $pdo->prepare(
             "UPDATE business_submissions SET status = 'approved', moderator_note = ?, published_slug = ?, reviewed_at = UTC_TIMESTAMP() WHERE id = ?"
@@ -311,15 +311,42 @@ function repo_decide_claim(PDO $pdo, int $id, int $adminUserId, string $decision
     if (!in_array($decision, ['approved', 'rejected'], true)) {
         return false;
     }
-    $stmt = $pdo->prepare(
-        "UPDATE business_claims SET status = ?, moderator_note = ?, reviewed_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'pending'"
-    );
-    $stmt->execute([$decision, $note !== '' ? $note : null, $id]);
-    $ok = $stmt->rowCount() > 0;
-    if ($ok) {
-        repo_record_audit($pdo, $adminUserId, 'claim.' . $decision, 'Claim #' . $id . ' -> ' . $decision);
+    $pdo->beginTransaction();
+    try {
+        $sel = $pdo->prepare("SELECT id, user_id, entry_slug FROM business_claims WHERE id = ? AND status = 'pending' FOR UPDATE");
+        $sel->execute([$id]);
+        $claim = $sel->fetch();
+        if (!$claim) {
+            $pdo->rollBack();
+            return false;
+        }
+
+        $stmt = $pdo->prepare(
+            "UPDATE business_claims SET status = ?, moderator_note = ?, reviewed_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'pending'"
+        );
+        $stmt->execute([$decision, $note !== '' ? $note : null, $id]);
+
+        if ($decision === 'approved') {
+            $pdo->prepare(
+                'UPDATE discovery_entries SET owner_user_id = ?, owner_verified_at = UTC_TIMESTAMP() WHERE slug = ?'
+            )->execute([(int) $claim['user_id'], (string) $claim['entry_slug']]);
+            repo_record_audit(
+                $pdo,
+                $adminUserId,
+                'claim.approved',
+                'Claim #' . $id . ' goedgekeurd — eigenaar geverifieerd voor /ontdek/' . $claim['entry_slug']
+            );
+        } else {
+            repo_record_audit($pdo, $adminUserId, 'claim.rejected', 'Claim #' . $id . ' afgewezen voor /ontdek/' . $claim['entry_slug']);
+        }
+        $pdo->commit();
+        return true;
+    } catch (Throwable $ex) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $ex;
     }
-    return $ok;
 }
 
 function repo_admin_list_entries(PDO $pdo, ?string $query, string $visibility = 'all'): array
@@ -352,10 +379,21 @@ function repo_admin_list_entries(PDO $pdo, ?string $query, string $visibility = 
 
 function repo_admin_find_entry(PDO $pdo, int $id): ?array
 {
-    $stmt = $pdo->prepare('SELECT id, slug, category, title, description, title_en, description_en, district, is_published FROM discovery_entries WHERE id = ? LIMIT 1');
+    $stmt = $pdo->prepare('SELECT id, slug, category, title, description, title_en, description_en, district, is_published, owner_user_id, owner_verified_at FROM discovery_entries WHERE id = ? LIMIT 1');
     $stmt->execute([$id]);
     $row = $stmt->fetch();
     return $row ?: null;
+}
+
+function repo_admin_unlink_owner(PDO $pdo, int $adminUserId, int $entryId): bool
+{
+    $stmt = $pdo->prepare('UPDATE discovery_entries SET owner_user_id = NULL, owner_verified_at = NULL WHERE id = ? AND owner_user_id IS NOT NULL');
+    $stmt->execute([$entryId]);
+    $ok = $stmt->rowCount() > 0;
+    if ($ok) {
+        repo_record_audit($pdo, $adminUserId, 'owner.unlinked', 'Geverifieerde eigenaar losgekoppeld van vermelding #' . $entryId);
+    }
+    return $ok;
 }
 
 function repo_admin_compose_description(string $cleanDescription, ?string $officialDomain, string $marker = 'Bron'): string
@@ -668,4 +706,25 @@ function repo_admin_insights_summary(PDO $pdo, int $days = 30): array
         'totals' => $totals,
         'top_entries' => $topStmt->fetchAll(),
     ];
+}
+
+function repo_owner_listings_with_insights(PDO $pdo, int $ownerUserId, int $days = 30): array
+{
+    $days = max(1, min(365, $days));
+    $stmt = $pdo->prepare(
+        'SELECT d.id, d.slug, d.title, d.title_en, d.district, d.category, d.is_published, d.owner_verified_at, '
+        . "COALESCE(SUM(CASE WHEN s.locale = 'nl' THEN s.views ELSE 0 END), 0) AS nl_views, "
+        . "COALESCE(SUM(CASE WHEN s.locale = 'en' THEN s.views ELSE 0 END), 0) AS en_views, "
+        . 'COALESCE(SUM(s.views), 0) AS total_views, '
+        . 'COALESCE(SUM(s.outbound_clicks), 0) AS total_clicks '
+        . 'FROM discovery_entries d '
+        . 'LEFT JOIN entry_daily_stats s ON s.entry_slug = d.slug AND s.stat_date >= (UTC_DATE() - INTERVAL ? DAY) '
+        . 'WHERE d.owner_user_id = ? '
+        . 'GROUP BY d.id, d.slug, d.title, d.title_en, d.district, d.category, d.is_published, d.owner_verified_at '
+        . 'ORDER BY total_clicks DESC, total_views DESC, d.id DESC LIMIT 50'
+    );
+    $stmt->bindValue(1, $days, PDO::PARAM_INT);
+    $stmt->bindValue(2, $ownerUserId, PDO::PARAM_INT);
+    $stmt->execute();
+    return $stmt->fetchAll();
 }

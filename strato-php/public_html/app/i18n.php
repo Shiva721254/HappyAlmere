@@ -160,6 +160,10 @@ function happy_i18n_catalog(): array
             'district_hub_events_h2' => 'Agenda & weekmarkten in {dist}',
             'district_hub_other_h2' => 'Ontdek andere stadsdelen in Almere',
             'home_districts_h2' => 'Ontdek per stadsdeel',
+            'verified_owner_badge' => '✓ Geverifieerde lokale eigenaar',
+            'portal_owned_h2' => 'Mijn geverifieerde plekken & statistieken',
+            'portal_owned_lead' => '100% cookieless dagelijkse tellingen van de afgelopen 30 dagen (geen cookies, geen IP-adressen, bots uitgefilterd).',
+            'portal_owned_empty' => 'Nog geen geverifieerde plekken gekoppeld. Zodra jouw aanmelding of eigenaarsclaim is goedgekeurd, verschijnen hier automatisch je weergaven en doorkliks.',
         ],
         'en' => [
             'site_tagline' => 'Independent City Guide · Almere',
@@ -296,6 +300,10 @@ function happy_i18n_catalog(): array
             'district_hub_events_h2' => 'Events & weekly markets in {dist}',
             'district_hub_other_h2' => 'Explore other Almere districts',
             'home_districts_h2' => 'Explore by neighborhood',
+            'verified_owner_badge' => '✓ Verified local owner',
+            'portal_owned_h2' => 'My verified listings & cookieless insights',
+            'portal_owned_lead' => '100% cookieless aggregate stats for the last 30 days (zero cookies, zero IP addresses, bots excluded).',
+            'portal_owned_empty' => 'No verified listings linked yet. Once your submission or ownership claim is approved, your views and outbound website clicks will appear here automatically.',
         ],
     ];
 
