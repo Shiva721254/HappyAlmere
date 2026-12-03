@@ -36,6 +36,7 @@ $tables = [
     'entry_daily_stats',
     'listing_correction_tips',
     'partner_orders',
+    'entry_tags',
     'users',
     'user_favorites',
     'business_submissions',
