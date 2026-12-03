@@ -27,4 +27,5 @@ return [
     'db_secret' => '',
     'portal_enabled' => true,
     'allow_indexing' => false,
+    'mollie_api_key' => '', // Optional: set live_... to enable automated /webhooks/mollie iDEAL activation
 ];

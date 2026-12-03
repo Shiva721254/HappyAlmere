@@ -113,6 +113,7 @@ function render_card_html(array $item): string
     $svg = happy_render_venue_icon_svg($iconKey);
     $slug = (string) ($item['slug'] ?? '');
     $detailUrl = '/ontdek/' . rawurlencode($slug);
+    $isPartner = happy_is_active_partner($item);
 
     ob_start();
     ?>
@@ -123,7 +124,11 @@ function render_card_html(array $item): string
     <div class="card-body">
         <div class="card-meta">
             <p class="eyebrow"><?= e($item['district']) ?> · <?= e($catLabel) ?></p>
-            <span class="card-badge"><?= e($src['domain'] ?? t('card_local')) ?></span>
+            <?php if ($isPartner): ?>
+                <span class="status-pill status-approved"><?= e(t('partner_badge')) ?></span>
+            <?php else: ?>
+                <span class="card-badge"><?= e($src['domain'] ?? t('card_local')) ?></span>
+            <?php endif; ?>
         </div>
         <h3><a class="card-link" href="<?= e($detailUrl) ?>"><?= e($locItem['title']) ?></a></h3>
         <p><?= e($src['clean']) ?></p>
@@ -315,6 +320,15 @@ function view_detail(array $item, array $related, bool $isFavorite, ?string $tip
     $osmUrl = happy_osm_directions_url($item);
     $tipToken = happy_public_tip_token($slug);
     $tipTypes = happy_valid_tip_types();
+    $isPartner = happy_is_active_partner($item);
+    $partnerTagline = $isPartner
+        ? (happy_is_en()
+            ? trim((string) (($item['partner_tagline_en'] ?? '') ?: ($item['partner_tagline'] ?? '')))
+            : trim((string) ($item['partner_tagline'] ?? '')))
+        : '';
+    $partnerCta = ($isPartner && !empty($item['partner_cta_label']))
+        ? trim((string) $item['partner_cta_label']) . ' ↗'
+        : null;
 
     ob_start();
     ?>
@@ -348,6 +362,9 @@ function view_detail(array $item, array $related, bool $isFavorite, ?string $tip
             <div class="detail-meta">
                 <a class="detail-pill" href="<?= e($distUrl) ?>"><?= e($item['district']) ?></a>
                 <a class="detail-pill" href="<?= e(happy_build_query_url(['category' => $item['category']])) ?>"><?= e($catLabel) ?></a>
+                <?php if ($isPartner): ?>
+                    <span class="status-pill status-approved"><?= e(t('partner_badge')) ?></span>
+                <?php endif; ?>
                 <?php if (!empty($item['owner_verified_at'])): ?>
                     <span class="status-pill status-approved"><?= e(t('verified_owner_badge')) ?></span>
                 <?php endif; ?>
@@ -362,6 +379,9 @@ function view_detail(array $item, array $related, bool $isFavorite, ?string $tip
                 <?php endif; ?>
             </div>
             <h1 itemprop="name"><?= e($locItem['title']) ?></h1>
+            <?php if ($partnerTagline !== ''): ?>
+                <p class="eyebrow page-eyebrow"><?= e($partnerTagline) ?></p>
+            <?php endif; ?>
             <p class="detail-description" itemprop="description"><?= e($src['clean']) ?></p>
             <div itemprop="address" itemscope itemtype="https://schema.org/PostalAddress">
                 <?php if ($street !== ''): ?>
@@ -424,7 +444,7 @@ function view_detail(array $item, array $related, bool $isFavorite, ?string $tip
             </div>
             <div class="detail-actions">
                 <?php if ($src['url'] !== null && $src['domain'] !== null): ?>
-                    <a class="button" href="/go/<?= rawurlencode($slug) ?>" target="_blank" rel="noopener noreferrer nofollow"><?= e(t('detail_official_btn', ['domain' => $src['domain']])) ?></a>
+                    <a class="button" href="/go/<?= rawurlencode($slug) ?>" target="_blank" rel="noopener noreferrer nofollow"><?= e($partnerCta ?? t('detail_official_btn', ['domain' => $src['domain']])) ?></a>
                     <a class="button-secondary" href="<?= e($osmUrl) ?>" target="_blank" rel="noopener noreferrer"><?= e(t('detail_directions_btn')) ?></a>
                     <a class="button-secondary" href="<?= e($distUrl) ?>"><?= e(t('detail_more_in_dist', ['dist' => $item['district']])) ?></a>
                 <?php else: ?>
@@ -558,6 +578,22 @@ function view_business(): string
             <p>Editorial listings are completely free with no automatic contracts or hidden fees.</p>
         </article>
     </div>
+    <h2>Optional Local Partner Support</h2>
+    <p>Basic editorial listings are always free. Local businesses that want extra visibility — while helping keep HappyAlmere 100% ad-free and tracking-free for residents — can optionally choose a transparent Local Partner package:</p>
+    <div class="info-grid">
+        <article class="info-card">
+            <h2>Free Listing — €0</h2>
+            <p>Full bilingual listing (.nl &amp; .com), verified owner badge, and 30-day cookieless click insights in your portal.</p>
+        </article>
+        <article class="info-card">
+            <h2>Local Supporter — €9/mo (€99/yr)</h2>
+            <p>Transparent ★ Local partner badge, custom NL/EN highlight tagline, custom website button label, and priority updates.</p>
+        </article>
+        <article class="info-card">
+            <h2>Featured District Partner — €19/mo (€199/yr)</h2>
+            <p>Everything in Local Supporter plus a clearly labeled featured highlight at the top of your Almere District Hub.</p>
+        </article>
+    </div>
     <h2>Frequently asked questions</h2>
     <div class="faq-list">
         <article class="faq-item">
@@ -598,6 +634,22 @@ HTML;
         <article class="info-card">
             <h2>Geen abonnementen of spam</h2>
             <p>Vermeldingen zijn redactioneel en volledig kosteloos. Geen automatische contracten of verborgen kosten.</p>
+        </article>
+    </div>
+    <h2>Optioneel: Steun HappyAlmere als Lokale Partner</h2>
+    <p>Een vermelding op HappyAlmere is altijd gratis. Wil je als Almeerse ondernemer extra opvallen én bijdragen zodat de stadsgids voor inwoners 100% gratis, reclamevrij en zonder tracking blijft? Kies optioneel voor een transparant partnerpakket:</p>
+    <div class="info-grid">
+        <article class="info-card">
+            <h2>Gratis Vermelding — €0</h2>
+            <p>Volledige tweetalige vermelding (.nl &amp; .com), geverifieerde eigenaarsbadge en 30-dagen cookieless klikstatistieken in je portaal.</p>
+        </article>
+        <article class="info-card">
+            <h2>Lokale Partner — €9/mnd (€99/jaar)</h2>
+            <p>Transparante ★ Lokale partner badge, eigen NL/EN highlight-slogan, eigen website-knoptekst en voorrang bij tekstupdates.</p>
+        </article>
+        <article class="info-card">
+            <h2>Stadsdeel Partner — €19/mnd (€199/jaar)</h2>
+            <p>Alles van Lokale Partner plus een duidelijk gelabelde uitgelichte plek bovenaan jouw eigen stadsdeelpagina (/wijk/... &amp; /district/...).</p>
         </article>
     </div>
     <h2>Veelgestelde vragen</h2>
@@ -833,6 +885,7 @@ function view_account(array $user, array $favorites, ?string $status, ?string $e
                 <a class="button-secondary" href="/admin/plekken"><?= e(t('account_manage_spots')) ?></a>
                 <a class="button-secondary" href="/admin/agenda"><?= e(t('events_manage')) ?></a>
                 <a class="button-secondary" href="/admin/statistieken"><?= e(t('insights_manage')) ?></a>
+                <a class="button-secondary" href="/admin/partners"><?= e(t('partner_manage')) ?></a>
             <?php endif; ?>
             <a class="button-secondary" href="/"><?= e(t('section_discover')) ?></a>
             <form method="post" action="/account/logout" class="inline-form">
@@ -911,10 +964,11 @@ function view_account(array $user, array $favorites, ?string $status, ?string $e
     return (string) ob_get_clean();
 }
 
-function view_portal(array $submissions, array $claims, array $ownedListings, ?string $status): string
+function view_portal(array $submissions, array $claims, array $ownedListings, array $orders, ?string $status): string
 {
     $csrf = happy_csrf_token();
     $ownedCount = count($ownedListings);
+    $orderCount = count($orders);
     ob_start();
     ?>
 <section class="wrap section">
@@ -926,6 +980,7 @@ function view_portal(array $submissions, array $claims, array $ownedListings, ?s
         </div>
         <div class="page-actions">
             <a class="button" href="/portal/aanmelden"><?= e(t('portal_new_btn')) ?></a>
+            <a class="button-secondary" href="/portal/partner"><?= e(t('portal_partner_cta')) ?></a>
             <a class="button-secondary" href="/portal/agenda/nieuw"><?= e(t('events_submit_cta')) ?></a>
             <a class="button-secondary" href="/account"><?= e(t('nav_account')) ?></a>
         </div>
@@ -1045,6 +1100,35 @@ function view_portal(array $submissions, array $claims, array $ownedListings, ?s
             </div>
         <?php endif; ?>
     </section>
+
+    <section class="section">
+        <div class="section-head">
+            <h2><?= e(t('portal_orders_h2')) ?></h2>
+            <span class="tag"><?= $orderCount ?></span>
+        </div>
+        <?php if ($orderCount === 0): ?>
+            <p class="muted"><?= e(t('portal_orders_empty')) ?></p>
+            <div class="page-actions">
+                <a class="button-secondary" href="/portal/partner"><?= e(t('portal_partner_cta')) ?></a>
+            </div>
+        <?php else: ?>
+            <div class="portal-list">
+                <?php foreach ($orders as $ord): ?>
+                    <?php $eur = number_format(((int) $ord['amount_cents']) / 100, 2, ',', '.'); ?>
+                    <article class="info-card portal-item">
+                        <div class="card-meta">
+                            <span class="eyebrow page-eyebrow"><?= e((string) $ord['invoice_reference']) ?> · <?= e((string) $ord['tier']) ?> (<?= (int) $ord['billing_months'] ?> mnd · €<?= e($eur) ?>)</span>
+                            <span class="status-pill status-<?= e($ord['status'] === 'paid' ? 'approved' : ($ord['status'] === 'cancelled' ? 'rejected' : 'pending')) ?>"><?= e(happy_partner_status_label((string) $ord['status'])) ?></span>
+                        </div>
+                        <h3><?= e((string) $ord['entry_title']) ?></h3>
+                        <?php if (!empty($ord['activated_until'])): ?>
+                            <p class="muted">Actief t/m <?= e((string) $ord['activated_until']) ?></p>
+                        <?php endif; ?>
+                    </article>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </section>
 </section>
     <?php
     return (string) ob_get_clean();
@@ -1157,6 +1241,7 @@ function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $
             <a class="button" href="/admin/plekken">Beheer alle plekken</a>
             <a class="button-secondary" href="/admin/agenda">Beheer agenda</a>
             <a class="button-secondary" href="/admin/statistieken">Statistieken</a>
+            <a class="button-secondary" href="/admin/partners">Partners</a>
             <a class="button-secondary" href="/portal">Ondernemersportaal</a>
             <a class="button-secondary" href="/account">Mijn account</a>
         </div>
@@ -1451,6 +1536,32 @@ function view_admin_entry_form(?int $entryId, array $input, ?string $error): str
                 <label><input type="checkbox" name="isFamilyFriendly" value="1" <?= !empty($input['isFamilyFriendly']) ? 'checked' : '' ?>> Kindvriendelijk / Family-friendly</label>
                 <label><input type="checkbox" name="isWheelchairAccessible" value="1" <?= !empty($input['isWheelchairAccessible']) ? 'checked' : '' ?>> Rolstoeltoegankelijk / Wheelchair accessible</label>
             </div>
+            <?php if ($isEdit): ?>
+                <div class="form-field">
+                    <label for="partnerTier">Lokale partner-status (optioneel)</label>
+                    <select id="partnerTier" name="partnerTier">
+                        <option value="free" <?= ($input['partnerTier'] ?? 'free') === 'free' ? 'selected' : '' ?>>Gratis vermelding (standaard)</option>
+                        <option value="supporter" <?= ($input['partnerTier'] ?? '') === 'supporter' ? 'selected' : '' ?>>Lokale Partner (€9/mnd)</option>
+                        <option value="featured" <?= ($input['partnerTier'] ?? '') === 'featured' ? 'selected' : '' ?>>Stadsdeel Partner — Uitgelicht (€19/mnd)</option>
+                    </select>
+                </div>
+                <div class="form-field">
+                    <label for="partnerUntil">Partner actief t/m (YYYY-MM-DD, optioneel)</label>
+                    <input id="partnerUntil" name="partnerUntil" type="date" value="<?= e($input['partnerUntil'] ?? '') ?>">
+                </div>
+                <div class="form-field">
+                    <label for="partnerTagline">Partner highlight-slogan (NL, optioneel)</label>
+                    <input id="partnerTagline" name="partnerTagline" type="text" maxlength="180" value="<?= e($input['partnerTagline'] ?? '') ?>">
+                </div>
+                <div class="form-field">
+                    <label for="partnerTaglineEn">Partner highlight tagline (EN, optional)</label>
+                    <input id="partnerTaglineEn" name="partnerTaglineEn" type="text" maxlength="180" value="<?= e($input['partnerTaglineEn'] ?? '') ?>">
+                </div>
+                <div class="form-field">
+                    <label for="partnerCtaLabel">Aangepaste website-knoptekst (optioneel, bijv. Reserveer een tafel)</label>
+                    <input id="partnerCtaLabel" name="partnerCtaLabel" type="text" maxlength="60" value="<?= e($input['partnerCtaLabel'] ?? '') ?>">
+                </div>
+            <?php endif; ?>
             <div class="form-field">
                 <label>
                     <input type="checkbox" name="isPublished" value="1" <?= $checked ? 'checked' : '' ?>>
@@ -1837,6 +1948,10 @@ function view_district_hub(array $dist, array $items, array $events, ?string $ca
     $cats = happy_valid_categories();
     $spotCount = count($items);
     $eventCount = count($events);
+    $featuredPartners = array_values(array_filter(
+        $items,
+        static fn(array $it): bool => happy_active_partner_tier($it) === 'featured'
+    ));
     $otherDistricts = array_filter(
         happy_district_catalog(),
         static fn(array $d): bool => $d['slug'] !== $dist['slug']
@@ -1880,6 +1995,21 @@ function view_district_hub(array $dist, array $items, array $events, ?string $ca
             <a class="<?= $category === null ? 'is-active' : '' ?>" href="<?= e($basePath) ?>"><?= e(t('cat_all')) ?></a>
         </div>
     </section>
+
+    <?php if (count($featuredPartners) > 0): ?>
+    <section class="wrap section">
+        <div class="section-head">
+            <h2><?= e(t('partner_featured_h2', ['dist' => $dist['name']])) ?></h2>
+            <span class="tag"><?= count($featuredPartners) ?></span>
+        </div>
+        <p class="muted provenance"><?= e(t('partner_featured_note')) ?></p>
+        <div class="cards detail-related">
+            <?php foreach ($featuredPartners as $fp): ?>
+                <?= render_card_html($fp) ?>
+            <?php endforeach; ?>
+        </div>
+    </section>
+    <?php endif; ?>
 
     <section class="wrap section">
         <div class="section-head">
@@ -2007,6 +2137,139 @@ function view_admin_insights(array $summary): string
                         <span class="audit-summary"><?= e((string) ($row['district'] ?: $row['entry_slug'])) ?> · <?= $v ?> views (NL: <?= $nlV ?> / EN: <?= $enV ?>)</span>
                         <span class="audit-time"><?= $c ?> kliks</span>
                     </div>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </section>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_portal_partner(array $ownedListings, array $input, ?string $error): string
+{
+    $csrf = happy_csrf_token();
+    $selectedSlug = (string) ($input['entrySlug'] ?? '');
+    $selectedTier = (string) ($input['tier'] ?? 'supporter');
+    $selectedMonths = (int) ($input['billingMonths'] ?? 12);
+    ob_start();
+    ?>
+<section class="wrap section">
+    <div class="auth-card portal-form-card">
+        <p class="eyebrow page-eyebrow">Optioneel · Lokale Partner</p>
+        <h1>Steun HappyAlmere als Lokale Partner</h1>
+        <p class="muted">Basisvermeldingen blijven altijd 100% gratis. Met een transparant partnerpakket valt je vermelding extra op én houd je HappyAlmere vrij van advertenties en tracking. Je ontvangt een factuurreferentie zonder automatische verlenging.</p>
+        <?php if ($error): ?><div class="alert-error" role="alert"><?= e($error) ?></div><?php endif; ?>
+        <form method="post" action="/portal/partner" class="stack-form">
+            <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+            <div class="form-field">
+                <label for="entrySlug">Vermelding-slug op HappyAlmere</label>
+                <?php if (count($ownedListings) > 0 && $selectedSlug === ''): ?>
+                    <?php $selectedSlug = (string) $ownedListings[0]['slug']; ?>
+                <?php endif; ?>
+                <input id="entrySlug" name="entrySlug" type="text" required maxlength="120" placeholder="bijvoorbeeld: kunstlinie-almere" value="<?= e($selectedSlug) ?>">
+                <span class="field-hint">De tekst achter /ontdek/ in de URL van jouw plek.</span>
+            </div>
+            <div class="form-field">
+                <label for="tier">Partnerpakket</label>
+                <select id="tier" name="tier" required>
+                    <option value="supporter" <?= $selectedTier === 'supporter' ? 'selected' : '' ?>>Lokale Partner — €9/mnd (€27 / 3 mnd · €99 / jaar excl. btw)</option>
+                    <option value="featured" <?= $selectedTier === 'featured' ? 'selected' : '' ?>>Stadsdeel Partner (Uitgelicht) — €19/mnd (€57 / 3 mnd · €199 / jaar excl. btw)</option>
+                </select>
+            </div>
+            <div class="form-field">
+                <label for="billingMonths">Looptijd (geen automatische incasso)</label>
+                <select id="billingMonths" name="billingMonths" required>
+                    <option value="12" <?= $selectedMonths === 12 ? 'selected' : '' ?>>12 maanden (voordeligste jaartarief)</option>
+                    <option value="3" <?= $selectedMonths === 3 ? 'selected' : '' ?>>3 maanden (proefperiode)</option>
+                </select>
+            </div>
+            <div class="form-field">
+                <label for="taglineNl">Optionele highlight-slogan (NL, max. 180 tekens)</label>
+                <input id="taglineNl" name="taglineNl" type="text" maxlength="180" placeholder="bijv. Ambachtelijke koffie en lunch direct aan het water" value="<?= e($input['taglineNl'] ?? '') ?>">
+            </div>
+            <div class="form-field">
+                <label for="taglineEn">Optional highlight tagline (EN, max. 180 chars)</label>
+                <input id="taglineEn" name="taglineEn" type="text" maxlength="180" placeholder="e.g. Specialty coffee and waterfront lunch" value="<?= e($input['taglineEn'] ?? '') ?>">
+            </div>
+            <div class="form-field">
+                <label for="ctaLabel">Optionele website-knoptekst (max. 60 tekens)</label>
+                <input id="ctaLabel" name="ctaLabel" type="text" maxlength="60" placeholder="bijv. Bekijk menukaart of Reserveer online" value="<?= e($input['ctaLabel'] ?? '') ?>">
+            </div>
+            <div class="form-field">
+                <label for="notes">Factuurgegevens of opmerking (optioneel)</label>
+                <textarea id="notes" name="notes" maxlength="200"><?= e($input['notes'] ?? '') ?></textarea>
+            </div>
+            <div class="page-actions">
+                <button type="submit" class="button">Partnerpakket aanvragen</button>
+                <a class="reset-link" href="/portal">Terug naar portaal</a>
+            </div>
+        </form>
+    </div>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_admin_partners(array $orders, ?string $status): string
+{
+    $csrf = happy_csrf_token();
+    $activeCount = count(array_filter($orders, static fn(array $o): bool => ($o['status'] ?? '') === 'paid'));
+    ob_start();
+    ?>
+<section class="wrap section">
+    <div class="account-header">
+        <div>
+            <p class="eyebrow page-eyebrow">Beheerder · R4 Lokale Partners</p>
+            <h1>Beheer lokale partners &amp; facturen</h1>
+            <p class="muted">Activeer betaalde partnerpakketten met één klik (of via optionele Mollie/iDEAL webhook). Verlopen pakketten schakelen automatisch terug naar gratis.</p>
+        </div>
+        <div class="page-actions">
+            <a class="button-secondary" href="/admin/plekken">Beheer plekken</a>
+            <a class="button-secondary" href="/admin/statistieken">Statistieken</a>
+            <a class="button-secondary" href="/admin/moderatie">Moderatie-wachtrij</a>
+            <a class="button-secondary" href="/account">Mijn account</a>
+        </div>
+    </div>
+
+    <?php if ($status): ?><div class="alert-success" role="status"><?= e($status) ?></div><?php endif; ?>
+
+    <section class="section">
+        <div class="section-head">
+            <h2>Partner-aanvragen &amp; actieve pakketten</h2>
+            <span class="tag"><?= count($orders) ?> (<?= $activeCount ?> actief)</span>
+        </div>
+        <?php if (count($orders) === 0): ?>
+            <p class="muted">Nog geen partner-aanvragen ontvangen.</p>
+        <?php else: ?>
+            <div class="portal-list">
+                <?php foreach ($orders as $ord): ?>
+                    <?php $eur = number_format(((int) $ord['amount_cents']) / 100, 2, ',', '.'); ?>
+                    <article class="info-card portal-item">
+                        <div class="card-meta">
+                            <span class="eyebrow page-eyebrow"><?= e((string) $ord['invoice_reference']) ?> · <?= e((string) $ord['tier']) ?> · <?= (int) $ord['billing_months'] ?> mnd · €<?= e($eur) ?></span>
+                            <span class="status-pill status-<?= e($ord['status'] === 'paid' ? 'approved' : ($ord['status'] === 'cancelled' ? 'rejected' : 'pending')) ?>"><?= e(happy_partner_status_label((string) $ord['status'])) ?></span>
+                        </div>
+                        <h3><a href="/ontdek/<?= rawurlencode((string) $ord['entry_slug']) ?>"><?= e((string) $ord['entry_title']) ?></a></h3>
+                        <p class="muted">Account: <?= e((string) $ord['user_email']) ?><?= !empty($ord['activated_until']) ? ' · Actief t/m ' . e((string) $ord['activated_until']) : '' ?></p>
+                        <?php if (!empty($ord['notes'])): ?>
+                            <p><?= e((string) $ord['notes']) ?></p>
+                        <?php endif; ?>
+                        <div class="page-actions">
+                            <?php if ($ord['status'] === 'requested'): ?>
+                                <form method="post" action="/admin/partners/<?= (int) $ord['id'] ?>/activeren" class="inline-form">
+                                    <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+                                    <button type="submit" class="button">Markeer betaald &amp; activeer</button>
+                                </form>
+                            <?php endif; ?>
+                            <?php if ($ord['status'] !== 'cancelled'): ?>
+                                <form method="post" action="/admin/partners/<?= (int) $ord['id'] ?>/annuleren" class="inline-form">
+                                    <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+                                    <button type="submit" class="button-danger">Annuleren / deactiveren</button>
+                                </form>
+                            <?php endif; ?>
+                        </div>
+                    </article>
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>

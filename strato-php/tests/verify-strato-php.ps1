@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     End-to-end live verification of the STRATO PHP 8 + MariaDB edition on http://localhost:8089.
     Verifies R1 (34 spots, search, filters, SVG icons, trust pages, 404, robots, sitemap, security headers,
@@ -441,6 +441,68 @@ try {
     # Non-owner (admin who did not claim kunstlinie-almere) must NOT see kunstlinie-almere in their /portal owned list
     $adminPortalHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/portal") -join "`n"
     Assert-True (-not ($adminPortalHtml -match '1</strong> website kliks')) "Other users cannot see another owner's private listing insights"
+
+    # 5f. R4 Ethical Local Partner Tiers & Fail-Closed Mollie Webhook
+    $bizNlHtml = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/ondernemers") -join "`n"
+    Assert-True ($bizNlHtml -match 'Lokale Partner') "/ondernemers displays transparent NL Local Partner tiers"
+    $bizEnHtml = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/business") -join "`n"
+    Assert-True ($bizEnHtml -match 'Featured District Partner') "/business displays transparent EN Local Partner tiers"
+
+    $mollieCode = curl.exe -sS -o NUL -w '%{http_code}' -X POST -d "id=tr_test12345" "$BaseUrl/webhooks/mollie"
+    Assert-True ($mollieCode -eq '503') "Mollie webhook fails closed with 503 when mollie_api_key is unset"
+
+    $nonAdminPartnerCode = curl.exe -sS -b $userJar -o NUL -w '%{http_code}' "$BaseUrl/admin/partners"
+    Assert-True ($nonAdminPartnerCode -eq '403') "Non-admin user gets 403 on /admin/partners"
+
+    $pFormHtml = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/portal/partner?slug=kunstlinie-almere") -join "`n"
+    $pCsrf = Extract-Csrf $pFormHtml
+    $pPostCode = curl.exe -sS -b $userJar -c $userJar -o NUL -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$pCsrf" `
+        --data-urlencode "entrySlug=kunstlinie-almere" `
+        --data-urlencode "tier=featured" `
+        --data-urlencode "billingMonths=12" `
+        --data-urlencode "taglineNl=Cultuur en theater direct aan het Weerwater" `
+        --data-urlencode "taglineEn=Arts and live theater right on Weerwater lake" `
+        --data-urlencode "ctaLabel=Bekijk programma" `
+        --data-urlencode "notes=Factuur naar administratie" `
+        "$BaseUrl/portal/partner"
+    Assert-True ($pPostCode -eq '302') "Business user requests Featured District Partner package via /portal/partner (302)"
+
+    $portalWithOrder = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/portal") -join "`n"
+    Assert-True ($portalWithOrder -match 'HA-\d{4}-[A-F0-9]{6}') "Owner /portal displays generated partner invoice reference"
+
+    $admPartnersHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/partners") -join "`n"
+    $ordIdMatch = [regex]::Match($admPartnersHtml, 'action="/admin/partners/(\d+)/activeren"')
+    Assert-True $ordIdMatch.Success "Admin /admin/partners shows pending partner order"
+    $ordId = $ordIdMatch.Groups[1].Value
+    $admPCsrf = Extract-Csrf $admPartnersHtml
+
+    $actCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$admPCsrf" `
+        "$BaseUrl/admin/partners/$ordId/activeren"
+    Assert-True ($actCode -eq '302') "Admin marks partner order paid and activates it (302)"
+
+    $partnerDetailNl = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+    Assert-True ($partnerDetailNl -match 'Lokale partner') "Activated partner renders transparent NL Local Partner badge"
+    Assert-True ($partnerDetailNl -match 'Cultuur en theater direct aan het Weerwater') "Activated partner renders NL custom highlight tagline"
+    Assert-True ($partnerDetailNl -match 'Bekijk programma') "Activated partner renders custom website CTA label via /go/"
+
+    $partnerDetailEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+    Assert-True ($partnerDetailEn -match 'Local partner') "Activated partner renders transparent EN Local Partner badge"
+    Assert-True ($partnerDetailEn -match 'Arts and live theater right on Weerwater lake') "Activated partner renders EN custom highlight tagline"
+
+    $featuredHubNl = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/wijk/almere-stad") -join "`n"
+    Assert-True ($featuredHubNl -match 'Uitgelichte lokale partners in Almere Stad') "Featured partner appears in labeled District Hub highlight strip"
+
+    $admPartnersAfter = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/partners") -join "`n"
+    $cancelCsrf = Extract-Csrf $admPartnersAfter
+    $cancelCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$cancelCsrf" `
+        "$BaseUrl/admin/partners/$ordId/annuleren"
+    Assert-True ($cancelCode -eq '302') "Admin cancels/deactivates partner package cleanly (302)"
+
+    $postCancelDetail = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+    Assert-True (-not ($postCancelDetail -match '★ Lokale partner')) "Cancelled partner badge is immediately removed"
 
     # 6. AVG/GDPR Self-Service Account Deletion (also cleanly unlinks owner_user_id without deleting public spot)
     $acctForDel = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"

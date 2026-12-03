@@ -35,6 +35,7 @@ $tables = [
     'local_events',
     'entry_daily_stats',
     'listing_correction_tips',
+    'partner_orders',
     'users',
     'user_favorites',
     'business_submissions',
