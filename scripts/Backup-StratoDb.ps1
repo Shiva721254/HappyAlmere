@@ -32,6 +32,7 @@ require __REMOTE_BOOTSTRAP__;
 $pdo = happy_pdo();
 $tables = [
     'discovery_entries',
+    'local_events',
     'users',
     'user_favorites',
     'business_submissions',

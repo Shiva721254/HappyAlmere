@@ -450,3 +450,137 @@ function repo_admin_toggle_published(PDO $pdo, int $adminUserId, int $id): ?bool
     repo_record_audit($pdo, $adminUserId, $action, 'Plek ' . $verb . ': ' . $entry['title'] . ' (' . $entry['slug'] . ')');
     return $newState === 1;
 }
+
+// --- Local Events Calendar (Auto-Expiring + Recurring) ---
+
+function repo_list_active_events(PDO $pdo, ?string $category, ?string $district): array
+{
+    $where = [
+        "status = 'approved'",
+        '(is_recurring_weekly = 1 OR COALESCE(ends_at, starts_at) >= UTC_TIMESTAMP())',
+    ];
+    $params = [];
+
+    if ($category !== null && $category !== '') {
+        $where[] = 'category = ?';
+        $params[] = $category;
+    }
+    if ($district !== null && $district !== '') {
+        $where[] = 'district = ?';
+        $params[] = $district;
+    }
+
+    $sql = 'SELECT id, slug, title, title_en, description, description_en, category, district, '
+        . 'venue_name, official_domain, starts_at, ends_at, is_recurring_weekly, recurrence_note_nl, recurrence_note_en '
+        . 'FROM local_events WHERE ' . implode(' AND ', $where)
+        . ' ORDER BY is_recurring_weekly ASC, starts_at ASC, id ASC LIMIT 100';
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    return $stmt->fetchAll();
+}
+
+function repo_find_active_event_by_slug(PDO $pdo, string $slug): ?array
+{
+    $stmt = $pdo->prepare(
+        'SELECT id, slug, title, title_en, description, description_en, category, district, '
+        . 'venue_name, official_domain, starts_at, ends_at, is_recurring_weekly, recurrence_note_nl, recurrence_note_en '
+        . "FROM local_events WHERE slug = ? AND status = 'approved' "
+        . 'AND (is_recurring_weekly = 1 OR COALESCE(ends_at, starts_at) >= UTC_TIMESTAMP()) LIMIT 1'
+    );
+    $stmt->execute([$slug]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+function repo_all_active_event_slugs(PDO $pdo): array
+{
+    $stmt = $pdo->query(
+        "SELECT slug FROM local_events WHERE status = 'approved' "
+        . 'AND (is_recurring_weekly = 1 OR COALESCE(ends_at, starts_at) >= UTC_TIMESTAMP()) '
+        . 'ORDER BY starts_at ASC LIMIT 500'
+    );
+    return array_column($stmt->fetchAll(), 'slug');
+}
+
+function repo_create_event(
+    PDO $pdo,
+    int $actorUserId,
+    string $title,
+    ?string $titleEn,
+    string $category,
+    string $district,
+    string $venueName,
+    string $description,
+    ?string $descriptionEn,
+    ?string $officialDomain,
+    string $startsAtSql,
+    ?string $endsAtSql,
+    bool $isRecurring,
+    ?string $recurrenceNl,
+    ?string $recurrenceEn,
+    string $status
+): string {
+    $baseSlug = happy_slugify($title);
+    $slug = $baseSlug;
+    $suffix = 2;
+    while (true) {
+        $check = $pdo->prepare('SELECT 1 FROM local_events WHERE slug = ? LIMIT 1');
+        $check->execute([$slug]);
+        if (!$check->fetchColumn()) {
+            break;
+        }
+        $slug = substr($baseSlug, 0, 88) . '-' . $suffix;
+        $suffix++;
+    }
+
+    $pdo->prepare(
+        'INSERT INTO local_events '
+        . '(slug, title, title_en, description, description_en, category, district, venue_name, official_domain, '
+        . 'starts_at, ends_at, is_recurring_weekly, recurrence_note_nl, recurrence_note_en, status, submitted_by_user_id) '
+        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )->execute([
+        $slug,
+        $title,
+        ($titleEn !== null && trim($titleEn) !== '') ? trim($titleEn) : null,
+        $description,
+        ($descriptionEn !== null && trim($descriptionEn) !== '') ? trim($descriptionEn) : null,
+        $category,
+        $district,
+        $venueName,
+        $officialDomain,
+        $startsAtSql,
+        $endsAtSql,
+        $isRecurring ? 1 : 0,
+        ($recurrenceNl !== null && trim($recurrenceNl) !== '') ? trim($recurrenceNl) : null,
+        ($recurrenceEn !== null && trim($recurrenceEn) !== '') ? trim($recurrenceEn) : null,
+        $status,
+        $actorUserId,
+    ]);
+
+    repo_record_audit($pdo, $actorUserId, 'event.created', 'Agenda-item (' . $status . '): ' . $title . ' -> /agenda/' . $slug);
+    return $slug;
+}
+
+function repo_admin_list_events(PDO $pdo): array
+{
+    $stmt = $pdo->query(
+        'SELECT id, slug, title, title_en, category, district, venue_name, starts_at, ends_at, '
+        . 'is_recurring_weekly, recurrence_note_nl, status, created_at '
+        . "FROM local_events ORDER BY FIELD(status, 'pending', 'approved', 'hidden', 'rejected'), starts_at ASC LIMIT 200"
+    );
+    return $stmt->fetchAll();
+}
+
+function repo_admin_set_event_status(PDO $pdo, int $adminUserId, int $id, string $newStatus): bool
+{
+    if (!in_array($newStatus, ['approved', 'rejected', 'hidden'], true)) {
+        return false;
+    }
+    $stmt = $pdo->prepare('UPDATE local_events SET status = ? WHERE id = ?');
+    $stmt->execute([$newStatus, $id]);
+    $ok = $stmt->rowCount() > 0;
+    if ($ok) {
+        repo_record_audit($pdo, $adminUserId, 'event.' . $newStatus, 'Agenda-item #' . $id . ' -> ' . $newStatus);
+    }
+    return $ok;
+}
