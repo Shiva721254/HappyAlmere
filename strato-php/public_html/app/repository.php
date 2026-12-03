@@ -43,11 +43,25 @@ function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?st
                 if (mb_strlen($stem, 'UTF-8') >= 4) {
                     $patterns[] = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $stem) . '%';
                 }
+            } elseif (mb_strlen($lower, 'UTF-8') >= 6 && str_ends_with($lower, 'ing')) {
+                $stem = mb_substr($lower, 0, mb_strlen($lower, 'UTF-8') - 3, 'UTF-8');
+                $stemLen = mb_strlen($stem, 'UTF-8');
+                if ($stemLen >= 4 && mb_substr($stem, -1, 1, 'UTF-8') === mb_substr($stem, -2, 1, 'UTF-8')) {
+                    $stem = mb_substr($stem, 0, $stemLen - 1, 'UTF-8');
+                }
+                if (mb_strlen($stem, 'UTF-8') >= 4) {
+                    $patterns[] = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $stem) . '%';
+                }
+            } elseif (mb_strlen($lower, 'UTF-8') >= 5 && str_ends_with($lower, 's') && !str_ends_with($lower, 'ss')) {
+                $stem = mb_substr($lower, 0, mb_strlen($lower, 'UTF-8') - 1, 'UTF-8');
+                $patterns[] = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $stem) . '%';
             }
 
             $orParts = [];
             foreach ($patterns as $pat) {
-                $orParts[] = '(title LIKE ? OR description LIKE ? OR district LIKE ? OR category LIKE ?)';
+                $orParts[] = '(title LIKE ? OR description LIKE ? OR title_en LIKE ? OR description_en LIKE ? OR district LIKE ? OR category LIKE ?)';
+                $params[] = $pat;
+                $params[] = $pat;
                 $params[] = $pat;
                 $params[] = $pat;
                 $params[] = $pat;
@@ -57,7 +71,7 @@ function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?st
         }
     }
 
-    $sql = 'SELECT id, slug, category, title, description, district FROM discovery_entries '
+    $sql = 'SELECT id, slug, category, title, description, title_en, description_en, district FROM discovery_entries '
         . 'WHERE ' . implode(' AND ', $where)
         . ' ORDER BY id ASC LIMIT 100';
 
@@ -68,7 +82,7 @@ function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?st
 
 function repo_find_entry_by_slug(PDO $pdo, string $slug): ?array
 {
-    $stmt = $pdo->prepare('SELECT id, slug, category, title, description, district FROM discovery_entries WHERE slug = ? AND is_published = 1 LIMIT 1');
+    $stmt = $pdo->prepare('SELECT id, slug, category, title, description, title_en, description_en, district FROM discovery_entries WHERE slug = ? AND is_published = 1 LIMIT 1');
     $stmt->execute([$slug]);
     $row = $stmt->fetch();
     return $row ?: null;
@@ -77,7 +91,7 @@ function repo_find_entry_by_slug(PDO $pdo, string $slug): ?array
 function repo_related_entries(PDO $pdo, string $category, string $excludeSlug, int $limit = 3): array
 {
     $stmt = $pdo->prepare(
-        'SELECT id, slug, category, title, description, district FROM discovery_entries '
+        'SELECT id, slug, category, title, description, title_en, description_en, district FROM discovery_entries '
         . 'WHERE is_published = 1 AND category = ? AND slug <> ? ORDER BY id ASC LIMIT ?'
     );
     $stmt->bindValue(1, $category, PDO::PARAM_STR);
@@ -113,7 +127,7 @@ function repo_toggle_favorite(PDO $pdo, int $userId, string $slug): bool
 function repo_user_favorites(PDO $pdo, int $userId): array
 {
     $stmt = $pdo->prepare(
-        'SELECT d.id, d.slug, d.category, d.title, d.description, d.district '
+        'SELECT d.id, d.slug, d.category, d.title, d.description, d.title_en, d.description_en, d.district '
         . 'FROM user_favorites f '
         . 'INNER JOIN discovery_entries d ON d.slug = f.entry_slug AND d.is_published = 1 '
         . 'WHERE f.user_id = ? ORDER BY f.created_at DESC'
@@ -338,18 +352,21 @@ function repo_admin_list_entries(PDO $pdo, ?string $query, string $visibility = 
 
 function repo_admin_find_entry(PDO $pdo, int $id): ?array
 {
-    $stmt = $pdo->prepare('SELECT id, slug, category, title, description, district, is_published FROM discovery_entries WHERE id = ? LIMIT 1');
+    $stmt = $pdo->prepare('SELECT id, slug, category, title, description, title_en, description_en, district, is_published FROM discovery_entries WHERE id = ? LIMIT 1');
     $stmt->execute([$id]);
     $row = $stmt->fetch();
     return $row ?: null;
 }
 
-function repo_admin_compose_description(string $cleanDescription, ?string $officialDomain): string
+function repo_admin_compose_description(string $cleanDescription, ?string $officialDomain, string $marker = 'Bron'): string
 {
     $clean = trim($cleanDescription);
+    if ($clean === '') {
+        return '';
+    }
     $domain = trim((string) ($officialDomain ?? ''));
     if ($domain !== '' && happy_is_valid_public_domain($domain)) {
-        return rtrim($clean, '.') . '. Bron: ' . strtolower($domain) . '.';
+        return rtrim($clean, '.') . '. ' . $marker . ': ' . strtolower($domain) . '.';
     }
     return $clean;
 }
@@ -362,7 +379,9 @@ function repo_admin_create_entry(
     string $district,
     string $cleanDescription,
     ?string $officialDomain,
-    bool $isPublished
+    bool $isPublished,
+    ?string $titleEn = null,
+    ?string $cleanDescriptionEn = null
 ): string {
     $baseSlug = happy_slugify($title);
     $slug = $baseSlug;
@@ -377,10 +396,15 @@ function repo_admin_create_entry(
         $suffix++;
     }
 
-    $fullDesc = repo_admin_compose_description($cleanDescription, $officialDomain);
+    $fullDesc = repo_admin_compose_description($cleanDescription, $officialDomain, 'Bron');
+    $titleEnVal = ($titleEn !== null && trim($titleEn) !== '') ? trim($titleEn) : null;
+    $descEnVal = ($cleanDescriptionEn !== null && trim($cleanDescriptionEn) !== '')
+        ? repo_admin_compose_description($cleanDescriptionEn, $officialDomain, 'Source')
+        : null;
+
     $pdo->prepare(
-        'INSERT INTO discovery_entries (slug, category, title, description, district, is_published) VALUES (?, ?, ?, ?, ?, ?)'
-    )->execute([$slug, $category, $title, $fullDesc, $district, $isPublished ? 1 : 0]);
+        'INSERT INTO discovery_entries (slug, category, title, description, title_en, description_en, district, is_published) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    )->execute([$slug, $category, $title, $fullDesc, $titleEnVal, $descEnVal, $district, $isPublished ? 1 : 0]);
 
     repo_record_audit($pdo, $adminUserId, 'entry.created', 'Plek toegevoegd door beheerder: ' . $title . ' (/ontdek/' . $slug . ')');
     return $slug;
@@ -395,13 +419,20 @@ function repo_admin_update_entry(
     string $district,
     string $cleanDescription,
     ?string $officialDomain,
-    bool $isPublished
+    bool $isPublished,
+    ?string $titleEn = null,
+    ?string $cleanDescriptionEn = null
 ): bool {
-    $fullDesc = repo_admin_compose_description($cleanDescription, $officialDomain);
+    $fullDesc = repo_admin_compose_description($cleanDescription, $officialDomain, 'Bron');
+    $titleEnVal = ($titleEn !== null && trim($titleEn) !== '') ? trim($titleEn) : null;
+    $descEnVal = ($cleanDescriptionEn !== null && trim($cleanDescriptionEn) !== '')
+        ? repo_admin_compose_description($cleanDescriptionEn, $officialDomain, 'Source')
+        : null;
+
     $stmt = $pdo->prepare(
-        'UPDATE discovery_entries SET title = ?, category = ?, district = ?, description = ?, is_published = ? WHERE id = ?'
+        'UPDATE discovery_entries SET title = ?, category = ?, district = ?, description = ?, title_en = ?, description_en = ?, is_published = ? WHERE id = ?'
     );
-    $stmt->execute([$title, $category, $district, $fullDesc, $isPublished ? 1 : 0, $id]);
+    $stmt->execute([$title, $category, $district, $fullDesc, $titleEnVal, $descEnVal, $isPublished ? 1 : 0, $id]);
     repo_record_audit($pdo, $adminUserId, 'entry.updated', 'Plek #' . $id . ' bijgewerkt: ' . $title);
     return true;
 }

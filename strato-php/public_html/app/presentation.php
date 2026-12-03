@@ -7,6 +7,15 @@ declare(strict_types=1);
 
 function happy_valid_categories(): array
 {
+    if (function_exists('happy_is_en') && happy_is_en()) {
+        return [
+            'activiteiten' => 'Activities',
+            'besparen' => 'Save Money',
+            'eten' => 'Food & Drink',
+            'diensten' => 'Services',
+            'winkelen' => 'Shopping',
+        ];
+    }
     return [
         'activiteiten' => 'Activiteiten',
         'besparen' => 'Besparen',
@@ -81,13 +90,21 @@ function happy_extract_source(?string $description): array
         return ['clean' => '', 'domain' => null, 'url' => null];
     }
 
-    $marker = ' Bron: ';
-    $pos = strripos($trimmed, $marker);
-    if ($pos === false || $pos <= 0) {
+    $markers = [' Bron: ', ' Source: '];
+    $pos = false;
+    $usedMarker = '';
+    foreach ($markers as $marker) {
+        $p = strripos($trimmed, $marker);
+        if ($p !== false && $p > 0 && ($pos === false || $p > $pos)) {
+            $pos = $p;
+            $usedMarker = $marker;
+        }
+    }
+    if ($pos === false) {
         return ['clean' => $trimmed, 'domain' => null, 'url' => null];
     }
 
-    $candidate = trim(substr($trimmed, $pos + strlen($marker)));
+    $candidate = trim(substr($trimmed, $pos + strlen($usedMarker)));
     if (str_ends_with($candidate, '.')) {
         $candidate = substr($candidate, 0, -1);
     }
@@ -201,6 +218,14 @@ function happy_build_query_url(array $params): string
 
 function happy_status_label(string $status): string
 {
+    if (function_exists('happy_is_en') && happy_is_en()) {
+        return match ($status) {
+            'approved' => 'Approved',
+            'rejected' => 'Rejected',
+            'withdrawn' => 'Withdrawn',
+            default => 'Pending',
+        };
+    }
     return match ($status) {
         'approved' => 'Goedgekeurd',
         'rejected' => 'Afgewezen',

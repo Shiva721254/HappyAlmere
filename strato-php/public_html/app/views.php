@@ -9,8 +9,10 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
 {
     $cfg = happy_load_config();
     $user = happy_current_user();
+    $loc = happy_locale();
+    $isEn = $loc === 'en';
     $allowIndexing = (bool) ($cfg['allow_indexing'] ?? false) && empty($opts['noindex']);
-    $description = (string) ($opts['description'] ?? 'Ontdek lokale plekken, activiteiten, horeca, kringloop en diensten in alle stadsdelen van Almere — onafhankelijk, snel en zonder tracking.');
+    $description = (string) ($opts['description'] ?? t('default_meta_desc'));
     $robotsMeta = $allowIndexing ? 'index,follow' : 'noindex,nofollow';
     $portalOn = (bool) ($cfg['portal_enabled'] ?? true);
     $cssVer = @filemtime(__DIR__ . '/../assets/css/site.css') ?: 1;
@@ -18,9 +20,14 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
     if (empty($opts['noindex']) && !empty($opts['canonical_path']) && is_string($opts['canonical_path'])) {
         $canonicalUrl = rtrim((string) $cfg['site_url'], '/') . $opts['canonical_path'];
     }
+    $routeKey = isset($opts['route_key']) && is_string($opts['route_key']) ? $opts['route_key'] : null;
+    $routeSlug = isset($opts['route_slug']) && is_string($opts['route_slug']) ? $opts['route_slug'] : null;
+    $alternates = empty($opts['noindex']) ? happy_alternate_links($routeKey, $routeSlug) : [];
+    $otherLoc = $isEn ? 'nl' : 'en';
+    $switchHref = $alternates[$otherLoc] ?? (($cfg['alternate_urls'][$otherLoc] ?? '') ?: null);
     ?>
 <!doctype html>
-<html lang="nl">
+<html lang="<?= e($loc) ?>">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -30,8 +37,15 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
     <link rel="canonical" href="<?= e($canonicalUrl) ?>">
     <meta property="og:url" content="<?= e($canonicalUrl) ?>">
     <?php endif; ?>
+    <?php foreach ($alternates as $langCode => $altHref): ?>
+    <link rel="alternate" hreflang="<?= e($langCode) ?>" href="<?= e($altHref) ?>">
+    <?php endforeach; ?>
+    <?php if (!empty($alternates['nl'])): ?>
+    <link rel="alternate" hreflang="x-default" href="<?= e($alternates['nl']) ?>">
+    <?php endif; ?>
     <meta property="og:site_name" content="HappyAlmere">
-    <meta property="og:locale" content="nl_NL">
+    <meta property="og:locale" content="<?= $isEn ? 'en_US' : 'nl_NL' ?>">
+    <meta property="og:locale:alternate" content="<?= $isEn ? 'nl_NL' : 'en_US' ?>">
     <meta property="og:type" content="website">
     <meta property="og:title" content="<?= e($title) ?> | HappyAlmere">
     <meta property="og:description" content="<?= e($description) ?>">
@@ -40,25 +54,28 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
     <link rel="stylesheet" href="/assets/css/site.css?v=<?= (int) $cssVer ?>">
 </head>
 <body>
-    <a class="skip" href="#main">Direct naar inhoud</a>
+    <a class="skip" href="#main"><?= e(t('skip_to_content')) ?></a>
     <header class="header">
         <div class="wrap nav">
             <a class="brand" href="/">happy<span>almere.</span></a>
-            <nav aria-label="Hoofdnavigatie">
-                <a href="/?category=activiteiten">Ontdekken</a>
-                <a href="/?category=besparen">Besparen</a>
-                <a href="/?category=diensten">Diensten</a>
-                <a class="nav-cta" href="/ondernemers">Ondernemers</a>
+            <nav aria-label="<?= e(t('nav_label')) ?>">
+                <a href="/?category=activiteiten"><?= e(t('nav_discover')) ?></a>
+                <a href="/?category=besparen"><?= e(t('nav_savings')) ?></a>
+                <a href="/?category=diensten"><?= e(t('nav_services')) ?></a>
+                <a class="nav-cta" href="<?= e(happy_route_path('business')) ?>"><?= e(t('nav_business')) ?></a>
                 <?php if ($portalOn): ?>
                     <?php if ($user !== null): ?>
-                        <a href="/portal">Portaal</a>
+                        <a href="/portal"><?= e(t('nav_portal')) ?></a>
                         <?php if ($user['role'] === 'admin'): ?>
-                            <a href="/admin/moderatie">Moderatie</a>
+                            <a href="/admin/moderatie"><?= e(t('nav_moderation')) ?></a>
                         <?php endif; ?>
-                        <a class="nav-account" href="/account">Mijn account</a>
+                        <a class="nav-account" href="/account"><?= e(t('nav_account')) ?></a>
                     <?php else: ?>
-                        <a class="nav-account" href="/account/login">Inloggen</a>
+                        <a class="nav-account" href="/account/login"><?= e(t('nav_login')) ?></a>
                     <?php endif; ?>
+                <?php endif; ?>
+                <?php if ($switchHref !== null): ?>
+                    <a class="nav-lang" href="<?= e($switchHref) ?>" hreflang="<?= e($otherLoc) ?>" aria-label="<?= e(t('lang_switch_aria')) ?>"><?= e(t('lang_switch_label')) ?></a>
                 <?php endif; ?>
             </nav>
         </div>
@@ -70,12 +87,12 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
         <div class="wrap footer">
             <div class="footer-brand">
                 <strong>HappyAlmere</strong>
-                <span class="footer-meta">Onafhankelijke stadsgids · Almere</span>
+                <span class="footer-meta"><?= e(t('site_tagline')) ?></span>
             </div>
             <div class="footer-links">
-                <a href="/over">Over HappyAlmere</a>
-                <a href="/ondernemers">Voor ondernemers</a>
-                <a href="/privacy">Privacy</a>
+                <a href="<?= e(happy_route_path('about')) ?>"><?= e(t('footer_about')) ?></a>
+                <a href="<?= e(happy_route_path('business')) ?>"><?= e(t('footer_business')) ?></a>
+                <a href="/privacy"><?= e(t('footer_privacy')) ?></a>
             </div>
         </div>
     </footer>
@@ -86,7 +103,8 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
 
 function render_card_html(array $item): string
 {
-    $src = happy_extract_source($item['description'] ?? '');
+    $locItem = happy_localized_entry($item);
+    $src = happy_extract_source($locItem['description'] ?? '');
     $artClass = happy_category_art_class($item['category'] ?? '');
     $catLabel = happy_category_display_name($item['category'] ?? '');
     $iconKey = happy_resolve_icon_key($item);
@@ -103,12 +121,12 @@ function render_card_html(array $item): string
     <div class="card-body">
         <div class="card-meta">
             <p class="eyebrow"><?= e($item['district']) ?> · <?= e($catLabel) ?></p>
-            <span class="card-badge"><?= e($src['domain'] ?? 'Lokaal') ?></span>
+            <span class="card-badge"><?= e($src['domain'] ?? t('card_local')) ?></span>
         </div>
-        <h3><a class="card-link" href="<?= e($detailUrl) ?>"><?= e($item['title']) ?></a></h3>
+        <h3><a class="card-link" href="<?= e($detailUrl) ?>"><?= e($locItem['title']) ?></a></h3>
         <p><?= e($src['clean']) ?></p>
         <div class="card-footer">
-            <a class="card-more" href="<?= e($detailUrl) ?>">Bekijk details →</a>
+            <a class="card-more" href="<?= e($detailUrl) ?>"><?= e(t('card_more')) ?></a>
         </div>
     </div>
 </article>
@@ -121,23 +139,23 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
     $hasFilter = ($category !== null && $category !== '') || ($district !== null && $district !== '') || ($query !== null && $query !== '');
     $count = count($items);
     $catButtons = [
-        'activiteiten' => '☀ Activiteiten',
-        'besparen' => '€ Besparen',
-        'eten' => '♨ Eten & drinken',
-        'diensten' => '⌂ Diensten',
-        'winkelen' => '◇ Winkelen',
+        'activiteiten' => '☀ ' . happy_category_display_name('activiteiten'),
+        'besparen' => '€ ' . happy_category_display_name('besparen'),
+        'eten' => '♨ ' . happy_category_display_name('eten'),
+        'diensten' => '⌂ ' . happy_category_display_name('diensten'),
+        'winkelen' => '◇ ' . happy_category_display_name('winkelen'),
     ];
-    $quickTerms = ['wandelen', 'kringloop', 'theater', 'lunch', 'bibliotheek', 'zwemmen'];
+    $quickTerms = happy_quick_search_terms();
 
     ob_start();
     ?>
 <section class="hero">
     <div class="wrap hero-inner">
-        <p class="eyebrow">JOUW STAD. JOUW BUURT.</p>
-        <h1>Haal meer uit<br>jouw Almere.</h1>
-        <p class="hero-lead">Ontdek lokale plekken, activiteiten en diensten dichtbij huis.</p>
+        <p class="eyebrow"><?= e(t('hero_eyebrow')) ?></p>
+        <h1><?= e(t('hero_h1_line1')) ?><br><?= e(t('hero_h1_line2')) ?></h1>
+        <p class="hero-lead"><?= e(t('hero_lead')) ?></p>
         <form method="get" action="/" class="search" role="search">
-            <label for="q">Wat zoek je vandaag?</label>
+            <label for="q"><?= e(t('search_label')) ?></label>
             <?php if ($category !== null && $category !== ''): ?>
                 <input type="hidden" name="category" value="<?= e($category) ?>">
             <?php endif; ?>
@@ -146,13 +164,13 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
             <?php endif; ?>
             <div class="search-controls">
                 <input id="q" name="q" maxlength="100" value="<?= e($query) ?>"
-                       aria-describedby="search-help" placeholder="Bijvoorbeeld: familie, lunch, kringloop, theater">
-                <button type="submit">Zoeken</button>
+                       aria-describedby="search-help" placeholder="<?= e(t('search_placeholder')) ?>">
+                <button type="submit"><?= e(t('search_btn')) ?></button>
             </div>
-            <p id="search-help">Voer geen persoonsgegevens in.</p>
+            <p id="search-help"><?= e(t('search_help')) ?></p>
         </form>
-        <div class="quick-searches" aria-label="Populaire zoektermen">
-            <span class="quick-label">Populair:</span>
+        <div class="quick-searches" aria-label="<?= e(t('quick_label')) ?>">
+            <span class="quick-label"><?= e(t('quick_label')) ?></span>
             <?php foreach ($quickTerms as $term): ?>
                 <a href="/?q=<?= rawurlencode($term) ?>"><?= e($term) ?></a>
             <?php endforeach; ?>
@@ -162,9 +180,9 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
 
 <section class="wrap section section-categories">
     <div class="section-head">
-        <h2>Waar heb je zin in?</h2>
+        <h2><?= e(t('section_mood')) ?></h2>
         <?php if ($hasFilter): ?>
-            <a class="reset-link" href="/">Filter wissen</a>
+            <a class="reset-link" href="/"><?= e(t('filter_clear')) ?></a>
         <?php endif; ?>
     </div>
     <div class="categories">
@@ -172,13 +190,13 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
             <a class="<?= $category === $slug ? 'is-active' : '' ?>"
                href="<?= e(happy_build_query_url(['category' => $slug, 'district' => $district, 'q' => $query])) ?>"><?= e($label) ?></a>
         <?php endforeach; ?>
-        <a class="<?= !$hasFilter ? 'is-active' : '' ?>" href="/">Alles bekijken</a>
+        <a class="<?= !$hasFilter ? 'is-active' : '' ?>" href="/"><?= e(t('cat_all')) ?></a>
     </div>
     <?php if (count($districts) > 1): ?>
-        <div class="districts" role="region" aria-label="Filter op stadsdeel">
-            <span class="districts-label">Stadsdeel:</span>
+        <div class="districts" role="region" aria-label="<?= e(t('district_label')) ?>">
+            <span class="districts-label"><?= e(t('district_label')) ?></span>
             <a class="<?= ($district === null || $district === '') ? 'is-active' : '' ?>"
-               href="<?= e(happy_build_query_url(['category' => $category, 'q' => $query])) ?>">Alle wijken</a>
+               href="<?= e(happy_build_query_url(['category' => $category, 'q' => $query])) ?>"><?= e(t('district_all')) ?></a>
             <?php foreach ($districts as $d): ?>
                 <a class="<?= ($district !== null && strcasecmp($district, $d) === 0) ? 'is-active' : '' ?>"
                    href="<?= e(happy_build_query_url(['category' => $category, 'district' => $d, 'q' => $query])) ?>"><?= e($d) ?></a>
@@ -189,22 +207,22 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
 
 <section class="wrap section">
     <div class="section-head">
-        <h2>Ontdek jouw Almere</h2>
-        <span class="tag"><?= $count ?> <?= $count === 1 ? 'plek' : 'plekken' ?></span>
+        <h2><?= e(t('section_discover')) ?></h2>
+        <span class="tag"><?= $count ?> <?= e($count === 1 ? t('spot_singular') : t('spot_plural')) ?></span>
     </div>
-    <p class="muted provenance">Onafhankelijk lokaal overzicht voor Almere — zonder reclame of tracking.</p>
+    <p class="muted provenance"><?= e(t('provenance')) ?></p>
     <?php if (($category !== null && $category !== '') || ($district !== null && $district !== '')): ?>
         <div class="active-filter">
             <p>
                 <?php if ($category && $district): ?>
-                    Geselecteerd: <?= e(happy_category_display_name($category)) ?> · <?= e($district) ?>
+                    <?= e(t('selected_both', ['cat' => happy_category_display_name($category), 'dist' => $district])) ?>
                 <?php elseif ($category): ?>
-                    Geselecteerde categorie: <?= e(happy_category_display_name($category)) ?>
+                    <?= e(t('selected_cat', ['cat' => happy_category_display_name($category)])) ?>
                 <?php else: ?>
-                    Geselecteerd stadsdeel: <?= e($district) ?>
+                    <?= e(t('selected_dist', ['dist' => $district])) ?>
                 <?php endif; ?>
             </p>
-            <a href="/">Alles tonen</a>
+            <a href="/"><?= e(t('show_all')) ?></a>
         </div>
     <?php endif; ?>
     <div class="cards">
@@ -214,8 +232,8 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
     </div>
     <?php if ($count === 0): ?>
         <div class="empty-state">
-            <p>Geen resultaten. Probeer een andere zoekterm.</p>
-            <a class="button" href="/">Alle plekken bekijken</a>
+            <p><?= e(t('empty_search')) ?></p>
+            <a class="button" href="/"><?= e(t('view_all_spots')) ?></a>
         </div>
     <?php endif; ?>
 </section>
@@ -223,10 +241,10 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
 <section class="wrap section">
     <div class="business-banner">
         <div>
-            <h2>Ondernemer in Almere?</h2>
-            <p>Gratis lokale zichtbaarheid in alle stadsdelen — onafhankelijk en zonder advertenties.</p>
+            <h2><?= e(t('biz_banner_h2')) ?></h2>
+            <p><?= e(t('biz_banner_p')) ?></p>
         </div>
-        <a class="button" href="/ondernemers">Meer informatie</a>
+        <a class="button" href="<?= e(happy_route_path('business')) ?>"><?= e(t('biz_banner_cta')) ?></a>
     </div>
 </section>
     <?php
@@ -238,7 +256,8 @@ function view_detail(array $item, array $related, bool $isFavorite): string
     $cfg = happy_load_config();
     $portalOn = (bool) ($cfg['portal_enabled'] ?? true);
     $user = happy_current_user();
-    $src = happy_extract_source($item['description'] ?? '');
+    $locItem = happy_localized_entry($item);
+    $src = happy_extract_source($locItem['description'] ?? '');
     $artClass = happy_category_art_class($item['category'] ?? '');
     $catLabel = happy_category_display_name($item['category'] ?? '');
     $iconKey = happy_resolve_icon_key($item);
@@ -250,9 +269,9 @@ function view_detail(array $item, array $related, bool $isFavorite): string
     ob_start();
     ?>
 <section class="wrap section detail-page">
-    <nav class="detail-breadcrumb" aria-label="Broodkruimelpad" itemscope itemtype="https://schema.org/BreadcrumbList">
+    <nav class="detail-breadcrumb" aria-label="<?= e(t('breadcrumb_label')) ?>" itemscope itemtype="https://schema.org/BreadcrumbList">
         <span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem">
-            <a itemprop="item" href="/"><span itemprop="name">← Terug naar overzicht</span></a>
+            <a itemprop="item" href="/"><span itemprop="name"><?= e(t('breadcrumb_back')) ?></span></a>
             <meta itemprop="position" content="1">
         </span>
         <span aria-hidden="true">·</span>
@@ -277,7 +296,7 @@ function view_detail(array $item, array $related, bool $isFavorite): string
                 <a class="detail-pill" href="<?= e(happy_build_query_url(['district' => $item['district']])) ?>"><?= e($item['district']) ?></a>
                 <a class="detail-pill" href="<?= e(happy_build_query_url(['category' => $item['category']])) ?>"><?= e($catLabel) ?></a>
             </div>
-            <h1 itemprop="name"><?= e($item['title']) ?></h1>
+            <h1 itemprop="name"><?= e($locItem['title']) ?></h1>
             <p class="detail-description" itemprop="description"><?= e($src['clean']) ?></p>
             <div itemprop="address" itemscope itemtype="https://schema.org/PostalAddress">
                 <meta itemprop="addressLocality" content="Almere">
@@ -285,21 +304,21 @@ function view_detail(array $item, array $related, bool $isFavorite): string
                 <meta itemprop="addressCountry" content="NL">
             </div>
             <div class="detail-notice">
-                <p class="muted">Onafhankelijke lokale vermelding zonder betaalde plaatsing of tracking. Controleer altijd actuele openingstijden via de officiële bron.</p>
+                <p class="muted"><?= e(t('detail_notice')) ?></p>
                 <p class="detail-correction">
-                    Klopt er iets niet of ben je de eigenaar?
+                    <?= e(t('detail_correction_lead')) ?>
                     <?php if ($portalOn): ?>
-                        <a href="/portal/claim/<?= rawurlencode($slug) ?>">Claim of wijzig via het portaal</a> ·
+                        <a href="/portal/claim/<?= rawurlencode($slug) ?>"><?= e(t('detail_claim_link')) ?></a> ·
                     <?php endif; ?>
-                    <a href="/privacy#correctie">Meld een correctie of verwijdering →</a>
+                    <a href="/privacy#correctie"><?= e(t('detail_report_link')) ?></a>
                 </p>
             </div>
             <div class="detail-actions">
                 <?php if ($src['url'] !== null && $src['domain'] !== null): ?>
-                    <a class="button" itemprop="sameAs" href="<?= e($src['url']) ?>" target="_blank" rel="noopener noreferrer">Officiële website (<?= e($src['domain']) ?>) ↗</a>
-                    <a class="button-secondary" href="<?= e(happy_build_query_url(['district' => $item['district']])) ?>">Meer in <?= e($item['district']) ?></a>
+                    <a class="button" itemprop="sameAs" href="<?= e($src['url']) ?>" target="_blank" rel="noopener noreferrer"><?= e(t('detail_official_btn', ['domain' => $src['domain']])) ?></a>
+                    <a class="button-secondary" href="<?= e(happy_build_query_url(['district' => $item['district']])) ?>"><?= e(t('detail_more_in_dist', ['dist' => $item['district']])) ?></a>
                 <?php else: ?>
-                    <a class="button" href="<?= e(happy_build_query_url(['district' => $item['district']])) ?>">Meer in <?= e($item['district']) ?></a>
+                    <a class="button" href="<?= e(happy_build_query_url(['district' => $item['district']])) ?>"><?= e(t('detail_more_in_dist', ['dist' => $item['district']])) ?></a>
                 <?php endif; ?>
 
                 <?php if ($portalOn): ?>
@@ -308,14 +327,14 @@ function view_detail(array $item, array $related, bool $isFavorite): string
                             <input type="hidden" name="_csrf" value="<?= e(happy_csrf_token()) ?>">
                             <input type="hidden" name="returnUrl" value="/ontdek/<?= e($slug) ?>">
                             <button type="submit" class="btn-favorite <?= $isFavorite ? 'is-saved' : '' ?>">
-                                <?= $isFavorite ? '♥ Bewaard in favorieten' : '♡ Bewaar als favoriet' ?>
+                                <?= e($isFavorite ? t('detail_fav_saved') : t('detail_fav_save')) ?>
                             </button>
                         </form>
                     <?php else: ?>
-                        <a class="btn-favorite" href="/account/login?returnUrl=<?= rawurlencode('/ontdek/' . $slug) ?>">♡ Log in om te bewaren</a>
+                        <a class="btn-favorite" href="/account/login?returnUrl=<?= rawurlencode('/ontdek/' . $slug) ?>"><?= e(t('detail_fav_login')) ?></a>
                     <?php endif; ?>
                 <?php endif; ?>
-                <a class="reset-link" href="/">Alle plekken in Almere</a>
+                <a class="reset-link" href="/"><?= e(t('detail_all_spots')) ?></a>
             </div>
         </div>
     </article>
@@ -324,8 +343,8 @@ function view_detail(array $item, array $related, bool $isFavorite): string
 <?php if (count($related) > 0): ?>
 <section class="wrap section">
     <div class="section-head">
-        <h2>Meer in <?= e($catLabel) ?></h2>
-        <a class="reset-link" href="<?= e(happy_build_query_url(['category' => $item['category']])) ?>">Bekijk alles</a>
+        <h2><?= e(t('detail_related_h2', ['cat' => $catLabel])) ?></h2>
+        <a class="reset-link" href="<?= e(happy_build_query_url(['category' => $item['category']])) ?>"><?= e(t('detail_view_all')) ?></a>
     </div>
     <div class="cards detail-related">
         <?php foreach ($related as $rel): ?>
@@ -340,6 +359,37 @@ function view_detail(array $item, array $related, bool $isFavorite): string
 
 function view_over(): string
 {
+    if (happy_is_en()) {
+        return <<<'HTML'
+<section class="wrap section prose">
+    <p class="eyebrow page-eyebrow">About us</p>
+    <h1>About HappyAlmere</h1>
+    <p class="lead">HappyAlmere is an independent, calm city guide for everyone living, working, or visiting Almere — including internationals and expats. Without ads, tracking, or clutter, you can browse trusted local spots by category and neighborhood.</p>
+    <div class="info-grid">
+        <article class="info-card">
+            <h2>Covering every district</h2>
+            <p>From Almere Stad and Almere Haven to Buiten, Poort, Hout, and Oosterwold: we bring local places together so you can quickly discover what is nearby.</p>
+        </article>
+        <article class="info-card">
+            <h2>Independent and fair</h2>
+            <p>Listings are editorially curated in clear, neutral language. There are no paid top placements, hidden ads, or scraped directories.</p>
+        </article>
+        <article class="info-card">
+            <h2>Privacy from day one</h2>
+            <p>The site runs with zero tracking cookies, ad networks, or heavy JavaScript. That keeps HappyAlmere fast on every phone while respecting your privacy.</p>
+        </article>
+    </div>
+    <h2>How we keep listings accurate</h2>
+    <p>Local places evolve: opening hours shift, new initiatives open, and venues sometimes close. Always check the official website before visiting for up-to-date hours and prices.</p>
+    <p>Missing a great local spot in Almere, spotted an error, or want to update or remove a listing as an owner? Email us at <a href="mailto:info@happyalmere.nl">info@happyalmere.nl</a> or read our <a href="/privacy#correctie">correction &amp; privacy policy</a>.</p>
+    <div class="page-actions">
+        <a class="button" href="/">Explore Almere</a>
+        <a class="reset-link" href="/business">Information for businesses</a>
+    </div>
+</section>
+HTML;
+    }
+
     return <<<'HTML'
 <section class="wrap section prose">
     <p class="eyebrow page-eyebrow">Over ons</p>
@@ -374,6 +424,48 @@ function view_business(): string
 {
     $cfg = happy_load_config();
     $portalOn = (bool) ($cfg['portal_enabled'] ?? true);
+    if (happy_is_en()) {
+        $cta = $portalOn
+            ? '<a class="button" href="/portal/aanmelden">Submit your spot via portal</a><a class="button-secondary" href="/">Back to overview</a>'
+            : '<a class="button" href="/">Back to overview</a>';
+        return <<<HTML
+<section class="wrap section prose">
+    <p class="eyebrow page-eyebrow">Local businesses</p>
+    <h1>For businesses in Almere</h1>
+    <p class="lead">HappyAlmere helps Dutch and international residents quickly find local shops, dining, services, and community initiatives across every district of Almere — independently and without ad pressure.</p>
+    <div class="info-grid">
+        <article class="info-card">
+            <h2>Fair local discovery</h2>
+            <p>Visitors browse by category, district, and keyword. Listings appear on relevance without paid bidding or intrusive ads.</p>
+        </article>
+        <article class="info-card">
+            <h2>Free updates or removal</h2>
+            <p>Need to update or remove your listing? Email <a href="mailto:info@happyalmere.nl">info@happyalmere.nl</a> or submit a request directly through the portal.</p>
+        </article>
+        <article class="info-card">
+            <h2>No subscriptions or spam</h2>
+            <p>Editorial listings are completely free with no automatic contracts or hidden fees.</p>
+        </article>
+    </div>
+    <h2>Frequently asked questions</h2>
+    <div class="faq-list">
+        <article class="faq-item">
+            <h3>Does a listing on HappyAlmere cost money?</h3>
+            <p>No. Editorial listings are completely free with no strings attached.</p>
+        </article>
+        <article class="faq-item">
+            <h3>How do I submit a new spot or edit?</h3>
+            <p>Create a free account and submit your place via the business portal, or email <a href="mailto:info@happyalmere.nl">info@happyalmere.nl</a>.</p>
+        </article>
+    </div>
+    <div class="page-actions">
+        {$cta}
+        <a class="reset-link" href="/privacy#correctie">Correction &amp; privacy policy</a>
+    </div>
+</section>
+HTML;
+    }
+
     $cta = $portalOn
         ? '<a class="button" href="/portal/aanmelden">Plek aanmelden via portaal</a><a class="button-secondary" href="/">Terug naar overzicht</a>'
         : '<a class="button" href="/">Terug naar overzicht</a>';
@@ -422,6 +514,41 @@ HTML;
 
 function view_privacy(): string
 {
+    if (happy_is_en()) {
+        return <<<'HTML'
+<section class="wrap section prose">
+    <p class="eyebrow page-eyebrow">Privacy &amp; transparency</p>
+    <h1>Privacy and data protection</h1>
+    <p class="lead">HappyAlmere is built on data minimization: we collect as little data as possible, set zero tracking cookies, and never sell personal data.</p>
+    <div class="info-grid">
+        <article class="info-card">
+            <h2>No tracking or ads</h2>
+            <p>This website uses zero advertising cookies, third-party analytics trackers, or external scripts. Only when you sign in do we set a strictly necessary session cookie.</p>
+        </article>
+        <article class="info-card">
+            <h2>Searching on HappyAlmere</h2>
+            <p>Search terms, categories, and districts are processed on the server to display matching spots. Please do not enter personal data into the search field.</p>
+        </article>
+        <article class="info-card">
+            <h2>Security &amp; your account</h2>
+            <p>Passwords are stored securely hashed. You can permanently delete your account and all saved favorites anytime from My Account.</p>
+        </article>
+    </div>
+    <h2>Your GDPR rights</h2>
+    <p>Under the General Data Protection Regulation (GDPR / AVG), you have the right to access, rectify, object to, and erase personal data relating to you or your organization. Contact <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a> for privacy questions.</p>
+    <section id="correctie" class="correction-box">
+        <h2>Request a correction or removal</h2>
+        <p>Are you the owner or representative of a listed place in Almere, is a description outdated, or would you like a listing removed? Email <a href="mailto:info@happyalmere.nl">info@happyalmere.nl</a> with the name or URL of the listing.</p>
+        <p class="muted">We process corrections and removal requests free of charge, typically within 5 business days.</p>
+    </section>
+    <div class="page-actions">
+        <a class="button" href="/">Back to overview</a>
+        <a class="reset-link" href="/about">About HappyAlmere</a>
+    </div>
+</section>
+HTML;
+    }
+
     return <<<'HTML'
 <section class="wrap section prose">
     <p class="eyebrow page-eyebrow">Privacy &amp; transparantie</p>
@@ -458,16 +585,23 @@ HTML;
 
 function view_not_found(): string
 {
-    return <<<'HTML'
+    $eyebrow = e(t('not_found_eyebrow'));
+    $h1 = e(t('not_found_h1'));
+    $p = e(t('not_found_p'));
+    $cta = e(t('not_found_cta'));
+    $act = e(t('not_found_act'));
+    $about = e(t('footer_about'));
+    $aboutPath = e(happy_route_path('about'));
+    return <<<HTML
 <section class="wrap section">
     <div class="not-found-card">
-        <p class="eyebrow page-eyebrow">404 · Pagina niet gevonden</p>
-        <h1>Deze pagina bestaat niet (meer)</h1>
-        <p class="muted">De pagina of plek die je zocht is verplaatst, verwijderd of het adres bevat een typfout. Je kunt direct terug naar het overzicht van Almere.</p>
+        <p class="eyebrow page-eyebrow">{$eyebrow}</p>
+        <h1>{$h1}</h1>
+        <p class="muted">{$p}</p>
         <div class="page-actions">
-            <a class="button" href="/">Terug naar HappyAlmere</a>
-            <a class="reset-link" href="/?category=activiteiten">Activiteiten bekijken</a>
-            <a class="reset-link" href="/over">Over HappyAlmere</a>
+            <a class="button" href="/">{$cta}</a>
+            <a class="reset-link" href="/?category=activiteiten">{$act}</a>
+            <a class="reset-link" href="{$aboutPath}">{$about}</a>
         </div>
     </div>
 </section>
@@ -476,15 +610,20 @@ HTML;
 
 function view_access_denied(): string
 {
-    return <<<'HTML'
+    $eyebrow = e(t('forbidden_eyebrow'));
+    $h1 = e(t('forbidden_h1'));
+    $p = e(t('forbidden_p'));
+    $cta = e(t('not_found_cta'));
+    $acct = e(t('forbidden_account'));
+    return <<<HTML
 <section class="wrap section">
     <div class="not-found-card">
-        <p class="eyebrow page-eyebrow">403 · Geen toegang</p>
-        <h1>Je hebt geen rechten voor deze pagina</h1>
-        <p class="muted">Deze pagina is alleen toegankelijk voor beheerders van HappyAlmere.</p>
+        <p class="eyebrow page-eyebrow">{$eyebrow}</p>
+        <h1>{$h1}</h1>
+        <p class="muted">{$p}</p>
         <div class="page-actions">
-            <a class="button" href="/">Terug naar HappyAlmere</a>
-            <a class="reset-link" href="/account">Naar mijn account</a>
+            <a class="button" href="/">{$cta}</a>
+            <a class="reset-link" href="/account">{$acct}</a>
         </div>
     </div>
 </section>
@@ -498,26 +637,26 @@ function view_login(?string $error, ?string $status, string $email, string $retu
     ?>
 <section class="wrap section">
     <div class="auth-card">
-        <p class="eyebrow page-eyebrow">Mijn HappyAlmere</p>
-        <h1>Inloggen</h1>
-        <p class="muted">Bewaar je favoriete plekken in Almere of meld je eigen locatie aan via het ondernemersportaal.</p>
+        <p class="eyebrow page-eyebrow"><?= e(t('login_eyebrow')) ?></p>
+        <h1><?= e(t('login_title')) ?></h1>
+        <p class="muted"><?= e(t('login_lead')) ?></p>
         <?php if ($status): ?><div class="alert-success" role="status"><?= e($status) ?></div><?php endif; ?>
         <?php if ($error): ?><div class="alert-error" role="alert"><?= e($error) ?></div><?php endif; ?>
         <form method="post" action="/account/login" class="stack-form">
             <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
             <input type="hidden" name="returnUrl" value="<?= e($returnUrl) ?>">
             <div class="form-field">
-                <label for="email">E-mailadres</label>
+                <label for="email"><?= e(t('field_email')) ?></label>
                 <input id="email" name="email" type="email" required autocomplete="email" maxlength="190" value="<?= e($email) ?>">
             </div>
             <div class="form-field">
-                <label for="passphrase">Wachtwoord</label>
+                <label for="passphrase"><?= e(t('field_password')) ?></label>
                 <input id="passphrase" name="passphrase" type="password" required autocomplete="current-password" maxlength="128">
             </div>
-            <button type="submit" class="button">Inloggen</button>
+            <button type="submit" class="button"><?= e(t('login_title')) ?></button>
         </form>
         <div class="page-actions">
-            <a class="reset-link" href="/account/register?returnUrl=<?= rawurlencode($returnUrl) ?>">Nog geen account? Gratis registreren →</a>
+            <a class="reset-link" href="/account/register?returnUrl=<?= rawurlencode($returnUrl) ?>"><?= e(t('login_register_link')) ?></a>
         </div>
     </div>
 </section>
@@ -532,30 +671,30 @@ function view_register(?string $error, string $email, string $returnUrl): string
     ?>
 <section class="wrap section">
     <div class="auth-card">
-        <p class="eyebrow page-eyebrow">Gratis account</p>
-        <h1>Account aanmaken</h1>
-        <p class="muted">We vragen alleen je e-mailadres en een sterk wachtwoord. Geen spam, geen tracking, en je kunt je account op elk moment volledig verwijderen.</p>
+        <p class="eyebrow page-eyebrow"><?= e(t('register_eyebrow')) ?></p>
+        <h1><?= e(t('register_title')) ?></h1>
+        <p class="muted"><?= e(t('register_lead')) ?></p>
         <?php if ($error): ?><div class="alert-error" role="alert"><?= e($error) ?></div><?php endif; ?>
         <form method="post" action="/account/register" class="stack-form">
             <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
             <input type="hidden" name="returnUrl" value="<?= e($returnUrl) ?>">
             <div class="form-field">
-                <label for="email">E-mailadres</label>
+                <label for="email"><?= e(t('field_email')) ?></label>
                 <input id="email" name="email" type="email" required autocomplete="email" maxlength="190" value="<?= e($email) ?>">
             </div>
             <div class="form-field">
-                <label for="passphrase">Wachtwoord</label>
+                <label for="passphrase"><?= e(t('field_password')) ?></label>
                 <input id="passphrase" name="passphrase" type="password" required autocomplete="new-password" minlength="12" maxlength="128">
-                <span class="field-hint">Minimaal 12 tekens met hoofdletter, kleine letter en cijfer.</span>
+                <span class="field-hint"><?= e(t('password_hint')) ?></span>
             </div>
             <div class="form-field">
-                <label for="confirmPassphrase">Bevestig wachtwoord</label>
+                <label for="confirmPassphrase"><?= e(t('field_confirm_password')) ?></label>
                 <input id="confirmPassphrase" name="confirmPassphrase" type="password" required autocomplete="new-password" minlength="12" maxlength="128">
             </div>
-            <button type="submit" class="button">Account aanmaken</button>
+            <button type="submit" class="button"><?= e(t('register_title')) ?></button>
         </form>
         <div class="page-actions">
-            <a class="reset-link" href="/account/login?returnUrl=<?= rawurlencode($returnUrl) ?>">Al een account? Inloggen →</a>
+            <a class="reset-link" href="/account/login?returnUrl=<?= rawurlencode($returnUrl) ?>"><?= e(t('register_login_link')) ?></a>
         </div>
     </div>
 </section>
@@ -572,20 +711,20 @@ function view_account(array $user, array $favorites, ?string $status, ?string $e
 <section class="wrap section">
     <div class="account-header">
         <div>
-            <p class="eyebrow page-eyebrow">Ingelogd als <?= $user['role'] === 'admin' ? 'Beheerder' : 'Inwoner / Ondernemer' ?></p>
-            <h1>Mijn HappyAlmere</h1>
+            <p class="eyebrow page-eyebrow"><?= e($user['role'] === 'admin' ? t('account_role_admin') : t('account_role_user')) ?></p>
+            <h1><?= e(t('login_eyebrow')) ?></h1>
             <p class="muted"><?= e($user['email']) ?></p>
         </div>
         <div class="page-actions">
-            <a class="button" href="/portal">Ondernemersportaal</a>
+            <a class="button" href="/portal"><?= e(t('portal_title')) ?></a>
             <?php if ($user['role'] === 'admin'): ?>
-                <a class="button-secondary" href="/admin/moderatie">Moderatie-wachtrij</a>
-                <a class="button-secondary" href="/admin/plekken">Beheer plekken</a>
+                <a class="button-secondary" href="/admin/moderatie"><?= e(t('account_mod_queue')) ?></a>
+                <a class="button-secondary" href="/admin/plekken"><?= e(t('account_manage_spots')) ?></a>
             <?php endif; ?>
-            <a class="button-secondary" href="/">Ontdek Almere</a>
+            <a class="button-secondary" href="/"><?= e(t('section_discover')) ?></a>
             <form method="post" action="/account/logout" class="inline-form">
                 <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
-                <button type="submit" class="button-secondary">Uitloggen</button>
+                <button type="submit" class="button-secondary"><?= e(t('account_logout')) ?></button>
             </form>
         </div>
     </div>
@@ -595,13 +734,13 @@ function view_account(array $user, array $favorites, ?string $status, ?string $e
 
     <section class="section">
         <div class="section-head">
-            <h2>Mijn bewaarde plekken</h2>
-            <span class="tag"><?= $favCount ?> <?= $favCount === 1 ? 'favoriet' : 'favorieten' ?></span>
+            <h2><?= e(t('account_fav_h2')) ?></h2>
+            <span class="tag"><?= $favCount ?></span>
         </div>
         <?php if ($favCount === 0): ?>
             <div class="empty-state">
-                <p>Je hebt nog geen plekken in Almere bewaard.</p>
-                <a class="button" href="/">Ontdek plekken in Almere</a>
+                <p><?= e(t('account_fav_empty')) ?></p>
+                <a class="button" href="/"><?= e(t('account_fav_cta')) ?></a>
             </div>
         <?php else: ?>
             <div class="cards detail-related">
@@ -611,7 +750,7 @@ function view_account(array $user, array $favorites, ?string $status, ?string $e
                         <form method="post" action="/account/favoriet/<?= rawurlencode($item['slug']) ?>" class="favorite-remove-form">
                             <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
                             <input type="hidden" name="returnUrl" value="/account">
-                            <button type="submit" class="link-button">Verwijder uit favorieten</button>
+                            <button type="submit" class="link-button"><?= e(t('account_fav_remove')) ?></button>
                         </form>
                     </div>
                 <?php endforeach; ?>
@@ -621,36 +760,36 @@ function view_account(array $user, array $favorites, ?string $status, ?string $e
 
     <div class="account-grid">
         <article class="info-card">
-            <h2>Wachtwoord wijzigen</h2>
+            <h2><?= e(t('account_pw_h2')) ?></h2>
             <form method="post" action="/account/wachtwoord" class="stack-form">
                 <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
                 <div class="form-field">
-                    <label for="cur-pass">Huidig wachtwoord</label>
+                    <label for="cur-pass"><?= e(t('account_pw_cur')) ?></label>
                     <input id="cur-pass" name="currentPassphrase" type="password" required autocomplete="current-password" maxlength="128">
                 </div>
                 <div class="form-field">
-                    <label for="new-pass">Nieuw wachtwoord</label>
+                    <label for="new-pass"><?= e(t('account_pw_new')) ?></label>
                     <input id="new-pass" name="newPassphrase" type="password" required autocomplete="new-password" minlength="12" maxlength="128">
-                    <span class="field-hint">Minimaal 12 tekens met hoofdletter, kleine letter en cijfer.</span>
+                    <span class="field-hint"><?= e(t('password_hint')) ?></span>
                 </div>
                 <div class="form-field">
-                    <label for="cnf-pass">Bevestig nieuw wachtwoord</label>
+                    <label for="cnf-pass"><?= e(t('account_pw_cnf')) ?></label>
                     <input id="cnf-pass" name="confirmPassphrase" type="password" required autocomplete="new-password" minlength="12" maxlength="128">
                 </div>
-                <button type="submit" class="button">Wachtwoord opslaan</button>
+                <button type="submit" class="button"><?= e(t('account_pw_save')) ?></button>
             </form>
         </article>
 
         <article class="info-card danger-box">
-            <h2>Account verwijderen (AVG / GDPR)</h2>
-            <p class="muted">Wil je stoppen met HappyAlmere? Hiermee verwijder je direct je account en al je opgeslagen favorieten. Dit kan niet ongedaan worden gemaakt.</p>
+            <h2><?= e(t('account_del_h2')) ?></h2>
+            <p class="muted"><?= e(t('account_del_p')) ?></p>
             <form method="post" action="/account/verwijderen" class="stack-form">
                 <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
                 <div class="form-field">
-                    <label for="del-pass">Bevestig met je wachtwoord</label>
+                    <label for="del-pass"><?= e(t('account_del_label')) ?></label>
                     <input id="del-pass" name="confirmPassphrase" type="password" required autocomplete="current-password" maxlength="128">
                 </div>
-                <button type="submit" class="button-danger">Definitief verwijderen</button>
+                <button type="submit" class="button-danger"><?= e(t('account_del_btn')) ?></button>
             </form>
         </article>
     </div>
@@ -1088,6 +1227,14 @@ function view_admin_entry_form(?int $entryId, array $input, ?string $error): str
                 <label for="description">Feitelijke Nederlandse beschrijving</label>
                 <textarea id="description" name="description" required minlength="20" maxlength="800"><?= e($input['description'] ?? '') ?></textarea>
                 <span class="field-hint">Zonder "Bron: ..." — vul het officiële domein apart in hieronder.</span>
+            </div>
+            <div class="form-field">
+                <label for="titleEn">Engelse titel (optioneel voor happyalmere.com)</label>
+                <input id="titleEn" name="titleEn" type="text" maxlength="180" placeholder="Laat leeg om de Nederlandse naam te gebruiken" value="<?= e($input['titleEn'] ?? '') ?>">
+            </div>
+            <div class="form-field">
+                <label for="descriptionEn">Engelse beschrijving (optioneel voor happyalmere.com)</label>
+                <textarea id="descriptionEn" name="descriptionEn" maxlength="800" placeholder="Factual English summary (without Source: ...)"><?= e($input['descriptionEn'] ?? '') ?></textarea>
             </div>
             <div class="form-field">
                 <label for="officialDomain">Officiële website (optioneel, alleen domeinnaam)</label>

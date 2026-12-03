@@ -880,6 +880,22 @@ nav a.nav-account:hover {
     text-decoration: none;
 }
 
+nav a.nav-lang {
+    border: 1px solid var(--line);
+    color: var(--muted);
+    padding: 0.25rem 0.55rem;
+    border-radius: 0.45rem;
+    font-size: 0.82rem;
+    font-weight: 750;
+    letter-spacing: 0.04em;
+}
+
+nav a.nav-lang:hover {
+    border-color: var(--green);
+    color: var(--ink);
+    text-decoration: none;
+}
+
 .auth-card {
     background: #fffdf8;
     border: 1px solid #eadfce;
