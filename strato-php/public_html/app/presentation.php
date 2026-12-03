@@ -122,6 +122,42 @@ function happy_extract_source(?string $description): array
     ];
 }
 
+function happy_osm_directions_url(array $item): string
+{
+    $parts = [];
+    $street = trim((string) ($item['street_address'] ?? ''));
+    $postal = trim((string) ($item['postal_code'] ?? ''));
+    if ($street !== '') {
+        $parts[] = $street;
+        if ($postal !== '') {
+            $parts[] = $postal;
+        }
+    } else {
+        $parts[] = trim((string) ($item['title'] ?? ''));
+    }
+    $parts[] = 'Almere';
+    $parts[] = 'Netherlands';
+    return 'https://www.openstreetmap.org/search?query=' . rawurlencode(implode(', ', array_filter($parts)));
+}
+
+function happy_valid_tip_types(): array
+{
+    if (happy_is_en()) {
+        return [
+            'hours' => 'Address or opening hours changed',
+            'website' => 'Official website link is outdated',
+            'closed' => 'Place is permanently closed',
+            'update' => 'General improvement or correction',
+        ];
+    }
+    return [
+        'hours' => 'Adres of openingstijden gewijzigd',
+        'website' => 'Officiële website klopt niet meer',
+        'closed' => 'Plek is permanent gesloten',
+        'update' => 'Algemene verbetering of aanvulling',
+    ];
+}
+
 function happy_resolve_icon_key(array $item): string
 {
     $text = mb_strtolower(

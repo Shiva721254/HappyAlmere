@@ -153,10 +153,16 @@ try {
         $rawQ = isset($_GET['q']) ? trim((string) $_GET['q']) : null;
         $query = ($rawQ !== null && $rawQ !== '') ? mb_substr($rawQ, 0, 100, 'UTF-8') : null;
 
-        $districts = repo_list_districts($pdo);
-        $items = repo_search_entries($pdo, $category, $district, $query);
+        $flags = [
+            'free' => !empty($_GET['free']),
+            'family' => !empty($_GET['family']),
+            'accessible' => !empty($_GET['accessible']),
+        ];
 
-        render_layout(t('home_title'), view_home($items, $districts, $category, $district, $query), [
+        $districts = repo_list_districts($pdo);
+        $items = repo_search_entries($pdo, $category, $district, $query, $flags);
+
+        render_layout(t('home_title'), view_home($items, $districts, $category, $district, $query, $flags), [
             'canonical_path' => '/',
             'route_key' => 'home',
         ]);
@@ -178,14 +184,43 @@ try {
         $isFavorite = ($user !== null) && repo_is_favorite($pdo, (int) $user['id'], $slug);
         $locItem = happy_localized_entry($item);
         $src = happy_extract_source($locItem['description'] ?? '');
+        $tipStatus = isset($_GET['tip']) ? (string) $_GET['tip'] : null;
 
-        render_layout((string) $locItem['title'], view_detail($item, $related, $isFavorite), [
+        render_layout((string) $locItem['title'], view_detail($item, $related, $isFavorite, $tipStatus), [
             'description' => $src['clean'],
             'canonical_path' => '/ontdek/' . rawurlencode($slug),
             'route_key' => 'detail',
             'route_slug' => $slug,
         ]);
         exit;
+    }
+
+    // 5a0. Anonymous Quick Community Correction Tip: POST /ontdek/{slug}/tip (zero cookies, zero PII, rate-limited)
+    if (preg_match('#^/ontdek/([a-z0-9-]+)/tip$#i', $path, $m) && $method === 'POST') {
+        $slug = strtolower($m[1]);
+        $item = repo_find_entry_by_slug($pdo, $slug);
+        if ($item === null) {
+            send_404();
+        }
+        $honeypot = trim((string) ($_POST['website'] ?? ''));
+        if ($honeypot !== '') {
+            happy_redirect('/ontdek/' . $slug . '?tip=ok');
+        }
+        $token = (string) ($_POST['_tip_token'] ?? '');
+        if (!happy_verify_public_tip_token($slug, $token)) {
+            happy_redirect('/ontdek/' . $slug . '?tip=invalid');
+        }
+        if (!happy_rate_limit_allow($pdo, 'quick_tip', 6, 600)) {
+            http_response_code(429);
+            happy_redirect('/ontdek/' . $slug . '?tip=limit');
+        }
+        $tipType = strtolower(trim((string) ($_POST['tipType'] ?? 'update')));
+        $msg = trim((string) ($_POST['tipMessage'] ?? ''));
+        if (mb_strlen($msg, 'UTF-8') < 10 || mb_strlen($msg, 'UTF-8') > 600) {
+            happy_redirect('/ontdek/' . $slug . '?tip=short');
+        }
+        repo_create_correction_tip($pdo, $slug, $tipType, $msg);
+        happy_redirect('/ontdek/' . $slug . '?tip=ok');
     }
 
     // 5a. Safe Allowlisted Outbound Click Redirect (/go/{slug} — cookieless aggregate counter)
@@ -727,8 +762,9 @@ try {
         if ($path === '/admin/moderatie' && $method === 'GET') {
             $pendingSubs = repo_pending_submissions($pdo);
             $pendingClaims = repo_pending_claims($pdo);
+            $pendingTips = repo_pending_correction_tips($pdo);
             $audit = repo_recent_audit_events($pdo, 30);
-            render_layout('Redactionele moderatie', view_admin_moderation($pendingSubs, $pendingClaims, $audit, happy_flash_get('status')), ['noindex' => true]);
+            render_layout('Redactionele moderatie', view_admin_moderation($pendingSubs, $pendingClaims, $pendingTips, $audit, happy_flash_get('status')), ['noindex' => true]);
             exit;
         }
 
@@ -757,6 +793,16 @@ try {
             $decision = $m[2] === 'goedkeuren' ? 'approved' : 'rejected';
             if (repo_decide_claim($pdo, (int) $m[1], (int) $user['id'], $decision, $note)) {
                 happy_flash_set('status', $decision === 'approved' ? 'Claim goedgekeurd.' : 'Claim afgewezen.');
+            }
+            happy_redirect('/admin/moderatie');
+        }
+
+        if (preg_match('#^/admin/moderatie/tip/(\d+)/(verwerkt|afwijzen)$#', $path, $m) && $method === 'POST') {
+            require_csrf_or_400();
+            $note = mb_substr(trim((string) ($_POST['moderatorNote'] ?? '')), 0, 400, 'UTF-8');
+            $decision = $m[2] === 'verwerkt' ? 'resolved' : 'dismissed';
+            if (repo_decide_correction_tip($pdo, (int) $m[1], (int) $user['id'], $decision, $note)) {
+                happy_flash_set('status', $decision === 'resolved' ? 'Correctietip gemarkeerd als verwerkt.' : 'Correctietip afgewezen.');
             }
             happy_redirect('/admin/moderatie');
         }
@@ -795,6 +841,13 @@ try {
                     'titleEn' => trim((string) ($_POST['titleEn'] ?? '')),
                     'descriptionEn' => trim((string) ($_POST['descriptionEn'] ?? '')),
                     'officialDomain' => strtolower(trim((string) ($_POST['officialDomain'] ?? ''))),
+                    'streetAddress' => mb_substr(trim((string) ($_POST['streetAddress'] ?? '')), 0, 160, 'UTF-8'),
+                    'postalCode' => mb_substr(strtoupper(trim((string) ($_POST['postalCode'] ?? ''))), 0, 16, 'UTF-8'),
+                    'openingHoursNote' => mb_substr(trim((string) ($_POST['openingHoursNote'] ?? '')), 0, 220, 'UTF-8'),
+                    'openingHoursNoteEn' => mb_substr(trim((string) ($_POST['openingHoursNoteEn'] ?? '')), 0, 220, 'UTF-8'),
+                    'isFreeEntry' => isset($_POST['isFreeEntry']),
+                    'isFamilyFriendly' => isset($_POST['isFamilyFriendly']),
+                    'isWheelchairAccessible' => isset($_POST['isWheelchairAccessible']),
                     'isPublished' => isset($_POST['isPublished']),
                 ];
                 $err = null;
@@ -834,7 +887,8 @@ try {
                     $domain,
                     $input['isPublished'],
                     $input['titleEn'],
-                    $input['descriptionEn']
+                    $input['descriptionEn'],
+                    $input
                 );
                 happy_flash_set('status', 'Nieuwe plek opgeslagen (/ontdek/' . $slug . ').');
                 happy_redirect('/admin/plekken');
@@ -858,6 +912,13 @@ try {
                     'titleEn' => $existing['title_en'] ?? '',
                     'descriptionEn' => $srcEn['clean'],
                     'officialDomain' => $src['domain'] ?? ($srcEn['domain'] ?? ''),
+                    'streetAddress' => $existing['street_address'] ?? '',
+                    'postalCode' => $existing['postal_code'] ?? '',
+                    'openingHoursNote' => $existing['opening_hours_note'] ?? '',
+                    'openingHoursNoteEn' => $existing['opening_hours_note_en'] ?? '',
+                    'isFreeEntry' => ((int) ($existing['is_free_entry'] ?? 0)) === 1,
+                    'isFamilyFriendly' => ((int) ($existing['is_family_friendly'] ?? 0)) === 1,
+                    'isWheelchairAccessible' => ((int) ($existing['is_wheelchair_accessible'] ?? 0)) === 1,
                     'isPublished' => ((int) $existing['is_published']) === 1,
                     'ownerUserId' => $existing['owner_user_id'] ?? null,
                     'ownerVerifiedAt' => $existing['owner_verified_at'] ?? null,
@@ -875,6 +936,13 @@ try {
                     'titleEn' => trim((string) ($_POST['titleEn'] ?? '')),
                     'descriptionEn' => trim((string) ($_POST['descriptionEn'] ?? '')),
                     'officialDomain' => strtolower(trim((string) ($_POST['officialDomain'] ?? ''))),
+                    'streetAddress' => mb_substr(trim((string) ($_POST['streetAddress'] ?? '')), 0, 160, 'UTF-8'),
+                    'postalCode' => mb_substr(strtoupper(trim((string) ($_POST['postalCode'] ?? ''))), 0, 16, 'UTF-8'),
+                    'openingHoursNote' => mb_substr(trim((string) ($_POST['openingHoursNote'] ?? '')), 0, 220, 'UTF-8'),
+                    'openingHoursNoteEn' => mb_substr(trim((string) ($_POST['openingHoursNoteEn'] ?? '')), 0, 220, 'UTF-8'),
+                    'isFreeEntry' => isset($_POST['isFreeEntry']),
+                    'isFamilyFriendly' => isset($_POST['isFamilyFriendly']),
+                    'isWheelchairAccessible' => isset($_POST['isWheelchairAccessible']),
                     'isPublished' => isset($_POST['isPublished']),
                 ];
                 $err = null;
@@ -915,7 +983,8 @@ try {
                     $domain,
                     $input['isPublished'],
                     $input['titleEn'],
-                    $input['descriptionEn']
+                    $input['descriptionEn'],
+                    $input
                 );
                 happy_flash_set('status', 'Wijzigingen voor "' . $input['title'] . '" zijn opgeslagen.');
                 happy_redirect('/admin/plekken');

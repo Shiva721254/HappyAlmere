@@ -11,7 +11,7 @@ function repo_list_districts(PDO $pdo): array
     return array_column($stmt->fetchAll(), 'district');
 }
 
-function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?string $query): array
+function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?string $query, array $flags = []): array
 {
     $where = ['is_published = 1'];
     $params = [];
@@ -24,6 +24,16 @@ function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?st
     if ($district !== null && $district !== '') {
         $where[] = 'district = ?';
         $params[] = $district;
+    }
+
+    if (!empty($flags['free'])) {
+        $where[] = 'is_free_entry = 1';
+    }
+    if (!empty($flags['family'])) {
+        $where[] = 'is_family_friendly = 1';
+    }
+    if (!empty($flags['accessible'])) {
+        $where[] = 'is_wheelchair_accessible = 1';
     }
 
     if ($query !== null && $query !== '') {
@@ -71,7 +81,10 @@ function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?st
         }
     }
 
-    $sql = 'SELECT id, slug, category, title, description, title_en, description_en, district FROM discovery_entries '
+    $sql = 'SELECT id, slug, category, title, description, title_en, description_en, district, '
+        . 'street_address, postal_code, opening_hours_note, opening_hours_note_en, '
+        . 'is_free_entry, is_family_friendly, is_wheelchair_accessible '
+        . 'FROM discovery_entries '
         . 'WHERE ' . implode(' AND ', $where)
         . ' ORDER BY id ASC LIMIT 250';
 
@@ -82,7 +95,12 @@ function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?st
 
 function repo_find_entry_by_slug(PDO $pdo, string $slug): ?array
 {
-    $stmt = $pdo->prepare('SELECT id, slug, category, title, description, title_en, description_en, district, owner_user_id, owner_verified_at FROM discovery_entries WHERE slug = ? AND is_published = 1 LIMIT 1');
+    $stmt = $pdo->prepare(
+        'SELECT id, slug, category, title, description, title_en, description_en, district, '
+        . 'owner_user_id, owner_verified_at, street_address, postal_code, '
+        . 'opening_hours_note, opening_hours_note_en, is_free_entry, is_family_friendly, is_wheelchair_accessible '
+        . 'FROM discovery_entries WHERE slug = ? AND is_published = 1 LIMIT 1'
+    );
     $stmt->execute([$slug]);
     $row = $stmt->fetch();
     return $row ?: null;
@@ -379,7 +397,12 @@ function repo_admin_list_entries(PDO $pdo, ?string $query, string $visibility = 
 
 function repo_admin_find_entry(PDO $pdo, int $id): ?array
 {
-    $stmt = $pdo->prepare('SELECT id, slug, category, title, description, title_en, description_en, district, is_published, owner_user_id, owner_verified_at FROM discovery_entries WHERE id = ? LIMIT 1');
+    $stmt = $pdo->prepare(
+        'SELECT id, slug, category, title, description, title_en, description_en, district, is_published, '
+        . 'owner_user_id, owner_verified_at, street_address, postal_code, '
+        . 'opening_hours_note, opening_hours_note_en, is_free_entry, is_family_friendly, is_wheelchair_accessible '
+        . 'FROM discovery_entries WHERE id = ? LIMIT 1'
+    );
     $stmt->execute([$id]);
     $row = $stmt->fetch();
     return $row ?: null;
@@ -419,7 +442,8 @@ function repo_admin_create_entry(
     ?string $officialDomain,
     bool $isPublished,
     ?string $titleEn = null,
-    ?string $cleanDescriptionEn = null
+    ?string $cleanDescriptionEn = null,
+    array $practical = []
 ): string {
     $baseSlug = happy_slugify($title);
     $slug = $baseSlug;
@@ -439,10 +463,22 @@ function repo_admin_create_entry(
     $descEnVal = ($cleanDescriptionEn !== null && trim($cleanDescriptionEn) !== '')
         ? repo_admin_compose_description($cleanDescriptionEn, $officialDomain, 'Source')
         : null;
+    $streetVal = trim((string) ($practical['streetAddress'] ?? '')) ?: null;
+    $postalVal = trim((string) ($practical['postalCode'] ?? '')) ?: null;
+    $hoursVal = trim((string) ($practical['openingHoursNote'] ?? '')) ?: null;
+    $hoursEnVal = trim((string) ($practical['openingHoursNoteEn'] ?? '')) ?: null;
+    $freeVal = !empty($practical['isFreeEntry']) ? 1 : 0;
+    $famVal = !empty($practical['isFamilyFriendly']) ? 1 : 0;
+    $accVal = !empty($practical['isWheelchairAccessible']) ? 1 : 0;
 
     $pdo->prepare(
-        'INSERT INTO discovery_entries (slug, category, title, description, title_en, description_en, district, is_published) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-    )->execute([$slug, $category, $title, $fullDesc, $titleEnVal, $descEnVal, $district, $isPublished ? 1 : 0]);
+        'INSERT INTO discovery_entries (slug, category, title, description, title_en, description_en, district, is_published, '
+        . 'street_address, postal_code, opening_hours_note, opening_hours_note_en, is_free_entry, is_family_friendly, is_wheelchair_accessible) '
+        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    )->execute([
+        $slug, $category, $title, $fullDesc, $titleEnVal, $descEnVal, $district, $isPublished ? 1 : 0,
+        $streetVal, $postalVal, $hoursVal, $hoursEnVal, $freeVal, $famVal, $accVal,
+    ]);
 
     repo_record_audit($pdo, $adminUserId, 'entry.created', 'Plek toegevoegd door beheerder: ' . $title . ' (/ontdek/' . $slug . ')');
     return $slug;
@@ -459,18 +495,31 @@ function repo_admin_update_entry(
     ?string $officialDomain,
     bool $isPublished,
     ?string $titleEn = null,
-    ?string $cleanDescriptionEn = null
+    ?string $cleanDescriptionEn = null,
+    array $practical = []
 ): bool {
     $fullDesc = repo_admin_compose_description($cleanDescription, $officialDomain, 'Bron');
     $titleEnVal = ($titleEn !== null && trim($titleEn) !== '') ? trim($titleEn) : null;
     $descEnVal = ($cleanDescriptionEn !== null && trim($cleanDescriptionEn) !== '')
         ? repo_admin_compose_description($cleanDescriptionEn, $officialDomain, 'Source')
         : null;
+    $streetVal = trim((string) ($practical['streetAddress'] ?? '')) ?: null;
+    $postalVal = trim((string) ($practical['postalCode'] ?? '')) ?: null;
+    $hoursVal = trim((string) ($practical['openingHoursNote'] ?? '')) ?: null;
+    $hoursEnVal = trim((string) ($practical['openingHoursNoteEn'] ?? '')) ?: null;
+    $freeVal = !empty($practical['isFreeEntry']) ? 1 : 0;
+    $famVal = !empty($practical['isFamilyFriendly']) ? 1 : 0;
+    $accVal = !empty($practical['isWheelchairAccessible']) ? 1 : 0;
 
     $stmt = $pdo->prepare(
-        'UPDATE discovery_entries SET title = ?, category = ?, district = ?, description = ?, title_en = ?, description_en = ?, is_published = ? WHERE id = ?'
+        'UPDATE discovery_entries SET title = ?, category = ?, district = ?, description = ?, title_en = ?, description_en = ?, is_published = ?, '
+        . 'street_address = ?, postal_code = ?, opening_hours_note = ?, opening_hours_note_en = ?, '
+        . 'is_free_entry = ?, is_family_friendly = ?, is_wheelchair_accessible = ? WHERE id = ?'
     );
-    $stmt->execute([$title, $category, $district, $fullDesc, $titleEnVal, $descEnVal, $isPublished ? 1 : 0, $id]);
+    $stmt->execute([
+        $title, $category, $district, $fullDesc, $titleEnVal, $descEnVal, $isPublished ? 1 : 0,
+        $streetVal, $postalVal, $hoursVal, $hoursEnVal, $freeVal, $famVal, $accVal, $id,
+    ]);
     repo_record_audit($pdo, $adminUserId, 'entry.updated', 'Plek #' . $id . ' bijgewerkt: ' . $title);
     return true;
 }
@@ -727,4 +776,46 @@ function repo_owner_listings_with_insights(PDO $pdo, int $ownerUserId, int $days
     $stmt->bindValue(2, $ownerUserId, PDO::PARAM_INT);
     $stmt->execute();
     return $stmt->fetchAll();
+}
+
+// --- Anonymous Quick Community Correction Tips (Zero PII, Rate-Limited + CSRF) ---
+
+function repo_create_correction_tip(PDO $pdo, string $slug, string $tipType, string $message): int
+{
+    $allowed = ['hours', 'website', 'closed', 'update'];
+    $safeType = in_array($tipType, $allowed, true) ? $tipType : 'update';
+    $stmt = $pdo->prepare(
+        "INSERT INTO listing_correction_tips (entry_slug, tip_type, message, status) VALUES (?, ?, ?, 'pending')"
+    );
+    $stmt->execute([$slug, $safeType, $message]);
+    $id = (int) $pdo->lastInsertId();
+    repo_record_audit($pdo, null, 'tip.created', 'Anonieme correctietip (' . $safeType . ') voor /ontdek/' . $slug);
+    return $id;
+}
+
+function repo_pending_correction_tips(PDO $pdo): array
+{
+    $stmt = $pdo->query(
+        'SELECT t.id, t.entry_slug, t.tip_type, t.message, t.created_at, COALESCE(d.title, t.entry_slug) AS entry_title '
+        . 'FROM listing_correction_tips t '
+        . 'LEFT JOIN discovery_entries d ON d.slug = t.entry_slug '
+        . "WHERE t.status = 'pending' ORDER BY t.created_at ASC LIMIT 100"
+    );
+    return $stmt->fetchAll();
+}
+
+function repo_decide_correction_tip(PDO $pdo, int $id, int $adminUserId, string $decision, ?string $note): bool
+{
+    if (!in_array($decision, ['resolved', 'dismissed'], true)) {
+        return false;
+    }
+    $stmt = $pdo->prepare(
+        "UPDATE listing_correction_tips SET status = ?, moderator_note = ?, reviewed_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'pending'"
+    );
+    $stmt->execute([$decision, $note !== '' ? $note : null, $id]);
+    $ok = $stmt->rowCount() > 0;
+    if ($ok) {
+        repo_record_audit($pdo, $adminUserId, 'tip.' . $decision, 'Correctietip #' . $id . ' -> ' . $decision);
+    }
+    return $ok;
 }

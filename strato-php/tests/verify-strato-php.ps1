@@ -70,13 +70,38 @@ Assert-True ($homeHtml -match '<link rel="canonical" href="http://localhost:8089
 Assert-True ($homeHtml -match '<meta property="og:url" content="http://localhost:8089/">') "Home renders og:url"
 Assert-True (-not ($homeHtml -match '<script')) "Home has zero <script> tags (strict zero-JS CSP)"
 
+$detailRaw = (curl.exe -sS -i "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+Assert-True (-not ($detailRaw -match '(?im)^Set-Cookie:')) "Public detail page sets ZERO cookies even with quick-tip form"
 $detailHtml = (curl.exe -sS "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
 Assert-True ($detailHtml -match 'href="/go/kunstlinie-almere"') "Detail page routes official link via cookieless /go/kunstlinie-almere"
 Assert-True ($detailHtml -match 'itemprop="sameAs" content="https://kunstlinie\.nl"') "Detail page preserves Schema.org sameAs official URL"
+Assert-True ($detailHtml -match 'Esplanade 10') "Detail page displays verified street address (Esplanade 10)"
+Assert-True ($detailHtml -match 'itemprop="streetAddress" content="Esplanade 10"') "Detail page renders Schema.org streetAddress Microdata"
+Assert-True ($detailHtml -match 'itemprop="postalCode" content="1315 TA"') "Detail page renders Schema.org postalCode Microdata"
+Assert-True ($detailHtml -match 'https://www\.openstreetmap\.org/search\?query=Esplanade') "Detail page renders zero-tracking OpenStreetMap directions link"
+Assert-True ($detailHtml -match 'Rolstoeltoegankelijk') "Detail page renders wheelchair accessible practical badge"
 Assert-True ($detailHtml -match '<link rel="canonical" href="http://localhost:8089/ontdek/kunstlinie-almere">') "Detail renders self-canonical link"
 Assert-True ($detailHtml -match 'itemtype="https://schema\.org/Place"') "Detail renders Schema.org Place Microdata"
 Assert-True ($detailHtml -match 'itemtype="https://schema\.org/BreadcrumbList"') "Detail renders Schema.org BreadcrumbList Microdata"
 Assert-True ($detailHtml -match 'itemtype="https://schema\.org/PostalAddress"') "Detail renders Schema.org PostalAddress Microdata"
+
+$freeFilterHtml = (curl.exe -sS "$BaseUrl/?free=1&family=1") -join "`n"
+Assert-True ($freeFilterHtml -match 'Stadslandgoed De Kemphaan') "Practical filter ?free=1&family=1 includes free family spot (Kemphaan)"
+Assert-True (-not ($freeFilterHtml -match 'Kinepolis Almere')) "Practical filter ?free=1&family=1 excludes paid spot (Kinepolis)"
+
+# Anonymous quick correction tip (zero cookies, zero login)
+$tipTokMatch = [regex]::Match($detailHtml, 'name="_tip_token"\s+value="([^"]+)"')
+Assert-True $tipTokMatch.Success "Public detail page includes stateless HMAC _tip_token"
+$tipTok = $tipTokMatch.Groups[1].Value
+$tipText = "Controleer openingstijden zomerprogramma " + [guid]::NewGuid().ToString('N').Substring(0, 6)
+$tipPostCode = curl.exe -sS -o NUL -w '%{http_code}' -X POST `
+    --data-urlencode "_tip_token=$tipTok" `
+    --data-urlencode "tipType=hours" `
+    --data-urlencode "tipMessage=$tipText" `
+    "$BaseUrl/ontdek/kunstlinie-almere/tip"
+Assert-True ($tipPostCode -eq '302') "Anonymous quick correction tip accepted without login or cookies (302)"
+$tipConfirmHtml = (curl.exe -sS "$BaseUrl/ontdek/kunstlinie-almere?tip=ok") -join "`n"
+Assert-True ($tipConfirmHtml -match 'Je correctietip is anoniem ontvangen') "Confirmation banner renders on ?tip=ok"
 
 $goRaw = (curl.exe -sS -i "$BaseUrl/go/kunstlinie-almere") -join "`n"
 Assert-True ($goRaw -match 'HTTP/1\.[01] 302') "/go/kunstlinie-almere returns 302 redirect"
@@ -238,10 +263,20 @@ try {
 
     $modHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/moderatie") -join "`n"
     Assert-True ($modHtml -match [regex]::Escape($spotTitle)) "Admin moderation queue shows pending submission"
+    Assert-True ($modHtml -match [regex]::Escape($tipText)) "Admin moderation queue shows anonymous quick correction tip"
+    $tipIdMatch = [regex]::Match($modHtml, 'action="/admin/moderatie/tip/(\d+)/verwerkt"')
+    Assert-True $tipIdMatch.Success "Found pending quick correction tip ID for resolution"
+    $tipId = $tipIdMatch.Groups[1].Value
     $subIdMatch = [regex]::Match($modHtml, 'action="/admin/moderatie/aanmelding/(\d+)/goedkeuren"')
     Assert-True $subIdMatch.Success "Found pending submission ID for approval"
     $subId = $subIdMatch.Groups[1].Value
     $modCsrf = Extract-Csrf $modHtml
+
+    $tipResolveCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$modCsrf" `
+        --data-urlencode "moderatorNote=Openingstijden gecontroleerd" `
+        "$BaseUrl/admin/moderatie/tip/$tipId/verwerkt"
+    Assert-True ($tipResolveCode -eq '302') "Admin resolves anonymous quick correction tip (302)"
 
     $appCode2 = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$modCsrf" `

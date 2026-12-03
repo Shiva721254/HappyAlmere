@@ -34,6 +34,7 @@ $tables = [
     'discovery_entries',
     'local_events',
     'entry_daily_stats',
+    'listing_correction_tips',
     'users',
     'user_favorites',
     'business_submissions',
