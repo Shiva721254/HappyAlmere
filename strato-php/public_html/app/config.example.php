@@ -35,5 +35,9 @@ return [
     // Only set true when a reverse proxy you control terminates TLS and sets X-Forwarded-Proto.
     // STRATO shared hosting with its own SSL certificate does not need it.
     'trust_forwarded_proto' => false,
-    'mollie_api_key' => '', // Optional: set live_... to enable automated /webhooks/mollie iDEAL activation
+    // Optional online payment of partner packages via Mollie (iDEAL etc.). Empty = manual invoices.
+    // Start with a test_... key from the Mollie dashboard; switch to live_... after a test payment.
+    'mollie_api_key' => '',
+    // Catalogue prices are excl. VAT; Mollie charges the amount incl. this VAT rate.
+    'vat_rate_percent' => 21,
 ];

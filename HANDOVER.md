@@ -1,5 +1,14 @@
 # HappyAlmere implementation handover
 
+## R4 Mollie partner billing handover (7 December 2026)
+
+- **Branch:** `feature/mollie-partner-billing` (pull request into `main`). Owner asked for this on 7 Dec 2026; acceptance of PHP-R4-03 stays with the owner.
+- **New files:** `strato-php/public_html/app/mollie.php`, `strato-php/sql/12_mollie_partner_payments.sql`, `strato-php/docker/compose.mollie-test.yaml`, `strato-php/tests/mollie-mock/router.php` (test double, never deployed), `strato-php/tests/verify-mollie-billing.ps1`.
+- **Changed:** `index.php` (payment start, `/portal/partner/{id}/betalen`, webhook), `app/repository.php`, `app/views.php`, `app/presentation.php`, `app/bootstrap.php` (Mollie/VAT config), `config.example.php`, `compose.local.yaml`, `scripts/Start-StratoPhpPreview.ps1` (`-WithMollieTestDouble`), `.github/workflows/strato-php.yml`, `DEPLOY_STRATO.md`.
+- **Design:** the webhook body is never trusted beyond the id; amounts are compared as Mollie's two-decimal strings against the stored gross amount; checkout redirects allow only `*.mollie.com` over https (plus one configured test host) so they cannot become open redirects.
+- **Results (local, Linux):** billing checks 27/27, main harness 217/217.
+- **Not verified:** real Mollie API (no key in this environment); webhook reachability from Mollie to the live host.
+
 ## Low-risk hardening handover F6 to F8 (7 December 2026)
 
 - **Base:** `main` @ `1fd63d6` (PR #78 merged; required checks `verify` + `verify-strato-php`). **Branch:** `fix/review-low-findings-f6-f8`, pull request into `main`.

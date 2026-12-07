@@ -50,7 +50,7 @@ return [
 Connect to `sftp://ssh.strato.de` (port `22`) with FileZilla/WinSCP (enable **Force showing hidden files** so `.htaccess` files upload too!) and upload all contents of `strato-php/public_html/` into your `happyalmere.nl` folder:
 - `.htaccess`, `index.php`, `favicon.svg`
 - `assets/css/site.css`
-- `app/.htaccess`, `app/bootstrap.php`, `app/config.example.php`, `app/config.local.php`, `app/presentation.php`, `app/repository.php`, `app/views.php`
+- `app/.htaccess`, `app/bootstrap.php`, `app/config.example.php`, `app/config.local.php`, `app/presentation.php`, `app/repository.php`, `app/mollie.php`, `app/i18n.php`, `app/cities.php`, `app/districts.php`, `app/guides.php`, `app/views.php`
 
 ## Step 5 — Verify Live & Promote Your Admin Account
 1. Visit `https://happyalmere.nl` → all 34 Almere spots render with warm cards and SVG icons.
@@ -61,6 +61,13 @@ Connect to `sftp://ssh.strato.de` (port `22`) with FileZilla/WinSCP (enable **Fo
    UPDATE users SET role = 'admin' WHERE email = 'jouw@email.nl';
    ```
    The new role applies on your next request (sessions are re-checked against the database), so `/admin/moderatie` opens right away.
+
+## Step 5b — Optional: Online Partner Payments via Mollie (R4)
+1. In STRATO phpMyAdmin, run `strato-php/sql/12_mollie_partner_payments.sql` (safe to re-run).
+2. In the Mollie dashboard (my.mollie.com), enable iDEAL and copy the **test** API key (`test_...`).
+3. Add to `config.local.php`: `'mollie_api_key' => 'test_...'` and, if needed, `'vat_rate_percent' => 21`.
+4. As a verified owner, request a partner package on `https://happyalmere.nl/portal/partner`, finish the Mollie test checkout with status "paid", and check that `/portal` shows "Betaald & actief" and the listing shows the partner badge. Mollie must reach `https://happyalmere.nl/webhooks/mollie` (public HTTPS).
+5. Only then replace the key with the **live** key (`live_...`). Without any key, orders stay manual invoices.
 
 ## Step 6 — Open to Google Search (1-Line Flip)
 When ready for public search indexing, set `'allow_indexing' => true` in `app/config.local.php`, confirm `https://happyalmere.nl/robots.txt` advertises `Sitemap: https://happyalmere.nl/sitemap.xml`, and submit the sitemap in your Google Search Console **Domain** property (`sc-domain:happyalmere.nl`).
