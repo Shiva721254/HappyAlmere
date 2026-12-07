@@ -151,6 +151,84 @@ public sealed class R3BusinessPortalTests
         Assert.Contains("Onvoldoende bronvermelding.", ownerPortalFinal);
     }
 
+    [Fact]
+    public async Task Demoted_admin_loses_admin_access_in_existing_session()
+    {
+        await using var factory = new R3PortalFactory();
+        using var adminClient = factory.CreateCookieClient();
+        await LoginAsync(adminClient, "admin@almere.test", AdminSecret);
+
+        using var before = await adminClient.GetAsync("/admin/moderatie");
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+
+        // Demote the admin outside this session (as another admin or a DB operator would).
+        using (var scope = factory.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var admin = await users.FindByEmailAsync("admin@almere.test");
+            Assert.NotNull(admin);
+            Assert.True((await users.RemoveFromRoleAsync(admin!, PortalRoles.Admin)).Succeeded);
+        }
+
+        // The same cookie must no longer open the admin area.
+        using var after = await adminClient.GetAsync("/admin/moderatie");
+        Assert.Equal(HttpStatusCode.Redirect, after.StatusCode);
+        Assert.Contains("/account/denied", after.Headers.Location?.ToString());
+    }
+
+    [Fact]
+    public async Task Deleted_account_is_signed_out_in_every_other_session()
+    {
+        await using var factory = new R3PortalFactory();
+        using var sessionA = factory.CreateCookieClient();
+        await RegisterAsync(sessionA, "twee-sessies@almere.test", OwnerSecret);
+        using var sessionB = factory.CreateCookieClient();
+        await LoginAsync(sessionB, "twee-sessies@almere.test", OwnerSecret);
+
+        using var bBefore = await sessionB.GetAsync("/portal");
+        Assert.Equal(HttpStatusCode.OK, bBefore.StatusCode);
+
+        var dash = await sessionA.GetStringAsync("/account");
+        using var delete = await sessionA.PostAsync("/account/delete", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = ExtractToken(dash),
+            ["confirmPassphrase"] = OwnerSecret
+        }));
+        Assert.Equal(HttpStatusCode.Redirect, delete.StatusCode);
+
+        // Session B still holds its cookie, but the account behind it is gone. /portal
+        // trusts the cookie's user id, so only principal revalidation can stop it.
+        using var bAfter = await sessionB.GetAsync("/portal");
+        Assert.Equal(HttpStatusCode.Redirect, bAfter.StatusCode);
+        Assert.Contains("/account/login", bAfter.Headers.Location?.ToString());
+    }
+
+    [Fact]
+    public async Task Password_change_signs_out_other_sessions_but_keeps_current_one()
+    {
+        await using var factory = new R3PortalFactory();
+        using var current = factory.CreateCookieClient();
+        await RegisterAsync(current, "wachtwoord@almere.test", OwnerSecret);
+        using var other = factory.CreateCookieClient();
+        await LoginAsync(other, "wachtwoord@almere.test", OwnerSecret);
+
+        var dash = await current.GetStringAsync("/account");
+        using var change = await current.PostAsync("/account/password", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = ExtractToken(dash),
+            ["currentPassphrase"] = OwnerSecret,
+            ["newPassphrase"] = OtherSecret,
+            ["confirmPassphrase"] = OtherSecret
+        }));
+        Assert.Contains("status=pw_updated", change.Headers.Location?.ToString());
+
+        using var currentAfter = await current.GetAsync("/account");
+        Assert.Equal(HttpStatusCode.OK, currentAfter.StatusCode);
+        using var otherAfter = await other.GetAsync("/account");
+        Assert.Equal(HttpStatusCode.Redirect, otherAfter.StatusCode);
+        Assert.Contains("/account/login", otherAfter.Headers.Location?.ToString());
+    }
+
     private static async Task RegisterAsync(HttpClient client, string email, string secret)
     {
         var html = await client.GetStringAsync("/account/register");

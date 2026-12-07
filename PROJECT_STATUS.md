@@ -1,5 +1,52 @@
 # HappyAlmere project status
 
+## Acceptance remediation of `main` @ `f9077d1` (7 December 2026)
+
+**Reviewed baseline:** `main` = `f9077d114e09cffe78d5b177c9f993adfbbd2354` (merge of PR #77, also tagged `strato-shared-v1.9.1`). An independent read-only acceptance review on 7 December 2026 returned **project acceptance FAIL** and **production readiness FAIL** (findings F1 to F10). Remediation branch: `fix/acceptance-review-f9077d1` (pull request into `main`, not merged; merge and release stay with the owner).
+
+### STRATO PHP edition PRs merged after the 2 December snapshot (previously unrecorded)
+
+All twelve PRs changed only `strato-php/` and documentation, and were merged with **0 reviews** and without any CI job that executed PHP. They are recorded here so the records describe `f9077d1`.
+
+| PR | Merge commit | Scope |
+|---|---|---|
+| [PR #66](https://github.com/Shiva721254/HappyAlmere/pull/66) | `2608330` | Add STRATO shared-hosting PHP 8 + MySQL/MariaDB edition (R1-R3) |
+| [PR #67](https://github.com/Shiva721254/HappyAlmere/pull/67) | `997d546` | Phase 1 SEO & Ops Polish: canonical URLs, www 301, Schema.org Microdata, STRATO backup/deploy |
+| [PR #68](https://github.com/Shiva721254/HappyAlmere/pull/68) | `d1a299b` | Admin Listing Manager (/admin/plekken), 60 curated Almere spots |
+| [PR #69](https://github.com/Shiva721254/HappyAlmere/pull/69) | `1be49b9` | Bilingual NL/EN architecture for happyalmere.nl and happyalmere.com (hreflang) |
+| [PR #70](https://github.com/Shiva721254/HappyAlmere/pull/70) | `664030c` | Bilingual events calendar (/agenda, /events) with auto-expiry and admin CMS |
+| [PR #71](https://github.com/Shiva721254/HappyAlmere/pull/71) | `681ab53` | Cookieless insights and bilingual district SEO hubs |
+| [PR #72](https://github.com/Shiva721254/HappyAlmere/pull/72) | `3c9d57d` | R4 verified business owner insights, 100 bilingual Almere spots |
+| [PR #73](https://github.com/Shiva721254/HappyAlmere/pull/73) | `e10c01d` | Utility pack: verified addresses, OSM directions, practical badges, anonymous quick tips |
+| [PR #74](https://github.com/Shiva721254/HappyAlmere/pull/74) | `fdaa211` | R4 local partner tiers and billing ledger (manual invoice; Mollie webhook only) |
+| [PR #75](https://github.com/Shiva721254/HappyAlmere/pull/75) | `4046696` | Bilingual SEO guides and entry_tags collections |
+| [PR #76](https://github.com/Shiva721254/HappyAlmere/pull/76) | `24e67d3` | R5 multi-city core, read-only public JSON API v1, PWA manifest |
+| [PR #77](https://github.com/Shiva721254/HappyAlmere/pull/77) | `f9077d1` | Typo-tolerant fuzzy search fallback, English polish |
+
+### Owner decision on unaccepted additions (7 December 2026)
+
+- **R5 read-only public JSON API v1 (`/api/v1/*`): ACCEPTED** by the owner.
+- **R4 partner billing: NOT ACCEPTED, stays pending.** It remains a manual-invoice flow; no code creates Mollie payments, so automatic iDEAL activation is not functional. It needs a separate owner acceptance once payment creation exists (ROADMAP HA-008 rule: "no provider enrollment or billing now").
+
+### Findings fixed on the remediation branch
+
+| ID | Severity | Fix on `fix/acceptance-review-f9077d1` | Regression evidence |
+|---|---|---|---|
+| F1 | High | **PHP:** `happy_current_user()` reloads `id`, `email`, `role` and the password-hash fingerprint from `users` on every authenticated request; a missing row or changed password ends the session (`app/bootstrap.php`). **.NET:** cookie `OnValidatePrincipal` runs `PortalPrincipalValidator` on every request: deleted account or changed security stamp signs out, otherwise the principal (roles) is rebuilt from the store (`Portal/PortalPrincipalValidator.cs`, `Program.cs`). | PHP: 7 new assertions in `verify-strato-php.ps1` section 7 (demoted admin gets 403, password change signs out other sessions, deleted account's other session is signed out). .NET: 3 new tests in `R3BusinessPortalTests` (demoted admin, deleted account, password change). All fail on `f9077d1` and pass on the branch. |
+| F2/F9 | High / Low | New CI job `verify-strato-php` in `.github/workflows/strato-php.yml` (Ubuntu 24.04, no path filter; `build.yml` is protected by the identity recovery gate): disposable Apache + PHP 8.3 + MariaDB 11.4, `php -l` on every file, full end-to-end harness. `verify-strato-php.ps1` and `Start-StratoPhpPreview.ps1` now run on Linux (`curl` vs `curl.exe`, `/dev/null` vs `NUL`, portable paths and temp dir). | Making the job a **required** check is a branch-protection setting for the owner (not changed here). |
+| F4 | Medium | The front-controller catch-all now writes `[happyalmere][correlation-id] METHOD path: ExceptionClass: message at file:line` to the PHP error log, with no request body, e-mail or session data. | Verified locally by stopping MariaDB: HTTP 500 page plus one log line `PDOException ... getaddrinfo for mariadb failed`. |
+| F5 | Medium | `/portal/partner` refuses (HTTP 403) an order for a listing the requester is not the verified owner of; `repo_admin_activate_partner_order()` re-checks ownership before activation (also covers older orders and the Mollie webhook path). | 2 new assertions: foreign-listing order returns 403 and no `partner_orders` row is stored. |
+
+Open low-risk hardening, not part of this change: F6 (`X-Forwarded-Proto` trusted from any client), F7 (bootstrap admin re-promoted on every request), F8 (tip-form HMAC key derived from the DB password). Production gates G01 to G15 and deferrals DEF-01 to DEF-08 are unchanged.
+
+### Verification on the remediation branch (local, 7 December 2026)
+
+- `pwsh scripts/Start-StratoPhpPreview.ps1` then `pwsh strato-php/tests/verify-strato-php.ps1` on Linux: **213/213 PASS** (203 existing + 10 new). Against unchanged `f9077d1` application code the new assertions fail.
+- .NET Debug and Release build: 0 warnings, 0 errors. `R2AccountsPortalTests` + `R3BusinessPortalTests`: **17/17 PASS** (3 new).
+- `python3 scripts/verify-source.py`: PASS.
+- **Not run locally:** the PostgreSQL-backed .NET tests (no TLS PostgreSQL in the sandbox). The full suite (CI `verify`) and the new `verify-strato-php` job run on the pull request; their results are the evidence for the containing commit.
+- Current data figures: the PHP seed serves 100 curated Almere spots (`100 plekken` on the home page); the 34-spot and 37-check figures below are historical.
+
 ## R1 + R2 + R3 Complete — STRATO Launch-Ready Snapshot (2 December 2026)
 
 **Current `main` HEAD prior to this sync:** `407131b` (tags: `r1-rc1` @ `a38107d`, `r1-rc2` @ `9d366ce`, `r1-rc3` @ `cbdf588`, `r2-r3-rc1` @ `99d84db`, `r2-r3-rc2` @ `407131b`; protected `develop` preserved untouched at `c2964eeff4232dd1f925c63af06f8c97c751b161`). All R1 public guide, R2 user accounts & saved favorites, R3 business self-service portal & admin moderation, and STRATO SEO/deployment milestones have merged cleanly into `main` with 4/4 green CI (`V0.1 foundation` + `R1 container build`):

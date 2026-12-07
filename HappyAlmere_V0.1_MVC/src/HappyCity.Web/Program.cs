@@ -47,6 +47,8 @@ if (accountsPortalEnabled)
             options.AccessDeniedPath = "/account/denied";
             options.SlidingExpiration = true;
             options.ExpireTimeSpan = TimeSpan.FromDays(7);
+            // F1: revalidate account, security stamp and roles on every request.
+            options.Events.OnValidatePrincipal = PortalPrincipalValidator.ValidateAsync;
         });
     builder.Services.AddAuthorization();
     builder.Services.AddHttpContextAccessor();

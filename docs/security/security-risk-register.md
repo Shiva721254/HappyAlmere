@@ -1,5 +1,19 @@
 # Current risk and known-issues disposition — HA-GOV-R01
 
+## Acceptance review findings for `main` @ `f9077d1` (7 December 2026)
+
+| ID | Severity | Finding | Disposition |
+|---|---|---|---|
+| F1 | High | Demoted or deleted admins kept admin rights in existing sessions (PHP and .NET) | Fixed on `fix/acceptance-review-f9077d1`; regression tests in both editions |
+| F2 | High | Released PHP edition had no CI gate and no review | CI job added on `fix/acceptance-review-f9077d1`; required-check and approval settings pending owner |
+| F3 | Medium | Records did not describe the reviewed revision | Records updated on `fix/acceptance-review-f9077d1` |
+| F4 | Medium | PHP errors swallowed without a log | Fixed on `fix/acceptance-review-f9077d1` |
+| F5 | Medium | Partner orders accepted any listing; auto-activation is dead code | Ownership enforced on `fix/acceptance-review-f9077d1`; Mollie payment creation absent, so R4 billing stays pending (owner decision) |
+| F6 | Low | `X-Forwarded-Proto` trusted from any client (PHP) | Open |
+| F7 | Low | Bootstrap admin re-promoted on every request (PHP) | Open; keep `HAPPY_BOOTSTRAP_ADMIN_EMAIL` unset in production |
+| F8 | Low | Tip-form HMAC key derived from the DB password | Open |
+| F9 | Low | PHP verification scripts were Windows-only | Fixed on `fix/acceptance-review-f9077d1` |
+
 ## HA-003-A-ARCH-R01 - current remediation (20 November 2026)
 
 **Latest verified implementation: 3714b59d3a9e6af0074072789d57b5ffafb8be1c.** Fresh push44715760735 and PR44715769012 both passed105 disabled /238 enabled tests, recovery, browser/security and dependency checks. Authority-query p95 max7.1313ms <25ms; discovery budgets unchanged and met. Both34-entry original archives were downloaded/content-inspected; all21 PNGs match the visually reviewed reference. HANDOVER.md contains exact metrics, commands, hashes, expiry and retained failed attempts. Subsequent documentation-head CI/submission is identified in Issue#34/PR#32; independent G08/G10 confirmation, G11 owner acceptance and G12 merge are not self-approved. This supersedes progress snapshots below.

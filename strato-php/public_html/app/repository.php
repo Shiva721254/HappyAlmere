@@ -1023,6 +1023,14 @@ function repo_admin_list_partner_orders(PDO $pdo): array
     return $stmt->fetchAll();
 }
 
+/** True when the given user is the verified owner of the listing (F5). */
+function repo_user_owns_entry(PDO $pdo, int $userId, string $slug): bool
+{
+    $stmt = $pdo->prepare('SELECT 1 FROM discovery_entries WHERE slug = ? AND owner_user_id = ? AND owner_verified_at IS NOT NULL LIMIT 1');
+    $stmt->execute([$slug, $userId]);
+    return (bool) $stmt->fetchColumn();
+}
+
 function repo_admin_activate_partner_order(PDO $pdo, int $orderId, ?int $adminUserId, ?string $providerPaymentId = null): bool
 {
     $pdo->beginTransaction();
@@ -1031,6 +1039,13 @@ function repo_admin_activate_partner_order(PDO $pdo, int $orderId, ?int $adminUs
         $sel->execute([$orderId]);
         $ord = $sel->fetch();
         if (!$ord || $ord['status'] === 'paid') {
+            $pdo->rollBack();
+            return false;
+        }
+        // F5: only activate when the requester still owns the listing. This also
+        // covers orders created before the ownership check existed and listings
+        // whose ownership changed between request and payment.
+        if (!repo_user_owns_entry($pdo, (int) $ord['user_id'], (string) $ord['entry_slug'])) {
             $pdo->rollBack();
             return false;
         }

@@ -9,8 +9,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
-$ComposeFile = Join-Path $RepoRoot 'strato-php\docker\compose.local.yaml'
-$ArtifactDir = Join-Path $RepoRoot 'artifacts\strato-php-preview'
+# Build paths per segment so the script runs on Windows, Linux (CI) and macOS alike (F9).
+$ComposeFile = Join-Path $RepoRoot (Join-Path 'strato-php' (Join-Path 'docker' 'compose.local.yaml'))
+$ArtifactDir = Join-Path $RepoRoot (Join-Path 'artifacts' 'strato-php-preview')
 $EnvFile = Join-Path $ArtifactDir 'preview.env'
 
 if ($Down) {

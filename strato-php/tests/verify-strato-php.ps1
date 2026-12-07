@@ -8,13 +8,25 @@
 [CmdletBinding()]
 param(
     [string]$BaseUrl = 'http://127.0.0.1:8089',
-    [string]$EnvFile = ''
+    [string]$EnvFile = '',
+    [string]$ComposeFile = ''
 )
 
 $ErrorActionPreference = 'Stop'
+$RepoRoot = Resolve-Path (Join-Path $PSScriptRoot (Join-Path '..' '..'))
 if (-not $EnvFile) {
-    $EnvFile = Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..')) 'artifacts\strato-php-preview\preview.env'
+    $EnvFile = Join-Path $RepoRoot (Join-Path 'artifacts' (Join-Path 'strato-php-preview' 'preview.env'))
 }
+if (-not $ComposeFile) {
+    $ComposeFile = Join-Path $RepoRoot (Join-Path 'strato-php' (Join-Path 'docker' 'compose.local.yaml'))
+}
+
+# Cross-platform (F9): Windows PowerShell aliases "curl" to Invoke-WebRequest, so use curl.exe
+# there and the real curl binary on Linux/macOS. Discard bodies to the platform's null device.
+$OnWindows = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows
+$Curl = if ($OnWindows) { 'curl.exe' } else { 'curl' }
+$NullDevice = if ($OnWindows) { 'NUL' } else { '/dev/null' }
+$TempDir = [System.IO.Path]::GetTempPath()
 
 function Assert-True([bool]$Cond, [string]$Message) {
     if (-not $Cond) {
@@ -29,6 +41,37 @@ function Get-AdminSecret([string]$Path) {
     return $line.Substring('LOCAL_ADMIN_SECRET='.Length).Trim()
 }
 
+function Get-EnvValue([string]$Path, [string]$Name) {
+    $line = Get-Content $Path | Where-Object { $_ -like "$Name=*" } | Select-Object -First 1
+    if (-not $line) { throw "$Name not found in $Path" }
+    return $line.Substring($Name.Length + 1).Trim()
+}
+
+# Runs one SQL statement as root inside the disposable preview MariaDB container (test setup only).
+function Invoke-PreviewSql([string]$Sql) {
+    $rootSecret = Get-EnvValue $EnvFile 'DB_ROOT_SECRET'
+    $out = & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb `
+        mariadb -uroot happyalmere -N -e $Sql
+    if ($LASTEXITCODE -ne 0) { throw "SQL failed: $Sql" }
+    return ($out -join "`n")
+}
+
+function New-PortalSession([string]$Jar, [string]$Email, [string]$Phrase, [switch]$Register) {
+    if ($Register) {
+        $html = (& $Curl -sS -c $Jar "$BaseUrl/account/register") -join "`n"
+        $code = & $Curl -sS -b $Jar -c $Jar -o $NullDevice -w '%{http_code}' -X POST `
+            --data-urlencode "_csrf=$(Extract-Csrf $html)" --data-urlencode "email=$Email" `
+            --data-urlencode "passphrase=$Phrase" --data-urlencode "confirmPassphrase=$Phrase" `
+            "$BaseUrl/account/register"
+    } else {
+        $html = (& $Curl -sS -c $Jar "$BaseUrl/account/login") -join "`n"
+        $code = & $Curl -sS -b $Jar -c $Jar -o $NullDevice -w '%{http_code}' -X POST `
+            --data-urlencode "_csrf=$(Extract-Csrf $html)" --data-urlencode "email=$Email" `
+            --data-urlencode "passphrase=$Phrase" "$BaseUrl/account/login"
+    }
+    if ($code -ne '302') { throw "Could not sign in $Email (HTTP $code)" }
+}
+
 function Extract-Csrf([string]$Html) {
     $m = [regex]::Match($Html, 'name="_csrf"\s+value="([^"]+)"')
     if (-not $m.Success) { throw "CSRF token not found in HTML" }
@@ -38,7 +81,7 @@ function Extract-Csrf([string]$Html) {
 Write-Host "=== Verifying HappyAlmere STRATO PHP 8 + MariaDB at $BaseUrl ===" -ForegroundColor Cyan
 
 # 1. Health & Security Headers
-$healthRaw = (curl.exe -sS -i "$BaseUrl/healthz") -join "`n"
+$healthRaw = (& $Curl -sS -i "$BaseUrl/healthz") -join "`n"
 Assert-True ($healthRaw -match 'HTTP/1\.[01] 200') "/healthz returns 200 OK"
 Assert-True ($healthRaw -match '"status":"ok"') "/healthz reports DB ok"
 Assert-True ($healthRaw -match "Content-Security-Policy:.*default-src 'none'") "CSP default-src 'none' header present"
@@ -48,17 +91,17 @@ Assert-True ($healthRaw -match 'Referrer-Policy:\s*no-referrer') "Referrer-Polic
 Assert-True (-not ($healthRaw -match 'X-Powered-By:')) "X-Powered-By stripped"
 
 # 2. Direct /app/ and config access blocked by .htaccess
-$appCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/app/bootstrap.php"
-$cfgCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/app/config.example.php"
+$appCode = & $Curl -sS -o $NullDevice -w '%{http_code}' "$BaseUrl/app/bootstrap.php"
+$cfgCode = & $Curl -sS -o $NullDevice -w '%{http_code}' "$BaseUrl/app/config.example.php"
 Assert-True ($appCode -eq '403') "/app/bootstrap.php blocked (403)"
 Assert-True ($cfgCode -eq '403') "/app/config.example.php blocked (403)"
 
 # 3. R1 Public routes, 34 spots, SVG icons, 3-way filters, detail official link, SEO canonical/Microdata, www 301, 404, robots, sitemap
-$wwwRaw = (curl.exe -sS -i -H "Host: www.happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+$wwwRaw = (& $Curl -sS -i -H "Host: www.happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
 Assert-True ($wwwRaw -match 'HTTP/1\.[01] 301') "www.happyalmere.nl redirects with 301 permanent redirect"
 Assert-True ($wwwRaw -match 'Location:\s*https://happyalmere\.nl/ontdek/kunstlinie-almere') "www 301 preserves path to apex https://happyalmere.nl"
 
-$homeHtml = (curl.exe -sS "$BaseUrl/") -join "`n"
+$homeHtml = (& $Curl -sS "$BaseUrl/") -join "`n"
 Assert-True ($homeHtml -match '100 plekken') "Home renders all 100 Almere spots"
 Assert-True ($homeHtml -match 'Poppodium De Meester') "Home includes expanded Almere Stad spot (Poppodium De Meester)"
 Assert-True ($homeHtml -match 'Burgerboerderij Oosterwold') "Home includes expanded Almere Oosterwold spot (Burgerboerderij)"
@@ -70,9 +113,9 @@ Assert-True ($homeHtml -match '<link rel="canonical" href="http://localhost:8089
 Assert-True ($homeHtml -match '<meta property="og:url" content="http://localhost:8089/">') "Home renders og:url"
 Assert-True (-not ($homeHtml -match '<script')) "Home has zero <script> tags (strict zero-JS CSP)"
 
-$detailRaw = (curl.exe -sS -i "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+$detailRaw = (& $Curl -sS -i "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
 Assert-True (-not ($detailRaw -match '(?im)^Set-Cookie:')) "Public detail page sets ZERO cookies even with quick-tip form"
-$detailHtml = (curl.exe -sS "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+$detailHtml = (& $Curl -sS "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
 Assert-True ($detailHtml -match 'href="/go/kunstlinie-almere"') "Detail page routes official link via cookieless /go/kunstlinie-almere"
 Assert-True ($detailHtml -match 'itemprop="sameAs" content="https://kunstlinie\.nl"') "Detail page preserves Schema.org sameAs official URL"
 Assert-True ($detailHtml -match 'Esplanade 10') "Detail page displays verified street address (Esplanade 10)"
@@ -85,7 +128,7 @@ Assert-True ($detailHtml -match 'itemtype="https://schema\.org/Place"') "Detail 
 Assert-True ($detailHtml -match 'itemtype="https://schema\.org/BreadcrumbList"') "Detail renders Schema.org BreadcrumbList Microdata"
 Assert-True ($detailHtml -match 'itemtype="https://schema\.org/PostalAddress"') "Detail renders Schema.org PostalAddress Microdata"
 
-$freeFilterHtml = (curl.exe -sS "$BaseUrl/?free=1&family=1") -join "`n"
+$freeFilterHtml = (& $Curl -sS "$BaseUrl/?free=1&family=1") -join "`n"
 Assert-True ($freeFilterHtml -match 'Stadslandgoed De Kemphaan') "Practical filter ?free=1&family=1 includes free family spot (Kemphaan)"
 Assert-True (-not ($freeFilterHtml -match 'Kinepolis Almere')) "Practical filter ?free=1&family=1 excludes paid spot (Kinepolis)"
 
@@ -94,60 +137,60 @@ $tipTokMatch = [regex]::Match($detailHtml, 'name="_tip_token"\s+value="([^"]+)"'
 Assert-True $tipTokMatch.Success "Public detail page includes stateless HMAC _tip_token"
 $tipTok = $tipTokMatch.Groups[1].Value
 $tipText = "Controleer openingstijden zomerprogramma " + [guid]::NewGuid().ToString('N').Substring(0, 6)
-$tipPostCode = curl.exe -sS -o NUL -w '%{http_code}' -X POST `
+$tipPostCode = & $Curl -sS -o $NullDevice -w '%{http_code}' -X POST `
     --data-urlencode "_tip_token=$tipTok" `
     --data-urlencode "tipType=hours" `
     --data-urlencode "tipMessage=$tipText" `
     "$BaseUrl/ontdek/kunstlinie-almere/tip"
 Assert-True ($tipPostCode -eq '302') "Anonymous quick correction tip accepted without login or cookies (302)"
-$tipConfirmHtml = (curl.exe -sS "$BaseUrl/ontdek/kunstlinie-almere?tip=ok") -join "`n"
+$tipConfirmHtml = (& $Curl -sS "$BaseUrl/ontdek/kunstlinie-almere?tip=ok") -join "`n"
 Assert-True ($tipConfirmHtml -match 'Je correctietip is anoniem ontvangen') "Confirmation banner renders on ?tip=ok"
 
-$goRaw = (curl.exe -sS -i "$BaseUrl/go/kunstlinie-almere") -join "`n"
+$goRaw = (& $Curl -sS -i "$BaseUrl/go/kunstlinie-almere") -join "`n"
 Assert-True ($goRaw -match 'HTTP/1\.[01] 302') "/go/kunstlinie-almere returns 302 redirect"
 Assert-True ($goRaw -match 'Location:\s*https://kunstlinie\.nl') "/go/kunstlinie-almere redirects to allowlisted official URL"
 Assert-True ($goRaw -match 'X-Robots-Tag:\s*noindex,\s*nofollow') "/go/kunstlinie-almere sends X-Robots-Tag: noindex, nofollow"
-$goMissingCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/go/does-not-exist"
+$goMissingCode = & $Curl -sS -o $NullDevice -w '%{http_code}' "$BaseUrl/go/does-not-exist"
 Assert-True ($goMissingCode -eq '404') "/go/does-not-exist returns 404 (open-redirect impossible)"
 
-$searchHtml = (curl.exe -sS "$BaseUrl/?q=wandelen") -join "`n"
+$searchHtml = (& $Curl -sS "$BaseUrl/?q=wandelen") -join "`n"
 Assert-True ($searchHtml -match 'Stadslandgoed De Kemphaan') "Search ?q=wandelen finds Kemphaan"
 Assert-True ($searchHtml -match '<link rel="canonical" href="http://localhost:8089/">') "Filtered search canonicalizes to / (prevents duplicate crawl traps)"
 
-$loginHtml = (curl.exe -sS "$BaseUrl/account/login") -join "`n"
+$loginHtml = (& $Curl -sS "$BaseUrl/account/login") -join "`n"
 Assert-True (-not ($loginHtml -match '<link rel="canonical"')) "Private /account/login omits public canonical tag"
 
-$filteredHtml = (curl.exe -sS "$BaseUrl/?category=eten&district=Almere+Haven") -join "`n"
+$filteredHtml = (& $Curl -sS "$BaseUrl/?category=eten&district=Almere+Haven") -join "`n"
 Assert-True ($filteredHtml -match 'Restaurant Bakboord') "Combined category + district filter works"
 
 foreach ($route in @('/over', '/Home/Over', '/ondernemers', '/Home/Business', '/privacy', '/Home/Privacy', '/favicon.svg')) {
-    $code = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl$route"
+    $code = & $Curl -sS -o $NullDevice -w '%{http_code}' "$BaseUrl$route"
     Assert-True ($code -eq '200') "$route returns 200"
 }
 
-$code404 = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/bestaat-niet-404"
+$code404 = & $Curl -sS -o $NullDevice -w '%{http_code}' "$BaseUrl/bestaat-niet-404"
 Assert-True ($code404 -eq '404') "Unknown path returns branded Dutch 404"
 
-$robots = (curl.exe -sS "$BaseUrl/robots.txt") -join "`n"
+$robots = (& $Curl -sS "$BaseUrl/robots.txt") -join "`n"
 Assert-True ($robots -match 'Disallow: /') "robots.txt defaults fail-closed (Disallow: /)"
 
-$sitemap = (curl.exe -sS "$BaseUrl/sitemap.xml") -join "`n"
+$sitemap = (& $Curl -sS "$BaseUrl/sitemap.xml") -join "`n"
 Assert-True ($sitemap -match '<loc>http://localhost:8089/ontdek/almeerderstrand</loc>') "sitemap.xml lists Almere spots"
 Assert-True ($sitemap -match 'xmlns:xhtml="http://www\.w3\.org/1999/xhtml"') "sitemap.xml declares xhtml namespace"
 Assert-True ($sitemap -match 'hreflang="en" href="https://happyalmere\.com/ontdek/almeerderstrand"') "sitemap.xml includes EN hreflang alternate"
 
 # 3b. Unified Bilingual Multi-Host (happyalmere.nl [NL] + happyalmere.com [EN]) & hreflang
-$nlHostHtml = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/") -join "`n"
+$nlHostHtml = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/") -join "`n"
 Assert-True ($nlHostHtml -match '<html lang="nl">') "happyalmere.nl renders lang=nl"
 Assert-True ($nlHostHtml -match '<link rel="canonical" href="https://happyalmere\.nl/">') "happyalmere.nl canonical points to .nl"
 Assert-True ($nlHostHtml -match '<link rel="alternate" hreflang="en" href="https://happyalmere\.com/">') "happyalmere.nl declares EN hreflang"
 Assert-True ($nlHostHtml -match '<link rel="alternate" hreflang="x-default" href="https://happyalmere\.nl/">') "happyalmere.nl declares x-default hreflang"
 Assert-True ($nlHostHtml -match 'class="nav-lang" href="https://happyalmere\.com/"') "happyalmere.nl shows EN switcher pill"
 
-$enHealth = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/healthz") -join "`n"
+$enHealth = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/healthz") -join "`n"
 Assert-True ($enHealth -match '"locale":"en"') "happyalmere.com /healthz reports locale=en"
 
-$enHostHtml = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/") -join "`n"
+$enHostHtml = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/") -join "`n"
 Assert-True ($enHostHtml -match '<html lang="en">') "happyalmere.com renders lang=en"
 Assert-True ($enHostHtml -match 'Get more out of') "happyalmere.com renders English hero copy"
 Assert-True ($enHostHtml -match '100 spots') "happyalmere.com renders 100 English spots"
@@ -156,50 +199,50 @@ Assert-True ($enHostHtml -match '<link rel="canonical" href="https://happyalmere
 Assert-True ($enHostHtml -match '<link rel="alternate" hreflang="nl" href="https://happyalmere\.nl/">') "happyalmere.com declares NL hreflang"
 Assert-True ($enHostHtml -match 'class="nav-lang" href="https://happyalmere\.nl/"') "happyalmere.com shows NL switcher pill"
 
-$enDetailHtml = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+$enDetailHtml = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
 Assert-True ($enDetailHtml -match 'Kunstlinie Arts &amp; Theater') "happyalmere.com detail renders curated English title"
 Assert-True ($enDetailHtml -match 'Official website \(kunstlinie\.nl\)') "happyalmere.com detail renders English official website CTA"
 
-$enSearchHtml = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/?q=swimming") -join "`n"
+$enSearchHtml = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/?q=swimming") -join "`n"
 Assert-True ($enSearchHtml -match 'Almere Poort Swimming Pool') "English search ?q=swimming finds Almere Poort Swimming Pool"
 
-$enFuzzyHtml = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/?q=ratoplan") -join "`n"
+$enFuzzyHtml = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/?q=ratoplan") -join "`n"
 Assert-True ($enFuzzyHtml -match 'RataPlan Thrift Store Almere Stad') "English typo-tolerant search ?q=ratoplan finds RataPlan"
-$nlFuzzyHtml = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/?q=ratoplan") -join "`n"
+$nlFuzzyHtml = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/?q=ratoplan") -join "`n"
 Assert-True ($nlFuzzyHtml -match 'RataPlan Kringloopwinkel Almere Stad') "Dutch typo-tolerant search ?q=ratoplan finds RataPlan"
 Assert-True ($enHostHtml -match 'Almere \(citywide\)') "English homepage translates Almere (stadsbreed) to Almere (citywide)"
 Assert-True (-not ($enHostHtml -match 'Almere \(stadsbreed\)')) "English homepage hides Dutch word stadsbreed"
 
-$enAboutHtml = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/about") -join "`n"
+$enAboutHtml = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/about") -join "`n"
 Assert-True ($enAboutHtml -match 'About HappyAlmere') "happyalmere.com /about renders English About page"
 Assert-True ($enAboutHtml -match '<link rel="alternate" hreflang="nl" href="https://happyalmere\.nl/over">') "/about maps hreflang=nl cleanly to /over"
 
 # 3c. Bilingual Almere Events Calendar (/agenda NL + /events EN + Schema.org Event + Sitemap)
-$agendaNl = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/agenda") -join "`n"
+$agendaNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/agenda") -join "`n"
 Assert-True ($agendaNl -match 'Almere Agenda') "happyalmere.nl /agenda renders Dutch Agenda"
 Assert-True ($agendaNl -match 'Biologische Boerenmarkt De Stadsboerderij') "/agenda lists recurring Almere markets"
 Assert-True ($agendaNl -match '<link rel="alternate" hreflang="en" href="https://happyalmere\.com/events">') "/agenda declares hreflang=en -> /events"
 
-$eventsEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/events") -join "`n"
+$eventsEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/events") -join "`n"
 Assert-True ($eventsEn -match 'Almere Events') "happyalmere.com /events renders English Events"
 Assert-True ($eventsEn -match 'De Stadsboerderij Organic Farmers Market') "/events lists curated English market titles"
 Assert-True ($eventsEn -match '<link rel="alternate" hreflang="nl" href="https://happyalmere\.nl/agenda">') "/events declares hreflang=nl -> /agenda"
 
-$evDetailEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/events/boerenmarkt-de-kemphaan") -join "`n"
+$evDetailEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/events/boerenmarkt-de-kemphaan") -join "`n"
 Assert-True ($evDetailEn -match 'itemtype="https://schema\.org/Event"') "Event detail renders Schema.org Event Microdata"
 Assert-True ($evDetailEn -match 'itemprop="startDate"') "Event detail renders Schema.org startDate"
 Assert-True ($evDetailEn -match 'itemprop="location"') "Event detail renders Schema.org location"
 Assert-True ($sitemap -match '/agenda/boerenmarkt-de-kemphaan') "sitemap.xml includes approved events"
 
 # 3d. Bilingual District SEO Landing Pages (/wijk/{slug} NL <-> /district/{slug} EN + Sitemap)
-$distNl = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/wijk/almere-poort") -join "`n"
+$distNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/wijk/almere-poort") -join "`n"
 Assert-True ($distNl -match '<html lang="nl">') "happyalmere.nl /wijk/almere-poort renders NL"
 Assert-True ($distNl -match 'Almeerderstrand') "/wijk/almere-poort lists local Almere Poort spots"
 Assert-True ($distNl -match 'itemtype="https://schema\.org/CollectionPage"') "/wijk/almere-poort renders Schema.org CollectionPage Microdata"
 Assert-True ($distNl -match '<link rel="canonical" href="https://happyalmere\.nl/wijk/almere-poort">') "/wijk/almere-poort renders NL self-canonical"
 Assert-True ($distNl -match '<link rel="alternate" hreflang="en" href="https://happyalmere\.com/district/almere-poort">') "/wijk/almere-poort declares EN hreflang -> /district/almere-poort"
 
-$distEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/district/almere-poort") -join "`n"
+$distEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/district/almere-poort") -join "`n"
 Assert-True ($distEn -match '<html lang="en">') "happyalmere.com /district/almere-poort renders EN"
 Assert-True ($distEn -match 'Almeerderstrand City Beach') "/district/almere-poort renders curated EN spot titles"
 Assert-True ($distEn -match 'Repair Cafe Almere') "/district/almere-poort includes local district events"
@@ -207,112 +250,115 @@ Assert-True ($distEn -match '<link rel="alternate" hreflang="nl" href="https://h
 Assert-True (-not ($distEn -match '<script')) "/district/almere-poort has zero <script> tags"
 Assert-True ($sitemap -match '/wijk/almere-poort') "sitemap.xml includes district landing pages"
 Assert-True ($sitemap -match 'hreflang="en" href="https://happyalmere\.com/district/almere-poort"') "sitemap.xml includes EN district hreflang"
-$distMissingCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/wijk/bestaat-niet"
+$distMissingCode = & $Curl -sS -o $NullDevice -w '%{http_code}' "$BaseUrl/wijk/bestaat-niet"
 Assert-True ($distMissingCode -eq '404') "Unknown district slug returns 404"
 
 # 3e. High-Intent Bilingual SEO Guides (/gids/* NL <-> /guide/* EN + Schema.org ItemList + Sitemap)
-$guidesNl = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/gids") -join "`n"
+$guidesNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/gids") -join "`n"
 Assert-True ($guidesNl -match 'Almere Gidsen &amp; Collecties') "happyalmere.nl /gids renders NL Guides index"
 Assert-True ($guidesNl -match '<link rel="alternate" hreflang="en" href="https://happyalmere\.com/guides">') "/gids declares EN hreflang -> /guides"
 
-$guidesEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/guides") -join "`n"
+$guidesEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/guides") -join "`n"
 Assert-True ($guidesEn -match 'Almere Guides &amp; Collections') "happyalmere.com /guides renders EN Guides index"
 Assert-True ($guidesEn -match '<link rel="alternate" hreflang="nl" href="https://happyalmere\.nl/gids">') "/guides declares NL hreflang -> /gids"
 
-$expatNl = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/gids/nieuw-in-almere") -join "`n"
+$expatNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/gids/nieuw-in-almere") -join "`n"
 Assert-True ($expatNl -match 'Nieuw in Almere') "/gids/nieuw-in-almere renders NL newcomer guide"
 Assert-True ($expatNl -match 'International School Almere') "/gids/nieuw-in-almere lists tagged spots"
 Assert-True ($expatNl -match 'itemtype="https://schema\.org/ItemList"') "/gids/nieuw-in-almere renders Schema.org ItemList Microdata"
 Assert-True ($expatNl -match '<link rel="alternate" hreflang="en" href="https://happyalmere\.com/guide/expat-guide-almere">') "/gids/nieuw-in-almere maps hreflang=en -> /guide/expat-guide-almere"
 
-$expatEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/guide/expat-guide-almere") -join "`n"
+$expatEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/guide/expat-guide-almere") -join "`n"
 Assert-True ($expatEn -match 'Expat &amp; Newcomer Guide to Almere') "/guide/expat-guide-almere renders EN Expat Guide"
 Assert-True ($expatEn -match '<link rel="alternate" hreflang="nl" href="https://happyalmere\.nl/gids/nieuw-in-almere">') "/guide/expat-guide-almere maps hreflang=nl -> /gids/nieuw-in-almere"
 Assert-True (-not ($expatEn -match '<script')) "/guide/expat-guide-almere has zero <script> tags"
 Assert-True ($sitemap -match '/gids/nieuw-in-almere') "sitemap.xml includes bilingual editorial guides"
 Assert-True ($sitemap -match 'hreflang="en" href="https://happyalmere\.com/guide/expat-guide-almere"') "sitemap.xml includes EN guide hreflang alternate"
-$guideMissingCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/gids/bestaat-niet"
+$guideMissingCode = & $Curl -sS -o $NullDevice -w '%{http_code}' "$BaseUrl/gids/bestaat-niet"
 Assert-True ($guideMissingCode -eq '404') "Unknown guide slug returns 404"
 
 # 3f. R5 Installable PWA Manifest + Multi-City Core + Read-Only Public JSON API v1
 Assert-True ($healthRaw -match "manifest-src 'self'") "CSP allows manifest-src 'self' for PWA installability"
 Assert-True ($homeHtml -match '<link rel="manifest" href="/manifest\.webmanifest">') "HTML layout links /manifest.webmanifest"
 
-$manNlRaw = (curl.exe -sS -i -H "Host: happyalmere.nl" "$BaseUrl/manifest.webmanifest") -join "`n"
+$manNlRaw = (& $Curl -sS -i -H "Host: happyalmere.nl" "$BaseUrl/manifest.webmanifest") -join "`n"
 Assert-True ($manNlRaw -match 'HTTP/1\.[01] 200') "NL /manifest.webmanifest returns 200"
 Assert-True ($manNlRaw -match 'application/manifest\+json') "Manifest serves application/manifest+json"
 Assert-True ($manNlRaw -match 'Stadsgids Almere') "NL manifest contains Dutch app name"
 
-$manEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/manifest.webmanifest") -join "`n"
+$manEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/manifest.webmanifest") -join "`n"
 Assert-True ($manEn -match 'Almere City Guide') "EN manifest contains English app name"
 
-$apiMetaRaw = (curl.exe -sS -i -H "Host: happyalmere.com" "$BaseUrl/api/v1/meta") -join "`n"
+$apiMetaRaw = (& $Curl -sS -i -H "Host: happyalmere.com" "$BaseUrl/api/v1/meta") -join "`n"
 Assert-True ($apiMetaRaw -match 'HTTP/1\.[01] 200') "/api/v1/meta returns 200"
 Assert-True ($apiMetaRaw -match 'Access-Control-Allow-Origin:\s*\*') "/api/v1/meta sends public CORS header"
 Assert-True (-not ($apiMetaRaw -match '(?im)^Set-Cookie:')) "/api/v1/meta sets ZERO cookies"
 Assert-True ($apiMetaRaw -match '"slug":"almere"') "/api/v1/meta exposes multi-city slug=almere"
 Assert-True ($apiMetaRaw -match '"spots":100') "/api/v1/meta reports 100 spots"
 
-$apiSpotsEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/api/v1/spots?free=1&district=Almere+Poort") -join "`n"
+$apiSpotsEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/api/v1/spots?free=1&district=Almere+Poort") -join "`n"
 Assert-True ($apiSpotsEn -match 'Almeerderstrand City Beach') "/api/v1/spots filters cleanly in English"
 Assert-True (-not ($apiSpotsEn -match 'owner_user_id|pass_hash|@')) "/api/v1/spots exposes ZERO PII fields"
 
-$apiSpotOne = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/api/v1/spots/kunstlinie-almere") -join "`n"
+$apiSpotOne = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/api/v1/spots/kunstlinie-almere") -join "`n"
 Assert-True ($apiSpotOne -match 'Esplanade 10') "/api/v1/spots/{slug} includes verified street address"
 Assert-True ($apiSpotOne -match 'openstreetmap\.org') "/api/v1/spots/{slug} includes OSM directions URL"
 
-$apiSpot404 = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/api/v1/spots/bestaat-niet"
+$apiSpot404 = & $Curl -sS -o $NullDevice -w '%{http_code}' "$BaseUrl/api/v1/spots/bestaat-niet"
 Assert-True ($apiSpot404 -eq '404') "/api/v1/spots/{unknown} returns 404 JSON"
 
-$apiPost405 = curl.exe -sS -o NUL -w '%{http_code}' -X POST "$BaseUrl/api/v1/spots"
+$apiPost405 = & $Curl -sS -o $NullDevice -w '%{http_code}' -X POST "$BaseUrl/api/v1/spots"
 Assert-True ($apiPost405 -eq '405') "POST /api/v1/spots blocked with 405 (strictly read-only)"
 
-$apiEvents = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/api/v1/events") -join "`n"
+$apiEvents = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/api/v1/events") -join "`n"
 Assert-True ($apiEvents -match 'De Stadsboerderij Organic Farmers Market') "/api/v1/events returns bilingual active events"
 
-$apiDistricts = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/api/v1/districts") -join "`n"
+$apiDistricts = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/api/v1/districts") -join "`n"
 Assert-True ($apiDistricts -match '"count":6') "/api/v1/districts returns all 6 Almere districts"
 
-$apiGuides = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/api/v1/guides") -join "`n"
+$apiGuides = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/api/v1/guides") -join "`n"
 Assert-True ($apiGuides -match 'expat-guide-almere') "/api/v1/guides returns all 6 bilingual guides"
 
 # 4. R2 User Registration + Favorite + Non-Admin 403 + R3 Business Submission
-$userJar = Join-Path $env:TEMP ("ha_php_user_" + [guid]::NewGuid().ToString('N') + ".txt")
-$adminJar = Join-Path $env:TEMP ("ha_php_admin_" + [guid]::NewGuid().ToString('N') + ".txt")
+$userJar = Join-Path $TempDir ("ha_php_user_" + [guid]::NewGuid().ToString('N') + ".txt")
+$adminJar = Join-Path $TempDir ("ha_php_admin_" + [guid]::NewGuid().ToString('N') + ".txt")
+$modJar = Join-Path $TempDir ("ha_php_mod_" + [guid]::NewGuid().ToString('N') + ".txt")
+$sessionAJar = Join-Path $TempDir ("ha_php_sess_a_" + [guid]::NewGuid().ToString('N') + ".txt")
+$sessionBJar = Join-Path $TempDir ("ha_php_sess_b_" + [guid]::NewGuid().ToString('N') + ".txt")
 $testEmail = "inwoner-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + "@almere.test"
 $testPhrase = "AlmereZon2026Test!"
 
 try {
-    $regGet = (curl.exe -sS -c $userJar "$BaseUrl/account/register") -join "`n"
+    $regGet = (& $Curl -sS -c $userJar "$BaseUrl/account/register") -join "`n"
     $csrf = Extract-Csrf $regGet
-    $regCode = curl.exe -sS -b $userJar -c $userJar -o NUL -w '%{http_code}' -X POST `
+    $regCode = & $Curl -sS -b $userJar -c $userJar -o $NullDevice -w '%{http_code}' -X POST `
         -d "_csrf=$csrf" -d "email=$testEmail" -d "passphrase=$testPhrase" -d "confirmPassphrase=$testPhrase" `
         "$BaseUrl/account/register"
     Assert-True ($regCode -eq '302') "User registration succeeds (302)"
 
-    $acctHtml = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"
+    $acctHtml = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"
     Assert-True ($acctHtml -match [regex]::Escape($testEmail)) "Account dashboard loads for registered user"
 
     # Toggle favorite on Kunstlinie
-    $detAuth = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+    $detAuth = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
     $csrf = Extract-Csrf $detAuth
-    $favCode = curl.exe -sS -b $userJar -c $userJar -o NUL -w '%{http_code}' -X POST `
+    $favCode = & $Curl -sS -b $userJar -c $userJar -o $NullDevice -w '%{http_code}' -X POST `
         -d "_csrf=$csrf" -d "returnUrl=/ontdek/kunstlinie-almere" `
         "$BaseUrl/account/favoriet/kunstlinie-almere"
     Assert-True ($favCode -eq '302') "Save favorite succeeds (302)"
 
-    $acctAfterFav = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"
+    $acctAfterFav = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"
     Assert-True ($acctAfterFav -match 'Kunstlinie') "Saved favorite appears in /account"
 
     # Non-admin blocked from /admin/moderatie (403)
-    $nonAdminCode = curl.exe -sS -b $userJar -o NUL -w '%{http_code}' "$BaseUrl/admin/moderatie"
+    $nonAdminCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/moderatie"
     Assert-True ($nonAdminCode -eq '403') "Non-admin user gets 403 on /admin/moderatie"
 
     # Submit a new Almere spot via /portal/aanmelden
-    $subGet = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/portal/aanmelden") -join "`n"
+    $subGet = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl/portal/aanmelden") -join "`n"
     $csrf = Extract-Csrf $subGet
     $spotTitle = "Almere Fietsatelier " + [guid]::NewGuid().ToString('N').Substring(0, 5)
-    $subCode = curl.exe -sS -b $userJar -c $userJar -o NUL -w '%{http_code}' -X POST `
+    $subCode = & $Curl -sS -b $userJar -c $userJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$csrf" `
         --data-urlencode "title=$spotTitle" `
         --data-urlencode "category=diensten" `
@@ -325,16 +371,16 @@ try {
 
     # 5. Admin Login + Approve & Publish Live!
     $adminSecret = Get-AdminSecret $EnvFile
-    $admGet = (curl.exe -sS -c $adminJar "$BaseUrl/account/login") -join "`n"
+    $admGet = (& $Curl -sS -c $adminJar "$BaseUrl/account/login") -join "`n"
     $admCsrf = Extract-Csrf $admGet
-    $admLoginCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+    $admLoginCode = & $Curl -sS -b $adminJar -c $adminJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$admCsrf" `
         --data-urlencode "email=admin@happyalmere.local" `
         --data-urlencode "passphrase=$adminSecret" `
         "$BaseUrl/account/login"
     Assert-True ($admLoginCode -eq '302') "Admin login succeeds (302)"
 
-    $modHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/moderatie") -join "`n"
+    $modHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/moderatie") -join "`n"
     Assert-True ($modHtml -match [regex]::Escape($spotTitle)) "Admin moderation queue shows pending submission"
     Assert-True ($modHtml -match [regex]::Escape($tipText)) "Admin moderation queue shows anonymous quick correction tip"
     $tipIdMatch = [regex]::Match($modHtml, 'action="/admin/moderatie/tip/(\d+)/verwerkt"')
@@ -345,30 +391,30 @@ try {
     $subId = $subIdMatch.Groups[1].Value
     $modCsrf = Extract-Csrf $modHtml
 
-    $tipResolveCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+    $tipResolveCode = & $Curl -sS -b $adminJar -c $adminJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$modCsrf" `
         --data-urlencode "moderatorNote=Openingstijden gecontroleerd" `
         "$BaseUrl/admin/moderatie/tip/$tipId/verwerkt"
     Assert-True ($tipResolveCode -eq '302') "Admin resolves anonymous quick correction tip (302)"
 
-    $appCode2 = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+    $appCode2 = & $Curl -sS -b $adminJar -c $adminJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$modCsrf" `
         --data-urlencode "moderatorNote=Goedgekeurd voor HappyAlmere!" `
         "$BaseUrl/admin/moderatie/aanmelding/$subId/goedkeuren"
     Assert-True ($appCode2 -eq '302') "Admin approve & publish succeeds (302)"
 
     # Verify newly approved spot is IMMEDIATELY LIVE in public search!
-    $liveSearch = (curl.exe -sS "$BaseUrl/?q=fietswerkplaats") -join "`n"
+    $liveSearch = (& $Curl -sS "$BaseUrl/?q=fietswerkplaats") -join "`n"
     Assert-True ($liveSearch -match [regex]::Escape($spotTitle)) "Approved submission is IMMEDIATELY LIVE in public search"
 
     # 5b. Admin Listing Manager (/admin/plekken): Non-admin 403, Admin create, edit, unpublish (404), republish (200)
-    $nonAdminCmsCode = curl.exe -sS -b $userJar -o NUL -w '%{http_code}' "$BaseUrl/admin/plekken"
+    $nonAdminCmsCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/plekken"
     Assert-True ($nonAdminCmsCode -eq '403') "Non-admin user gets 403 on /admin/plekken"
 
-    $newFormHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/plekken/nieuw") -join "`n"
+    $newFormHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/plekken/nieuw") -join "`n"
     $cmsCsrf = Extract-Csrf $newFormHtml
     $cmsTitle = "Almere Buurttuin " + [guid]::NewGuid().ToString('N').Substring(0, 5)
-    $cmsCreateCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+    $cmsCreateCode = & $Curl -sS -b $adminJar -c $adminJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$cmsCsrf" `
         --data-urlencode "title=$cmsTitle" `
         --data-urlencode "category=activiteiten" `
@@ -379,7 +425,7 @@ try {
         "$BaseUrl/admin/plekken/nieuw"
     Assert-True ($cmsCreateCode -eq '302') "Admin creates new listing via /admin/plekken/nieuw (302)"
 
-    $cmsListHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/plekken?q=Buurttuin") -join "`n"
+    $cmsListHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/plekken?q=Buurttuin") -join "`n"
     Assert-True ($cmsListHtml -match [regex]::Escape($cmsTitle)) "Admin listing manager shows newly created listing"
     $editMatch = [regex]::Match($cmsListHtml, 'href="/admin/plekken/(\d+)/bewerken"')
     Assert-True $editMatch.Success "Found listing ID for edit and visibility toggle"
@@ -388,10 +434,10 @@ try {
     Assert-True $slugMatch.Success "Found slug for live detail verification"
     $cmsSlug = $slugMatch.Groups[1].Value
 
-    $editGetHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/plekken/$cmsId/bewerken") -join "`n"
+    $editGetHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/plekken/$cmsId/bewerken") -join "`n"
     $editCsrf = Extract-Csrf $editGetHtml
     $cmsUpdatedTitle = "$cmsTitle Bijgewerkt"
-    $editPostCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+    $editPostCode = & $Curl -sS -b $adminJar -c $adminJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$editCsrf" `
         --data-urlencode "title=$cmsUpdatedTitle" `
         --data-urlencode "category=activiteiten" `
@@ -402,44 +448,44 @@ try {
         "$BaseUrl/admin/plekken/$cmsId/bewerken"
     Assert-True ($editPostCode -eq '302') "Admin edits listing via /admin/plekken/{id}/bewerken (302)"
 
-    $cmsDetailLive = (curl.exe -sS "$BaseUrl/ontdek/$cmsSlug") -join "`n"
+    $cmsDetailLive = (& $Curl -sS "$BaseUrl/ontdek/$cmsSlug") -join "`n"
     Assert-True ($cmsDetailLive -match [regex]::Escape($cmsUpdatedTitle)) "Edited title renders immediately on /ontdek/$cmsSlug"
 
     # Unpublish -> /ontdek/{slug} becomes 404 & excluded from sitemap.xml
-    $cmsListForToggle = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/plekken?q=Bijgewerkt") -join "`n"
+    $cmsListForToggle = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/plekken?q=Bijgewerkt") -join "`n"
     $togCsrf = Extract-Csrf $cmsListForToggle
-    $unpubCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+    $unpubCode = & $Curl -sS -b $adminJar -c $adminJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$togCsrf" `
         "$BaseUrl/admin/plekken/$cmsId/zichtbaarheid"
     Assert-True ($unpubCode -eq '302') "Admin unpublishes listing via 1-click toggle (302)"
 
-    $hiddenDetailCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/ontdek/$cmsSlug"
+    $hiddenDetailCode = & $Curl -sS -o $NullDevice -w '%{http_code}' "$BaseUrl/ontdek/$cmsSlug"
     Assert-True ($hiddenDetailCode -eq '404') "Unpublished listing immediately returns 404 on /ontdek/$cmsSlug"
 
-    $sitemapAfterHide = (curl.exe -sS "$BaseUrl/sitemap.xml") -join "`n"
+    $sitemapAfterHide = (& $Curl -sS "$BaseUrl/sitemap.xml") -join "`n"
     Assert-True (-not ($sitemapAfterHide -match [regex]::Escape($cmsSlug))) "Unpublished listing excluded from sitemap.xml"
 
     # Republish -> 200 again
-    $cmsListHidden = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/plekken?status=hidden") -join "`n"
+    $cmsListHidden = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/plekken?status=hidden") -join "`n"
     Assert-True ($cmsListHidden -match [regex]::Escape($cmsUpdatedTitle)) "Hidden filter in /admin/plekken lists unpublished entry"
     $repubCsrf = Extract-Csrf $cmsListHidden
-    $repubCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+    $repubCode = & $Curl -sS -b $adminJar -c $adminJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$repubCsrf" `
         "$BaseUrl/admin/plekken/$cmsId/zichtbaarheid"
     Assert-True ($repubCode -eq '302') "Admin republishes listing via 1-click toggle (302)"
-    $repubDetailCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/ontdek/$cmsSlug"
+    $repubDetailCode = & $Curl -sS -o $NullDevice -w '%{http_code}' "$BaseUrl/ontdek/$cmsSlug"
     Assert-True ($repubDetailCode -eq '200') "Republished listing immediately returns 200 again"
 
     # 5c. Portal Event Submit + Non-Admin 403 + Admin Approve -> Live Upcoming Event!
-    $nonAdminEvCode = curl.exe -sS -b $userJar -o NUL -w '%{http_code}' "$BaseUrl/admin/agenda"
+    $nonAdminEvCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/agenda"
     Assert-True ($nonAdminEvCode -eq '403') "Non-admin user gets 403 on /admin/agenda"
 
-    $evSubGet = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/portal/agenda/nieuw") -join "`n"
+    $evSubGet = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl/portal/agenda/nieuw") -join "`n"
     $evSubCsrf = Extract-Csrf $evSubGet
     $futureDate = (Get-Date).AddDays(14).ToString('yyyy-MM-dd')
     $evTitle = "Almere Zomerfestival " + [guid]::NewGuid().ToString('N').Substring(0, 5)
     $evTitleEn = "Almere Summer Festival " + [guid]::NewGuid().ToString('N').Substring(0, 5)
-    $evPostCode = curl.exe -sS -b $userJar -c $userJar -o NUL -w '%{http_code}' -X POST `
+    $evPostCode = & $Curl -sS -b $userJar -c $userJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$evSubCsrf" `
         --data-urlencode "title=$evTitle" `
         --data-urlencode "titleEn=$evTitleEn" `
@@ -454,82 +500,95 @@ try {
         "$BaseUrl/portal/agenda/nieuw"
     Assert-True ($evPostCode -eq '302') "Business user submits future event via /portal/agenda/nieuw (302)"
 
-    $admEvHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/agenda") -join "`n"
+    $admEvHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/agenda") -join "`n"
     Assert-True ($admEvHtml -match [regex]::Escape($evTitle)) "Admin /admin/agenda shows pending event submission"
     $evIdMatch = [regex]::Match($admEvHtml, 'action="/admin/agenda/(\d+)/status"[^>]*>[\s\S]{0,260}?value="approved"')
     Assert-True $evIdMatch.Success "Found pending event ID for approval"
     $evId = $evIdMatch.Groups[1].Value
     $admEvCsrf = Extract-Csrf $admEvHtml
 
-    $evApproveCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+    $evApproveCode = & $Curl -sS -b $adminJar -c $adminJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$admEvCsrf" `
         --data-urlencode "newStatus=approved" `
         "$BaseUrl/admin/agenda/$evId/status"
     Assert-True ($evApproveCode -eq '302') "Admin approves event via /admin/agenda/{id}/status (302)"
 
-    $evLiveEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/events") -join "`n"
+    $evLiveEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/events") -join "`n"
     Assert-True ($evLiveEn -match [regex]::Escape($evTitleEn)) "Approved future event appears IMMEDIATELY in English /events Upcoming list"
 
     # 5d. Admin Cookieless Insights (/admin/statistieken): Non-admin 403, Admin 200 showing recorded views & clicks
-    $nonAdminInsCode = curl.exe -sS -b $userJar -o NUL -w '%{http_code}' "$BaseUrl/admin/statistieken"
+    $nonAdminInsCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/statistieken"
     Assert-True ($nonAdminInsCode -eq '403') "Non-admin user gets 403 on /admin/statistieken"
 
-    $admInsHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/statistieken") -join "`n"
+    $admInsHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/statistieken") -join "`n"
     Assert-True ($admInsHtml -match 'Privacy-vriendelijke statistieken') "Admin /admin/statistieken renders cookieless insights dashboard"
     Assert-True ($admInsHtml -match 'kunstlinie-almere') "Cookieless insights recorded views and clicks for kunstlinie-almere"
     Assert-True ($admInsHtml -match '1 kliks') "Cookieless outbound redirect /go/kunstlinie-almere counted 1 click"
 
     # 5e. R4 Verified Business Owner Flow: Claim -> Admin Approve -> Verified Badge + Owner /portal Stats + GDPR Unlink
-    $claimGetHtml = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/portal/claim/kunstlinie-almere") -join "`n"
+    $claimGetHtml = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl/portal/claim/kunstlinie-almere") -join "`n"
     $claimCsrf = Extract-Csrf $claimGetHtml
-    $claimPostCode = curl.exe -sS -b $userJar -c $userJar -o NUL -w '%{http_code}' -X POST `
+    $claimPostCode = & $Curl -sS -b $userJar -c $userJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$claimCsrf" `
         --data-urlencode "claimantRole=Eigenaar" `
         --data-urlencode "proposedChanges=Officiele eigenaarsclaim voor Kunstlinie Almere om eigen cookieless statistieken te volgen." `
         "$BaseUrl/portal/claim/kunstlinie-almere"
     Assert-True ($claimPostCode -eq '302') "Business user submits ownership claim for kunstlinie-almere (302)"
 
-    $modForClaim = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/moderatie") -join "`n"
+    $modForClaim = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/moderatie") -join "`n"
     $claimIdMatch = [regex]::Match($modForClaim, 'action="/admin/moderatie/claim/(\d+)/goedkeuren"')
     Assert-True $claimIdMatch.Success "Found pending ownership claim ID in moderation queue"
     $claimId = $claimIdMatch.Groups[1].Value
     $claimModCsrf = Extract-Csrf $modForClaim
-    $claimAppCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+    $claimAppCode = & $Curl -sS -b $adminJar -c $adminJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$claimModCsrf" `
         --data-urlencode "moderatorNote=Eigenaar geverifieerd!" `
         "$BaseUrl/admin/moderatie/claim/$claimId/goedkeuren"
     Assert-True ($claimAppCode -eq '302') "Admin approves ownership claim (302)"
 
-    $verifiedDetailNl = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+    $verifiedDetailNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
     Assert-True ($verifiedDetailNl -match 'Geverifieerde lokale eigenaar') "Approved claim displays Dutch Verified Local Owner badge on /ontdek/kunstlinie-almere"
-    $verifiedDetailEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+    $verifiedDetailEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
     Assert-True ($verifiedDetailEn -match 'Verified local owner') "Approved claim displays English Verified Local Owner badge on happyalmere.com"
 
-    $ownerPortalHtml = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/portal") -join "`n"
+    $ownerPortalHtml = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl/portal") -join "`n"
     Assert-True ($ownerPortalHtml -match 'Mijn geverifieerde plekken &amp; statistieken') "Owner /portal displays verified listings & cookieless insights section"
     Assert-True ($ownerPortalHtml -match 'Kunstlinie Almere') "Owner /portal lists claimed Kunstlinie Almere"
     Assert-True ($ownerPortalHtml -match '1</strong> website kliks') "Owner /portal displays verified listing outbound click count"
     Assert-True ($ownerPortalHtml -match [regex]::Escape($spotTitle)) "Owner /portal automatically links approved business submission to its submitter"
 
     # Non-owner (admin who did not claim kunstlinie-almere) must NOT see kunstlinie-almere in their /portal owned list
-    $adminPortalHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/portal") -join "`n"
+    $adminPortalHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/portal") -join "`n"
     Assert-True (-not ($adminPortalHtml -match '1</strong> website kliks')) "Other users cannot see another owner's private listing insights"
 
     # 5f. R4 Ethical Local Partner Tiers & Fail-Closed Mollie Webhook
-    $bizNlHtml = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/ondernemers") -join "`n"
+    $bizNlHtml = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ondernemers") -join "`n"
     Assert-True ($bizNlHtml -match 'Lokale Partner') "/ondernemers displays transparent NL Local Partner tiers"
-    $bizEnHtml = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/business") -join "`n"
+    $bizEnHtml = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/business") -join "`n"
     Assert-True ($bizEnHtml -match 'Featured District Partner') "/business displays transparent EN Local Partner tiers"
 
-    $mollieCode = curl.exe -sS -o NUL -w '%{http_code}' -X POST -d "id=tr_test12345" "$BaseUrl/webhooks/mollie"
+    $mollieCode = & $Curl -sS -o $NullDevice -w '%{http_code}' -X POST -d "id=tr_test12345" "$BaseUrl/webhooks/mollie"
     Assert-True ($mollieCode -eq '503') "Mollie webhook fails closed with 503 when mollie_api_key is unset"
 
-    $nonAdminPartnerCode = curl.exe -sS -b $userJar -o NUL -w '%{http_code}' "$BaseUrl/admin/partners"
+    $nonAdminPartnerCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/partners"
     Assert-True ($nonAdminPartnerCode -eq '403') "Non-admin user gets 403 on /admin/partners"
 
-    $pFormHtml = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/portal/partner?slug=kunstlinie-almere") -join "`n"
+    # F5: a partner order for a listing the requester does not own is refused and not stored
+    $ordersBefore = Invoke-PreviewSql "SELECT COUNT(*) FROM partner_orders WHERE entry_slug = 'almeerderstrand'"
+    $foreignForm = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl/portal/partner") -join "`n"
+    $foreignCode = & $Curl -sS -b $userJar -c $userJar -o $NullDevice -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$(Extract-Csrf $foreignForm)" `
+        --data-urlencode "entrySlug=almeerderstrand" `
+        --data-urlencode "tier=featured" `
+        --data-urlencode "billingMonths=12" `
+        "$BaseUrl/portal/partner"
+    Assert-True ($foreignCode -eq '403') "Partner order for a listing the user does not own is refused (403)"
+    $ordersAfter = Invoke-PreviewSql "SELECT COUNT(*) FROM partner_orders WHERE entry_slug = 'almeerderstrand'"
+    Assert-True ($ordersAfter.Trim() -eq $ordersBefore.Trim()) "Refused partner order is not stored"
+
+    $pFormHtml = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl/portal/partner?slug=kunstlinie-almere") -join "`n"
     $pCsrf = Extract-Csrf $pFormHtml
-    $pPostCode = curl.exe -sS -b $userJar -c $userJar -o NUL -w '%{http_code}' -X POST `
+    $pPostCode = & $Curl -sS -b $userJar -c $userJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$pCsrf" `
         --data-urlencode "entrySlug=kunstlinie-almere" `
         --data-urlencode "tier=featured" `
@@ -541,56 +600,100 @@ try {
         "$BaseUrl/portal/partner"
     Assert-True ($pPostCode -eq '302') "Business user requests Featured District Partner package via /portal/partner (302)"
 
-    $portalWithOrder = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/portal") -join "`n"
+    $portalWithOrder = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl/portal") -join "`n"
     Assert-True ($portalWithOrder -match 'HA-\d{4}-[A-F0-9]{6}') "Owner /portal displays generated partner invoice reference"
 
-    $admPartnersHtml = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/partners") -join "`n"
+    $admPartnersHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/partners") -join "`n"
     $ordIdMatch = [regex]::Match($admPartnersHtml, 'action="/admin/partners/(\d+)/activeren"')
     Assert-True $ordIdMatch.Success "Admin /admin/partners shows pending partner order"
     $ordId = $ordIdMatch.Groups[1].Value
     $admPCsrf = Extract-Csrf $admPartnersHtml
 
-    $actCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+    $actCode = & $Curl -sS -b $adminJar -c $adminJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$admPCsrf" `
         "$BaseUrl/admin/partners/$ordId/activeren"
     Assert-True ($actCode -eq '302') "Admin marks partner order paid and activates it (302)"
 
-    $partnerDetailNl = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+    $partnerDetailNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
     Assert-True ($partnerDetailNl -match 'Lokale partner') "Activated partner renders transparent NL Local Partner badge"
     Assert-True ($partnerDetailNl -match 'Cultuur en theater direct aan het Weerwater') "Activated partner renders NL custom highlight tagline"
     Assert-True ($partnerDetailNl -match 'Bekijk programma') "Activated partner renders custom website CTA label via /go/"
 
-    $partnerDetailEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+    $partnerDetailEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
     Assert-True ($partnerDetailEn -match 'Local partner') "Activated partner renders transparent EN Local Partner badge"
     Assert-True ($partnerDetailEn -match 'Arts and live theater right on Weerwater lake') "Activated partner renders EN custom highlight tagline"
 
-    $featuredHubNl = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/wijk/almere-stad") -join "`n"
+    $featuredHubNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/wijk/almere-stad") -join "`n"
     Assert-True ($featuredHubNl -match 'Uitgelichte lokale partners in Almere Stad') "Featured partner appears in labeled District Hub highlight strip"
 
-    $admPartnersAfter = (curl.exe -sS -b $adminJar -c $adminJar "$BaseUrl/admin/partners") -join "`n"
+    $admPartnersAfter = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/partners") -join "`n"
     $cancelCsrf = Extract-Csrf $admPartnersAfter
-    $cancelCode = curl.exe -sS -b $adminJar -c $adminJar -o NUL -w '%{http_code}' -X POST `
+    $cancelCode = & $Curl -sS -b $adminJar -c $adminJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$cancelCsrf" `
         "$BaseUrl/admin/partners/$ordId/annuleren"
     Assert-True ($cancelCode -eq '302') "Admin cancels/deactivates partner package cleanly (302)"
 
-    $postCancelDetail = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+    $postCancelDetail = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
     Assert-True (-not ($postCancelDetail -match '★ Lokale partner')) "Cancelled partner badge is immediately removed"
 
     # 6. AVG/GDPR Self-Service Account Deletion (also cleanly unlinks owner_user_id without deleting public spot)
-    $acctForDel = (curl.exe -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"
+    $acctForDel = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"
     $delCsrf = Extract-Csrf $acctForDel
-    $delCode = curl.exe -sS -b $userJar -c $userJar -o NUL -w '%{http_code}' -X POST `
+    $delCode = & $Curl -sS -b $userJar -c $userJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$delCsrf" `
         --data-urlencode "confirmPassphrase=$testPhrase" `
         "$BaseUrl/account/verwijderen"
     Assert-True ($delCode -eq '302') "AVG/GDPR self-service account deletion succeeds (302)"
 
-    $postDelDetail = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+    $postDelDetail = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
     Assert-True ($postDelDetail -match 'Kunstlinie') "Public listing stays live after owner GDPR account deletion"
     Assert-True (-not ($postDelDetail -match 'Geverifieerde lokale eigenaar')) "Verified owner badge cleanly removed upon GDPR account deletion"
+
+    # 7. F1 session revalidation: role, deletion and password changes apply to existing sessions
+    $f1Phrase = "AlmereMaan2026Test!"
+    $f1NewPhrase = "AlmereSter2026Test!"
+
+    # 7a. A demoted admin loses admin access in the session that is already open
+    $modEmail = "moderator-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + "@almere.test"
+    New-PortalSession $modJar $modEmail $f1Phrase -Register
+    Invoke-PreviewSql "UPDATE users SET role = 'admin' WHERE email = '$modEmail'" | Out-Null
+    $modBefore = & $Curl -sS -b $modJar -c $modJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/moderatie"
+    Assert-True ($modBefore -eq '200') "Promoted moderator's existing session opens /admin/moderatie (200)"
+    Invoke-PreviewSql "UPDATE users SET role = 'user' WHERE email = '$modEmail'" | Out-Null
+    $modAfter = & $Curl -sS -b $modJar -c $modJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/moderatie"
+    Assert-True ($modAfter -eq '403') "Demoted admin's existing session gets 403 on /admin/moderatie"
+
+    # 7b. A password change signs out other sessions and keeps the current one
+    $pwEmail = "sessies-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + "@almere.test"
+    New-PortalSession $sessionAJar $pwEmail $f1Phrase -Register
+    New-PortalSession $sessionBJar $pwEmail $f1Phrase
+    $pwAcct = (& $Curl -sS -b $sessionAJar -c $sessionAJar "$BaseUrl/account") -join "`n"
+    $pwCode = & $Curl -sS -b $sessionAJar -c $sessionAJar -o $NullDevice -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$(Extract-Csrf $pwAcct)" `
+        --data-urlencode "currentPassphrase=$f1Phrase" `
+        --data-urlencode "newPassphrase=$f1NewPhrase" `
+        --data-urlencode "confirmPassphrase=$f1NewPhrase" `
+        "$BaseUrl/account/wachtwoord"
+    Assert-True ($pwCode -eq '302') "Password change succeeds (302)"
+    $aAfterPw = & $Curl -sS -b $sessionAJar -c $sessionAJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account"
+    Assert-True ($aAfterPw -eq '200') "Session that changed the password stays signed in (200)"
+    $bAfterPw = & $Curl -sS -b $sessionBJar -c $sessionBJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account"
+    Assert-True ($bAfterPw -eq '302') "Other session is signed out after a password change (302 to login)"
+
+    # 7c. Deleting the account in one session signs out every other session
+    New-PortalSession $sessionBJar $pwEmail $f1NewPhrase
+    $bBeforeDel = & $Curl -sS -b $sessionBJar -c $sessionBJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account"
+    Assert-True ($bBeforeDel -eq '200') "Second session is signed in before deletion (200)"
+    $delAcct = (& $Curl -sS -b $sessionAJar -c $sessionAJar "$BaseUrl/account") -join "`n"
+    $selfDelCode = & $Curl -sS -b $sessionAJar -c $sessionAJar -o $NullDevice -w '%{http_code}' -X POST `
+        --data-urlencode "_csrf=$(Extract-Csrf $delAcct)" `
+        --data-urlencode "confirmPassphrase=$f1NewPhrase" `
+        "$BaseUrl/account/verwijderen"
+    Assert-True ($selfDelCode -eq '302') "Account deletion from session A succeeds (302)"
+    $bAfterDel = & $Curl -sS -b $sessionBJar -c $sessionBJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account"
+    Assert-True ($bAfterDel -eq '302') "Session B of the deleted account is signed out (302 to login)"
 } finally {
-    Remove-Item -Force -ErrorAction SilentlyContinue $userJar, $adminJar
+    Remove-Item -Force -ErrorAction SilentlyContinue $userJar, $adminJar, $modJar, $sessionAJar, $sessionBJar
 }
 
 Write-Host ""
