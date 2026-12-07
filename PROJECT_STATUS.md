@@ -37,7 +37,9 @@ All twelve PRs changed only `strato-php/` and documentation, and were merged wit
 | F4 | Medium | The front-controller catch-all now writes `[happyalmere][correlation-id] METHOD path: ExceptionClass: message at file:line` to the PHP error log, with no request body, e-mail or session data. | Verified locally by stopping MariaDB: HTTP 500 page plus one log line `PDOException ... getaddrinfo for mariadb failed`. |
 | F5 | Medium | `/portal/partner` refuses (HTTP 403) an order for a listing the requester is not the verified owner of; `repo_admin_activate_partner_order()` re-checks ownership before activation (also covers older orders and the Mollie webhook path). | 2 new assertions: foreign-listing order returns 403 and no `partner_orders` row is stored. |
 
-Open low-risk hardening, not part of this change: F6 (`X-Forwarded-Proto` trusted from any client), F7 (bootstrap admin re-promoted on every request), F8 (tip-form HMAC key derived from the DB password). Production gates G01 to G15 and deferrals DEF-01 to DEF-08 are unchanged.
+PR #78 was merged into `main` as `1fd63d6` on 7 Dec 2026 with green CI (`verify` 227/227 .NET tests, `verify-strato-php` 213/213). `verify-strato-php` is now a required status check on `main` next to `verify`.
+
+Low-risk hardening on branch `fix/review-low-findings-f6-f8` (7 Dec 2026): F6 `X-Forwarded-Proto` is trusted only with `trust_forwarded_proto` set; F7 the bootstrap admin is only created, never re-promoted; F8 tip tokens use a dedicated `app_secret` (min. 32 chars; tip form hidden without it). Harness 217/217 locally; each new check fails on `1fd63d6`. **Deploy note:** add `app_secret` to the live `config.local.php`, or the tip form disappears. Production gates G01 to G15 and deferrals DEF-01 to DEF-08 are unchanged.
 
 ### Verification on the remediation branch (local, 7 December 2026)
 

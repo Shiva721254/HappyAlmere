@@ -1,5 +1,12 @@
 # Governance and integration chronology — 19 November 2026
 
+## Review hardening F6 to F8 (7 December 2026)
+
+- F6: `X-Forwarded-Proto` honoured only when `trust_forwarded_proto` is configured.
+- F7: bootstrap admin is created once and never re-promoted.
+- F8: tip-form tokens signed with a dedicated `app_secret` instead of the DB password.
+- Preview script waits for `/healthz` before tests run.
+
 ## Acceptance review remediation (7 December 2026)
 
 - **STRATO PHP edition PRs #66 to #77 recorded** (events, insights, R4 partner tiers, R5 multi-city/API/PWA, fuzzy search); see PROJECT_STATUS.md.

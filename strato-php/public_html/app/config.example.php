@@ -28,5 +28,12 @@ return [
     'db_secret' => '',
     'portal_enabled' => true,
     'allow_indexing' => false,
+    // Random key (min. 32 chars) for anonymous tip-form tokens. Generate one with:
+    //   php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
+    // Without it the tip form is switched off. Never reuse the database password.
+    'app_secret' => '',
+    // Only set true when a reverse proxy you control terminates TLS and sets X-Forwarded-Proto.
+    // STRATO shared hosting with its own SSL certificate does not need it.
+    'trust_forwarded_proto' => false,
     'mollie_api_key' => '', // Optional: set live_... to enable automated /webhooks/mollie iDEAL activation
 ];

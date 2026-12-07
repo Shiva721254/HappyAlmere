@@ -36,10 +36,15 @@ return [
     'db_name' => 'YOUR_STRATO_DB_NAME',
     'db_user' => 'YOUR_STRATO_DB_USER',
     'db_secret' => 'YOUR_STRATO_DB_SECRET',
+    'app_secret' => 'PASTE_64_RANDOM_HEX_CHARACTERS',
     'portal_enabled' => true,
     'allow_indexing' => false,
 ];
 ```
+
+- `app_secret` signs the anonymous tip-form tokens. Generate it once with `php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"` (or any password manager, 64 hex characters). It must be at least 32 characters and must **not** be the database password. Without it the tip form on detail pages is hidden.
+- Leave `trust_forwarded_proto` unset (false). STRATO serves TLS directly, so PHP sees HTTPS without trusting the client-controlled `X-Forwarded-Proto` header. Only set it to `true` behind a reverse proxy you control.
+- Do not set `bootstrap_admin_email` on the live site; promote your admin once in phpMyAdmin (Step 5). The bootstrap only creates a missing account and never re-promotes an existing one.
 
 ## Step 4 — Upload `strato-php/public_html/` via SFTP
 Connect to `sftp://ssh.strato.de` (port `22`) with FileZilla/WinSCP (enable **Force showing hidden files** so `.htaccess` files upload too!) and upload all contents of `strato-php/public_html/` into your `happyalmere.nl` folder:
@@ -55,7 +60,7 @@ Connect to `sftp://ssh.strato.de` (port `22`) with FileZilla/WinSCP (enable **Fo
    ```sql
    UPDATE users SET role = 'admin' WHERE email = 'jouw@email.nl';
    ```
-   Log out and back in to unlock `/admin/moderatie`.
+   The new role applies on your next request (sessions are re-checked against the database), so `/admin/moderatie` opens right away.
 
 ## Step 6 — Open to Google Search (1-Line Flip)
 When ready for public search indexing, set `'allow_indexing' => true` in `app/config.local.php`, confirm `https://happyalmere.nl/robots.txt` advertises `Sitemap: https://happyalmere.nl/sitemap.xml`, and submit the sitemap in your Google Search Console **Domain** property (`sc-domain:happyalmere.nl`).

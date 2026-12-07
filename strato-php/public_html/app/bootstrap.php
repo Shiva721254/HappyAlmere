@@ -32,6 +32,10 @@ function happy_load_config(): array
         'allow_indexing' => filter_var(getenv('HAPPY_ALLOW_INDEXING') ?: 'false', FILTER_VALIDATE_BOOLEAN),
         'bootstrap_admin_email' => getenv('HAPPY_BOOTSTRAP_ADMIN_EMAIL') ?: '',
         'bootstrap_admin_secret' => getenv('HAPPY_BOOTSTRAP_ADMIN_SECRET') ?: '',
+        // F8: dedicated random key for stateless form tokens (at least 32 characters).
+        'app_secret' => getenv('HAPPY_APP_SECRET') ?: '',
+        // F6: honour X-Forwarded-Proto only behind a reverse proxy you control.
+        'trust_forwarded_proto' => filter_var(getenv('HAPPY_TRUST_FORWARDED_PROTO') ?: 'false', FILTER_VALIDATE_BOOLEAN),
     ];
 
     $localFile = __DIR__ . '/config.local.php';
@@ -69,7 +73,11 @@ function happy_is_https(): bool
     if (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') {
         return true;
     }
-    if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string) $_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https') {
+    // F6: any client can send X-Forwarded-Proto, so it only counts when the operator has
+    // declared that a trusted reverse proxy sets it (config 'trust_forwarded_proto').
+    if (!empty(happy_load_config()['trust_forwarded_proto'])
+        && !empty($_SERVER['HTTP_X_FORWARDED_PROTO'])
+        && strtolower((string) $_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https') {
         return true;
     }
     return ((int) ($_SERVER['SERVER_PORT'] ?? 80)) === 443;
@@ -246,11 +254,31 @@ function happy_verify_csrf(): bool
     return is_string($expected) && $expected !== '' && is_string($provided) && hash_equals($expected, $provided);
 }
 
+/**
+ * F8: the HMAC key for public tip tokens comes from a dedicated 'app_secret', never from the
+ * database password. Without a usable secret the tip form is switched off (fail closed).
+ */
+function happy_tip_key(): ?string
+{
+    $secret = (string) (happy_load_config()['app_secret'] ?? '');
+    if (strlen($secret) < 32) {
+        static $warned = false;
+        if (!$warned) {
+            $warned = true;
+            error_log('[happyalmere] app_secret missing or shorter than 32 characters: anonymous tip form disabled');
+        }
+        return null;
+    }
+    return $secret . '|happy-public-tip-v2';
+}
+
 function happy_public_tip_token(string $slug): string
 {
-    $cfg = happy_load_config();
+    $key = happy_tip_key();
+    if ($key === null) {
+        return '';
+    }
     $bucket = (int) floor(time() / 1800);
-    $key = (string) ($cfg['db_secret'] ?? '') . '|happy-public-tip-v1';
     return $bucket . '.' . hash_hmac('sha256', $slug . '|' . $bucket, $key);
 }
 
@@ -265,8 +293,10 @@ function happy_verify_public_tip_token(string $slug, string $provided): bool
     if ($bucket < $nowBucket - 1 || $bucket > $nowBucket) {
         return false;
     }
-    $cfg = happy_load_config();
-    $key = (string) ($cfg['db_secret'] ?? '') . '|happy-public-tip-v1';
+    $key = happy_tip_key();
+    if ($key === null) {
+        return false;
+    }
     $expected = hash_hmac('sha256', $slug . '|' . $bucket, $key);
     return hash_equals($expected, $parts[1]);
 }
@@ -385,13 +415,12 @@ function happy_ensure_bootstrap_admin(PDO $pdo): void
         return;
     }
 
-    $stmt = $pdo->prepare('SELECT id, role FROM users WHERE email = ?');
+    // F7: only ever *create* the bootstrap admin. An existing account is left alone, so an
+    // admin who was demoted or deleted on purpose is not silently restored on the next request.
+    // Leave HAPPY_BOOTSTRAP_ADMIN_EMAIL unset in production once the first admin exists.
+    $stmt = $pdo->prepare('SELECT 1 FROM users WHERE email = ? LIMIT 1');
     $stmt->execute([$email]);
-    $existing = $stmt->fetch();
-    if ($existing) {
-        if ($existing['role'] !== 'admin') {
-            $pdo->prepare("UPDATE users SET role = 'admin' WHERE id = ?")->execute([$existing['id']]);
-        }
+    if ($stmt->fetchColumn()) {
         return;
     }
 

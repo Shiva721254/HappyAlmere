@@ -18,6 +18,7 @@ services:
       HAPPY_ALLOW_INDEXING: "false"
       HAPPY_BOOTSTRAP_ADMIN_EMAIL: "admin@happyalmere.local"
       HAPPY_BOOTSTRAP_ADMIN_SECRET: ${LOCAL_ADMIN_SECRET:?Set LOCAL_ADMIN_SECRET}
+      HAPPY_APP_SECRET: ${APP_SECRET:?Set APP_SECRET}
     depends_on:
       mariadb:
         condition: service_healthy

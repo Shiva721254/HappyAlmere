@@ -441,6 +441,7 @@ function view_detail(array $item, array $related, bool $isFavorite, ?string $tip
                     <?php endif; ?>
                     <a href="/privacy#correctie"><?= e(t('detail_report_link')) ?></a>
                 </p>
+                <?php if ($tipToken !== ''): ?>
                 <details class="tip-details">
                     <summary><?= e(t('tip_summary')) ?></summary>
                     <p class="muted"><?= e(t('tip_lead')) ?></p>
@@ -462,6 +463,7 @@ function view_detail(array $item, array $related, bool $isFavorite, ?string $tip
                         <button type="submit" class="button-secondary"><?= e(t('tip_submit_btn')) ?></button>
                     </form>
                 </details>
+                <?php endif; ?>
             </div>
             <div class="detail-actions">
                 <?php if ($src['url'] !== null && $src['domain'] !== null): ?>
