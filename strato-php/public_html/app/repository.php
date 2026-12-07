@@ -92,7 +92,111 @@ function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?st
 
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
-    return $stmt->fetchAll();
+    $rows = $stmt->fetchAll();
+
+    if (count($rows) > 0 || $query === null || trim($query) === '') {
+        return $rows;
+    }
+
+    // Typo-tolerant fuzzy fallback (Levenshtein, zero JS, < 2ms for ~100-250 city spots)
+    return repo_fuzzy_search_entries($pdo, $category, $district, $query, $flags);
+}
+
+function repo_fuzzy_search_entries(PDO $pdo, ?string $category, ?string $district, string $query, array $flags = []): array
+{
+    $rawTokens = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower(trim($query), 'UTF-8'), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    $tokens = array_values(array_filter(array_slice($rawTokens, 0, 5), static fn(string $t): bool => strlen($t) >= 4));
+    if (count($tokens) === 0) {
+        return [];
+    }
+
+    $where = ['city_slug = ?', 'is_published = 1'];
+    $params = [happy_city_slug()];
+    if ($category !== null && $category !== '') {
+        $where[] = 'category = ?';
+        $params[] = $category;
+    }
+    if ($district !== null && $district !== '') {
+        $where[] = 'district = ?';
+        $params[] = $district;
+    }
+    if (!empty($flags['free'])) {
+        $where[] = 'is_free_entry = 1';
+    }
+    if (!empty($flags['family'])) {
+        $where[] = 'is_family_friendly = 1';
+    }
+    if (!empty($flags['accessible'])) {
+        $where[] = 'is_wheelchair_accessible = 1';
+    }
+
+    $sql = 'SELECT id, slug, category, title, description, title_en, description_en, district, '
+        . 'street_address, postal_code, opening_hours_note, opening_hours_note_en, '
+        . 'is_free_entry, is_family_friendly, is_wheelchair_accessible, '
+        . 'partner_tier, partner_until, partner_tagline, partner_tagline_en, partner_cta_label '
+        . 'FROM discovery_entries WHERE ' . implode(' AND ', $where) . ' ORDER BY id ASC LIMIT 250';
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $candidates = $stmt->fetchAll();
+
+    $scored = [];
+    foreach ($candidates as $row) {
+        $titleText = mb_strtolower(
+            ($row['title'] ?? '') . ' ' . ($row['title_en'] ?? '') . ' ' . str_replace('-', ' ', (string) ($row['slug'] ?? '')),
+            'UTF-8'
+        );
+        $bodyText = mb_strtolower(
+            ($row['district'] ?? '') . ' ' . ($row['description'] ?? '') . ' ' . ($row['description_en'] ?? ''),
+            'UTF-8'
+        );
+        $titleWords = array_unique(preg_split('/[^\p{L}\p{N}]+/u', $titleText, -1, PREG_SPLIT_NO_EMPTY) ?: []);
+        $bodyWords = array_unique(preg_split('/[^\p{L}\p{N}]+/u', $bodyText, -1, PREG_SPLIT_NO_EMPTY) ?: []);
+
+        $totalScore = 0;
+        $allMatched = true;
+        foreach ($tokens as $tok) {
+            $tokLen = strlen($tok);
+            $maxDist = $tokLen >= 7 ? 2 : 1;
+            $best = 99;
+
+            foreach ($titleWords as $w) {
+                if (abs(strlen($w) - $tokLen) > $maxDist) {
+                    continue;
+                }
+                $d = levenshtein($tok, $w);
+                if ($d <= $maxDist && $d < $best) {
+                    $best = $d;
+                    if ($best === 0) {
+                        break;
+                    }
+                }
+            }
+            if ($best > $maxDist) {
+                foreach ($bodyWords as $w) {
+                    if (abs(strlen($w) - $tokLen) > $maxDist) {
+                        continue;
+                    }
+                    $d = levenshtein($tok, $w);
+                    if ($d <= $maxDist && ($d + 3) < $best) {
+                        $best = $d + 3;
+                    }
+                }
+            }
+
+            if ($best > $maxDist + 3) {
+                $allMatched = false;
+                break;
+            }
+            $totalScore += $best;
+        }
+
+        if ($allMatched) {
+            $scored[] = ['score' => $totalScore, 'row' => $row];
+        }
+    }
+
+    usort($scored, static fn(array $a, array $b): int => $a['score'] <=> $b['score']);
+    return array_map(static fn(array $s): array => $s['row'], $scored);
 }
 
 function repo_find_entry_by_slug(PDO $pdo, string $slug): ?array

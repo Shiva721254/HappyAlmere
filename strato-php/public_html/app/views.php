@@ -129,7 +129,7 @@ function render_card_html(array $item): string
     </div>
     <div class="card-body">
         <div class="card-meta">
-            <p class="eyebrow"><?= e($item['district']) ?> · <?= e($catLabel) ?></p>
+            <p class="eyebrow"><?= e(happy_district_display_name($item['district'])) ?> · <?= e($catLabel) ?></p>
             <?php if ($isPartner): ?>
                 <span class="status-pill status-approved"><?= e(t('partner_badge')) ?></span>
             <?php else: ?>
@@ -223,7 +223,7 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
                href="<?= e(happy_build_query_url(['category' => $category, 'q' => $query])) ?>"><?= e(t('district_all')) ?></a>
             <?php foreach ($districts as $d): ?>
                 <a class="<?= ($district !== null && strcasecmp($district, $d) === 0) ? 'is-active' : '' ?>"
-                   href="<?= e(happy_build_query_url(array_merge($baseFilterParams, ['district' => $d]))) ?>"><?= e($d) ?></a>
+                   href="<?= e(happy_build_query_url(array_merge($baseFilterParams, ['district' => $d]))) ?>"><?= e(happy_district_display_name($d)) ?></a>
             <?php endforeach; ?>
         </div>
     <?php endif; ?>
@@ -1713,7 +1713,7 @@ function view_events(array $events, array $districts, ?string $category, ?string
         <a class="<?= !$district ? 'is-active' : '' ?>" href="<?= e($buildEvtUrl(['category' => $category])) ?>"><?= e(t('district_all')) ?></a>
         <?php foreach ($districts as $d): ?>
             <a class="<?= ($district !== null && strcasecmp($district, $d) === 0) ? 'is-active' : '' ?>"
-               href="<?= e($buildEvtUrl(['category' => $category, 'district' => $d])) ?>"><?= e($d) ?></a>
+               href="<?= e($buildEvtUrl(['category' => $category, 'district' => $d])) ?>"><?= e(happy_district_display_name($d)) ?></a>
         <?php endforeach; ?>
     </div>
 </section>
@@ -2390,7 +2390,7 @@ function view_guide_detail(array $guide, array $items, array $districts, ?string
             <a class="<?= !$district ? 'is-active' : '' ?>" href="<?= e($basePath) ?>"><?= e(t('district_all')) ?></a>
             <?php foreach ($districts as $d): ?>
                 <a class="<?= ($district !== null && strcasecmp($district, $d) === 0) ? 'is-active' : '' ?>"
-                   href="<?= e($basePath . '?district=' . rawurlencode($d)) ?>"><?= e($d) ?></a>
+                   href="<?= e($basePath . '?district=' . rawurlencode($d)) ?>"><?= e(happy_district_display_name($d)) ?></a>
             <?php endforeach; ?>
         </div>
     </section>

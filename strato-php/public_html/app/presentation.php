@@ -38,6 +38,15 @@ function happy_valid_districts(): array
     ];
 }
 
+function happy_district_display_name(?string $district): string
+{
+    $d = trim((string) ($district ?? ''));
+    if (happy_is_en() && strcasecmp($d, 'Almere (stadsbreed)') === 0) {
+        return 'Almere (citywide)';
+    }
+    return $d;
+}
+
 function happy_category_display_name(?string $category): string
 {
     $key = strtolower(trim((string) ($category ?? '')));
