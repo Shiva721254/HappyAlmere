@@ -159,6 +159,17 @@ function repo_fuzzy_search_entries(PDO $pdo, ?string $category, ?string $distric
             $maxDist = $tokLen >= 7 ? 2 : 1;
             $best = 99;
 
+            // An exact substring counts as a match, like the SQL LIKE search does. Dutch compounds
+            // need this: "strand" is inside the single word "almeerderstrand", which whole-word
+            // Levenshtein alone never matches (so "almre strand" found nothing before).
+            if (str_contains($titleText, $tok)) {
+                $totalScore += 0;
+                continue;
+            }
+            if (str_contains($bodyText, $tok)) {
+                $best = 3;
+            }
+
             foreach ($titleWords as $w) {
                 if (abs(strlen($w) - $tokLen) > $maxDist) {
                     continue;
