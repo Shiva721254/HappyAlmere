@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/app/bootstrap.php';
 require_once __DIR__ . '/app/i18n.php';
+require_once __DIR__ . '/app/cities.php';
 require_once __DIR__ . '/app/districts.php';
 require_once __DIR__ . '/app/guides.php';
 require_once __DIR__ . '/app/presentation.php';
@@ -26,6 +27,7 @@ $isPrivateRoute = str_starts_with($path, '/account')
     || str_starts_with($path, '/admin')
     || str_starts_with($path, '/go/')
     || str_starts_with($path, '/webhooks/')
+    || str_starts_with($path, '/api/')
     || $path === '/healthz';
 
 happy_send_security_headers((bool) $cfg['allow_indexing'], $isPrivateRoute);
@@ -84,7 +86,7 @@ try {
         try {
             $pdo = happy_pdo();
             $pdo->query('SELECT 1')->fetchColumn();
-            echo json_encode(['status' => 'ok', 'city' => 'almere', 'locale' => happy_locale(), 'engine' => 'php-mysql'], JSON_UNESCAPED_SLASHES);
+            echo json_encode(['status' => 'ok', 'city' => happy_city_slug(), 'locale' => happy_locale(), 'engine' => 'php-mysql'], JSON_UNESCAPED_SLASHES);
         } catch (Throwable) {
             http_response_code(503);
             echo json_encode(['status' => 'degraded'], JSON_UNESCAPED_SLASHES);
@@ -92,11 +94,39 @@ try {
         exit;
     }
 
+    // 1b. Installable PWA Web App Manifest (/manifest.webmanifest — zero JS, host/locale aware)
+    if ($path === '/manifest.webmanifest' && ($method === 'GET' || $method === 'HEAD')) {
+        $city = happy_city_profile();
+        $isEn = happy_is_en();
+        header('Content-Type: application/manifest+json; charset=utf-8');
+        header('Cache-Control: public, max-age=3600');
+        echo json_encode([
+            'name' => $isEn ? $city['pwa_name_en'] : $city['pwa_name_nl'],
+            'short_name' => $city['brand'],
+            'description' => $isEn ? $city['pwa_desc_en'] : $city['pwa_desc_nl'],
+            'lang' => happy_locale(),
+            'start_url' => '/',
+            'scope' => '/',
+            'display' => 'standalone',
+            'theme_color' => $city['theme_color'],
+            'background_color' => $city['bg_color'],
+            'icons' => [
+                [
+                    'src' => '/favicon.svg',
+                    'sizes' => 'any',
+                    'type' => 'image/svg+xml',
+                    'purpose' => 'any',
+                ],
+            ],
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     // 2. robots.txt
     if ($path === '/robots.txt' && ($method === 'GET' || $method === 'HEAD')) {
         header('Content-Type: text/plain; charset=utf-8');
         if (!empty($cfg['allow_indexing'])) {
-            echo "User-agent: *\nAllow: /\nDisallow: /account\nDisallow: /portal\nDisallow: /admin\nDisallow: /go\nDisallow: /webhooks\nDisallow: /healthz\nSitemap: {$cfg['site_url']}/sitemap.xml\n";
+            echo "User-agent: *\nAllow: /\nDisallow: /account\nDisallow: /portal\nDisallow: /admin\nDisallow: /go\nDisallow: /webhooks\nDisallow: /api\nDisallow: /healthz\nSitemap: {$cfg['site_url']}/sitemap.xml\n";
         } else {
             echo "User-agent: *\nDisallow: /\n";
         }
@@ -145,6 +175,222 @@ try {
 
     $pdo = happy_pdo();
     happy_ensure_bootstrap_admin($pdo);
+
+    // 3b. R5 Read-Only Public JSON API v1 (/api/v1/* — zero PII, zero cookies, rate-limited)
+    if (str_starts_with($path, '/api/v1/')) {
+        header('Content-Type: application/json; charset=utf-8');
+        header('Access-Control-Allow-Origin: *');
+        header('Access-Control-Allow-Methods: GET, HEAD, OPTIONS');
+        header('X-Robots-Tag: noindex, nofollow');
+
+        if ($method === 'OPTIONS') {
+            http_response_code(204);
+            exit;
+        }
+        if ($method !== 'GET' && $method !== 'HEAD') {
+            http_response_code(405);
+            echo json_encode(['error' => 'method_not_allowed', 'allowed' => ['GET', 'HEAD']]);
+            exit;
+        }
+        if (!happy_rate_limit_allow($pdo, 'public_api', 60, 60)) {
+            http_response_code(429);
+            echo json_encode(['error' => 'rate_limit_exceeded']);
+            exit;
+        }
+
+        header('Cache-Control: public, max-age=300');
+        $baseUrl = rtrim((string) $cfg['site_url'], '/');
+        $loc = happy_locale();
+        $isEn = $loc === 'en';
+        $city = happy_city_profile();
+
+        $serializeSpot = static function (array $item) use ($baseUrl, $isEn): array {
+            $locItem = happy_localized_entry($item);
+            $src = happy_extract_source($locItem['description'] ?? '');
+            $hours = $isEn
+                ? trim((string) (($item['opening_hours_note_en'] ?? '') ?: ($item['opening_hours_note'] ?? '')))
+                : trim((string) ($item['opening_hours_note'] ?? ''));
+            $partnerTier = happy_active_partner_tier($item);
+            return [
+                'slug' => (string) $item['slug'],
+                'title' => (string) $locItem['title'],
+                'description' => $src['clean'],
+                'category' => (string) $item['category'],
+                'district' => (string) $item['district'],
+                'url' => $baseUrl . '/ontdek/' . rawurlencode((string) $item['slug']),
+                'official_domain' => $src['domain'],
+                'address' => [
+                    'street' => trim((string) ($item['street_address'] ?? '')) ?: null,
+                    'postal_code' => trim((string) ($item['postal_code'] ?? '')) ?: null,
+                    'city' => 'Almere',
+                    'country' => 'NL',
+                ],
+                'opening_hours' => $hours !== '' ? $hours : null,
+                'directions_url' => happy_osm_directions_url($item),
+                'badges' => [
+                    'free_entry' => !empty($item['is_free_entry']),
+                    'family_friendly' => !empty($item['is_family_friendly']),
+                    'wheelchair_accessible' => !empty($item['is_wheelchair_accessible']),
+                ],
+                'verified_owner' => !empty($item['owner_verified_at']),
+                'local_partner' => $partnerTier !== 'free',
+                'partner_tier' => $partnerTier,
+            ];
+        };
+
+        if ($path === '/api/v1/meta') {
+            $spotsCount = count(repo_all_published_slugs($pdo));
+            $eventsCount = count(repo_all_active_event_slugs($pdo));
+            echo json_encode([
+                'api_version' => '1.0',
+                'brand' => $city['brand'],
+                'city' => [
+                    'slug' => $city['slug'],
+                    'name' => $city['name'],
+                    'region' => $city['region'],
+                    'country' => $city['country'],
+                ],
+                'locale' => $loc,
+                'site_url' => $baseUrl,
+                'counts' => [
+                    'spots' => $spotsCount,
+                    'events' => $eventsCount,
+                    'districts' => count(happy_district_catalog()),
+                    'guides' => count(happy_guide_catalog()),
+                ],
+                'endpoints' => [
+                    'spots' => $baseUrl . '/api/v1/spots',
+                    'events' => $baseUrl . '/api/v1/events',
+                    'districts' => $baseUrl . '/api/v1/districts',
+                    'guides' => $baseUrl . '/api/v1/guides',
+                ],
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        if ($path === '/api/v1/spots') {
+            $validCats = array_keys(happy_valid_categories());
+            $rawCat = isset($_GET['category']) ? strtolower(trim((string) $_GET['category'])) : null;
+            $category = ($rawCat !== null && in_array($rawCat, $validCats, true)) ? $rawCat : null;
+            $rawDistrict = isset($_GET['district']) ? trim((string) $_GET['district']) : null;
+            $district = ($rawDistrict !== null && $rawDistrict !== '' && mb_strlen($rawDistrict, 'UTF-8') <= 80) ? $rawDistrict : null;
+            $rawQ = isset($_GET['q']) ? trim((string) $_GET['q']) : null;
+            $query = ($rawQ !== null && $rawQ !== '') ? mb_substr($rawQ, 0, 100, 'UTF-8') : null;
+            $rawTag = isset($_GET['tag']) ? strtolower(trim((string) $_GET['tag'])) : null;
+            $flags = [
+                'free' => !empty($_GET['free']),
+                'family' => !empty($_GET['family']),
+                'accessible' => !empty($_GET['accessible']),
+            ];
+            if ($rawTag !== null && array_key_exists($rawTag, happy_guide_catalog())) {
+                $rows = repo_list_entries_by_tag($pdo, $rawTag, $district);
+            } else {
+                $rows = repo_search_entries($pdo, $category, $district, $query, $flags);
+            }
+            $limit = isset($_GET['limit']) ? max(1, min(200, (int) $_GET['limit'])) : 200;
+            $rows = array_slice($rows, 0, $limit);
+            echo json_encode([
+                'city' => $city['slug'],
+                'locale' => $loc,
+                'count' => count($rows),
+                'items' => array_map($serializeSpot, $rows),
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        if (preg_match('#^/api/v1/spots/([a-z0-9-]+)$#i', $path, $m)) {
+            $item = repo_find_entry_by_slug($pdo, strtolower($m[1]));
+            if ($item === null) {
+                http_response_code(404);
+                echo json_encode(['error' => 'not_found']);
+                exit;
+            }
+            echo json_encode([
+                'city' => $city['slug'],
+                'locale' => $loc,
+                'item' => $serializeSpot($item),
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        if ($path === '/api/v1/events') {
+            $validCats = array_keys(happy_valid_categories());
+            $rawCat = isset($_GET['category']) ? strtolower(trim((string) $_GET['category'])) : null;
+            $category = ($rawCat !== null && in_array($rawCat, $validCats, true)) ? $rawCat : null;
+            $rawDistrict = isset($_GET['district']) ? trim((string) $_GET['district']) : null;
+            $district = ($rawDistrict !== null && $rawDistrict !== '' && mb_strlen($rawDistrict, 'UTF-8') <= 80) ? $rawDistrict : null;
+            $events = repo_list_active_events($pdo, $category, $district);
+            $items = array_map(static function (array $ev) use ($baseUrl): array {
+                $locEv = happy_localized_entry($ev);
+                return [
+                    'slug' => (string) $ev['slug'],
+                    'title' => (string) $locEv['title'],
+                    'description' => (string) $locEv['description'],
+                    'category' => (string) $ev['category'],
+                    'district' => (string) $ev['district'],
+                    'venue_name' => (string) $ev['venue_name'],
+                    'starts_at' => (string) $ev['starts_at'],
+                    'is_recurring_weekly' => !empty($ev['is_recurring_weekly']),
+                    'schedule' => happy_format_event_schedule($ev),
+                    'official_domain' => !empty($ev['official_domain']) ? (string) $ev['official_domain'] : null,
+                    'url' => $baseUrl . happy_route_path('event_detail', null, (string) $ev['slug']),
+                ];
+            }, $events);
+            echo json_encode([
+                'city' => $city['slug'],
+                'locale' => $loc,
+                'count' => count($items),
+                'items' => $items,
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        if ($path === '/api/v1/districts') {
+            $counts = repo_district_counts($pdo);
+            $items = [];
+            foreach (happy_district_catalog() as $d) {
+                $items[] = [
+                    'slug' => $d['slug'],
+                    'name' => $d['name'],
+                    'summary' => $isEn ? $d['meta_en'] : $d['meta_nl'],
+                    'spots_count' => (int) ($counts[$d['name']] ?? 0),
+                    'url' => $baseUrl . happy_route_path('district', null, $d['slug']),
+                ];
+            }
+            echo json_encode([
+                'city' => $city['slug'],
+                'locale' => $loc,
+                'count' => count($items),
+                'items' => $items,
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        if ($path === '/api/v1/guides') {
+            $counts = repo_tag_counts($pdo);
+            $items = [];
+            foreach (happy_guide_catalog() as $g) {
+                $items[] = [
+                    'tag' => $g['tag'],
+                    'name' => $isEn ? $g['name_en'] : $g['name_nl'],
+                    'summary' => $isEn ? $g['meta_en'] : $g['meta_nl'],
+                    'spots_count' => (int) ($counts[$g['tag']] ?? 0),
+                    'url' => $baseUrl . happy_route_path('guide', null, $g['tag']),
+                ];
+            }
+            echo json_encode([
+                'city' => $city['slug'],
+                'locale' => $loc,
+                'count' => count($items),
+                'items' => $items,
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        http_response_code(404);
+        echo json_encode(['error' => 'not_found']);
+        exit;
+    }
 
     // 4. Home discovery guide
     if ($path === '/' && ($method === 'GET' || $method === 'HEAD')) {

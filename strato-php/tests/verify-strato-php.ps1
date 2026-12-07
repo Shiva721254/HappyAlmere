@@ -227,6 +227,48 @@ Assert-True ($sitemap -match 'hreflang="en" href="https://happyalmere\.com/guide
 $guideMissingCode = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/gids/bestaat-niet"
 Assert-True ($guideMissingCode -eq '404') "Unknown guide slug returns 404"
 
+# 3f. R5 Installable PWA Manifest + Multi-City Core + Read-Only Public JSON API v1
+Assert-True ($healthRaw -match "manifest-src 'self'") "CSP allows manifest-src 'self' for PWA installability"
+Assert-True ($homeHtml -match '<link rel="manifest" href="/manifest\.webmanifest">') "HTML layout links /manifest.webmanifest"
+
+$manNlRaw = (curl.exe -sS -i -H "Host: happyalmere.nl" "$BaseUrl/manifest.webmanifest") -join "`n"
+Assert-True ($manNlRaw -match 'HTTP/1\.[01] 200') "NL /manifest.webmanifest returns 200"
+Assert-True ($manNlRaw -match 'application/manifest\+json') "Manifest serves application/manifest+json"
+Assert-True ($manNlRaw -match 'Stadsgids Almere') "NL manifest contains Dutch app name"
+
+$manEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/manifest.webmanifest") -join "`n"
+Assert-True ($manEn -match 'Almere City Guide') "EN manifest contains English app name"
+
+$apiMetaRaw = (curl.exe -sS -i -H "Host: happyalmere.com" "$BaseUrl/api/v1/meta") -join "`n"
+Assert-True ($apiMetaRaw -match 'HTTP/1\.[01] 200') "/api/v1/meta returns 200"
+Assert-True ($apiMetaRaw -match 'Access-Control-Allow-Origin:\s*\*') "/api/v1/meta sends public CORS header"
+Assert-True (-not ($apiMetaRaw -match '(?im)^Set-Cookie:')) "/api/v1/meta sets ZERO cookies"
+Assert-True ($apiMetaRaw -match '"slug":"almere"') "/api/v1/meta exposes multi-city slug=almere"
+Assert-True ($apiMetaRaw -match '"spots":100') "/api/v1/meta reports 100 spots"
+
+$apiSpotsEn = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/api/v1/spots?free=1&district=Almere+Poort") -join "`n"
+Assert-True ($apiSpotsEn -match 'Almeerderstrand City Beach') "/api/v1/spots filters cleanly in English"
+Assert-True (-not ($apiSpotsEn -match 'owner_user_id|pass_hash|@')) "/api/v1/spots exposes ZERO PII fields"
+
+$apiSpotOne = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/api/v1/spots/kunstlinie-almere") -join "`n"
+Assert-True ($apiSpotOne -match 'Esplanade 10') "/api/v1/spots/{slug} includes verified street address"
+Assert-True ($apiSpotOne -match 'openstreetmap\.org') "/api/v1/spots/{slug} includes OSM directions URL"
+
+$apiSpot404 = curl.exe -sS -o NUL -w '%{http_code}' "$BaseUrl/api/v1/spots/bestaat-niet"
+Assert-True ($apiSpot404 -eq '404') "/api/v1/spots/{unknown} returns 404 JSON"
+
+$apiPost405 = curl.exe -sS -o NUL -w '%{http_code}' -X POST "$BaseUrl/api/v1/spots"
+Assert-True ($apiPost405 -eq '405') "POST /api/v1/spots blocked with 405 (strictly read-only)"
+
+$apiEvents = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/api/v1/events") -join "`n"
+Assert-True ($apiEvents -match 'De Stadsboerderij Organic Farmers Market') "/api/v1/events returns bilingual active events"
+
+$apiDistricts = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/api/v1/districts") -join "`n"
+Assert-True ($apiDistricts -match '"count":6') "/api/v1/districts returns all 6 Almere districts"
+
+$apiGuides = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/api/v1/guides") -join "`n"
+Assert-True ($apiGuides -match 'expat-guide-almere') "/api/v1/guides returns all 6 bilingual guides"
+
 # 4. R2 User Registration + Favorite + Non-Admin 403 + R3 Business Submission
 $userJar = Join-Path $env:TEMP ("ha_php_user_" + [guid]::NewGuid().ToString('N') + ".txt")
 $adminJar = Join-Path $env:TEMP ("ha_php_admin_" + [guid]::NewGuid().ToString('N') + ".txt")

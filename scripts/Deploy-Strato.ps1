@@ -28,6 +28,7 @@ $appFiles = @(
     (Join-Path $PublicDir 'app\.htaccess'),
     (Join-Path $PublicDir 'app\bootstrap.php'),
     (Join-Path $PublicDir 'app\i18n.php'),
+    (Join-Path $PublicDir 'app\cities.php'),
     (Join-Path $PublicDir 'app\districts.php'),
     (Join-Path $PublicDir 'app\guides.php'),
     (Join-Path $PublicDir 'app\config.example.php'),
