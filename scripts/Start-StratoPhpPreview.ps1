@@ -33,11 +33,13 @@ New-Item -ItemType Directory -Force -Path $ArtifactDir | Out-Null
 $dbApp = New-RandomSecret
 $dbRoot = New-RandomSecret
 $adminSec = New-RandomSecret
+$appSec = New-RandomSecret
 
 @(
     "DB_APP_SECRET=$dbApp"
     "DB_ROOT_SECRET=$dbRoot"
     "LOCAL_ADMIN_SECRET=$adminSec"
+    "APP_SECRET=$appSec"
 ) | Set-Content -Path $EnvFile -Encoding ASCII
 
 $ErrorActionPreference = 'Continue'
@@ -47,6 +49,19 @@ if ($LASTEXITCODE -ne 0) {
     throw "docker compose up failed with exit code $LASTEXITCODE"
 }
 $ErrorActionPreference = 'Stop'
+
+# compose --wait only covers MariaDB's healthcheck; wait until Apache + PHP answer /healthz too.
+$ready = $false
+for ($i = 0; $i -lt 60 -and -not $ready; $i++) {
+    try {
+        $ready = (Invoke-WebRequest -Uri 'http://127.0.0.1:8089/healthz' -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200
+    } catch {
+        Start-Sleep -Seconds 1
+    }
+}
+if (-not $ready) {
+    throw 'Preview did not answer /healthz with 200 within 60 seconds'
+}
 
 Write-Host ""
 Write-Host "HappyAlmere STRATO PHP + MariaDB preview is LIVE at: http://localhost:8089" -ForegroundColor Green

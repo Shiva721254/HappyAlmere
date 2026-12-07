@@ -324,6 +324,7 @@ $userJar = Join-Path $TempDir ("ha_php_user_" + [guid]::NewGuid().ToString('N') 
 $adminJar = Join-Path $TempDir ("ha_php_admin_" + [guid]::NewGuid().ToString('N') + ".txt")
 $modJar = Join-Path $TempDir ("ha_php_mod_" + [guid]::NewGuid().ToString('N') + ".txt")
 $sessionAJar = Join-Path $TempDir ("ha_php_sess_a_" + [guid]::NewGuid().ToString('N') + ".txt")
+$spoofJar = Join-Path $TempDir ("ha_php_spoof_" + [guid]::NewGuid().ToString('N') + ".txt")
 $sessionBJar = Join-Path $TempDir ("ha_php_sess_b_" + [guid]::NewGuid().ToString('N') + ".txt")
 $testEmail = "inwoner-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + "@almere.test"
 $testPhrase = "AlmereZon2026Test!"
@@ -692,8 +693,32 @@ try {
     Assert-True ($selfDelCode -eq '302') "Account deletion from session A succeeds (302)"
     $bAfterDel = & $Curl -sS -b $sessionBJar -c $sessionBJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account"
     Assert-True ($bAfterDel -eq '302') "Session B of the deleted account is signed out (302 to login)"
+
+    # 8. Low-risk hardening from the 7 Dec 2026 review (F6, F7, F8)
+    # 8a. F6: a client-sent X-Forwarded-Proto header must not switch on HTTPS-only behaviour
+    $spoofRaw = (& $Curl -sS -i -H "X-Forwarded-Proto: https" -c $spoofJar "$BaseUrl/account/login") -join "`n"
+    Assert-True (-not ($spoofRaw -match '(?im)^Strict-Transport-Security:')) "Spoofed X-Forwarded-Proto over plain HTTP does not trigger HSTS"
+    Assert-True (-not ($spoofRaw -match '(?im)^Set-Cookie:\s*__Host-')) "Spoofed X-Forwarded-Proto over plain HTTP does not issue a __Host- secure cookie"
+
+    # 8b. F8: a tip token signed with the database password (old scheme) is rejected
+    $dbSecret = Get-EnvValue $EnvFile 'DB_APP_SECRET'
+    $bucket = [math]::Floor([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() / 1800)
+    $hmac = [System.Security.Cryptography.HMACSHA256]::new([Text.Encoding]::UTF8.GetBytes("$dbSecret|happy-public-tip-v1"))
+    $forgedSig = ([BitConverter]::ToString($hmac.ComputeHash([Text.Encoding]::UTF8.GetBytes("kunstlinie-almere|$bucket")))).Replace('-', '').ToLowerInvariant()
+    $forgedRaw = (& $Curl -sS -i -X POST `
+        --data-urlencode "_tip_token=$bucket.$forgedSig" `
+        --data-urlencode "tipType=hours" `
+        --data-urlencode "tipMessage=Vervalste tip met het databasewachtwoord als sleutel" `
+        "$BaseUrl/ontdek/kunstlinie-almere/tip") -join "`n"
+    Assert-True ($forgedRaw -match 'Location:\s*/ontdek/kunstlinie-almere\?tip=invalid') "Tip token signed with the DB password is rejected (F8)"
+
+    # 8c. F7: a demoted bootstrap admin stays demoted on later requests
+    Invoke-PreviewSql "UPDATE users SET role = 'user' WHERE email = 'admin@happyalmere.local'" | Out-Null
+    & $Curl -sS -o $NullDevice "$BaseUrl/over" | Out-Null
+    $bootRole = Invoke-PreviewSql "SELECT role FROM users WHERE email = 'admin@happyalmere.local'"
+    Assert-True ($bootRole.Trim() -eq 'user') "Demoted bootstrap admin is not re-promoted on the next request (F7)"
 } finally {
-    Remove-Item -Force -ErrorAction SilentlyContinue $userJar, $adminJar, $modJar, $sessionAJar, $sessionBJar
+    Remove-Item -Force -ErrorAction SilentlyContinue $userJar, $adminJar, $modJar, $sessionAJar, $sessionBJar, $spoofJar
 }
 
 Write-Host ""

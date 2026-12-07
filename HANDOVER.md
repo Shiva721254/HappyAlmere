@@ -1,5 +1,12 @@
 # HappyAlmere implementation handover
 
+## Low-risk hardening handover F6 to F8 (7 December 2026)
+
+- **Base:** `main` @ `1fd63d6` (PR #78 merged; required checks `verify` + `verify-strato-php`). **Branch:** `fix/review-low-findings-f6-f8`, pull request into `main`.
+- **Changes:** `app/bootstrap.php` (F6 opt-in `trust_forwarded_proto`; F7 create-only bootstrap admin; F8 `app_secret` tip key, fail closed), `app/views.php` (tip form hidden without key), `config.example.php`, `docker/compose.local.yaml` + `scripts/Start-StratoPhpPreview.ps1` (`APP_SECRET`, wait for `/healthz` before tests), `DEPLOY_STRATO.md`, harness section 8.
+- **Results (local, Linux):** harness 217/217; each of the 4 new checks fails against `1fd63d6`.
+- **Operator action at deploy:** add a random `app_secret` (64 hex chars) to the live `config.local.php`; keep `bootstrap_admin_email` unset; leave `trust_forwarded_proto` false on STRATO.
+
 ## Acceptance review remediation handover (7 December 2026)
 
 This section supersedes prior candidate-status statements below; historical handovers remain preserved verbatim.
