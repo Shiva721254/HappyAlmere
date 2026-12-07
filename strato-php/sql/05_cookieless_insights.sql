@@ -14,3 +14,11 @@ CREATE TABLE IF NOT EXISTS entry_daily_stats (
   PRIMARY KEY (entry_slug, stat_date, locale),
   KEY idx_stats_date (stat_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Schema version ledger: records that this script has been applied (safe to re-run).
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version VARCHAR(80) NOT NULL,
+  applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT INTO schema_migrations (version) VALUES ('05_cookieless_insights') ON DUPLICATE KEY UPDATE version = version;

@@ -1272,6 +1272,7 @@ function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $
             <a class="button-secondary" href="/admin/agenda">Beheer agenda</a>
             <a class="button-secondary" href="/admin/statistieken">Statistieken</a>
             <a class="button-secondary" href="/admin/partners">Partners</a>
+            <a class="button-secondary" href="/admin/systeem">Systeem</a>
             <a class="button-secondary" href="/portal">Ondernemersportaal</a>
             <a class="button-secondary" href="/account">Mijn account</a>
         </div>
@@ -2445,6 +2446,39 @@ function view_guide_detail(array $guide, array $items, array $districts, ?string
         </div>
     </section>
 </div>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_admin_system(array $expected, ?array $applied): string
+{
+    $missing = $applied === null ? $expected : array_values(array_diff($expected, array_keys($applied)));
+    ob_start();
+    ?>
+<section class="wrap section">
+    <p class="eyebrow page-eyebrow">Beheer · Systeem</p>
+    <h1>Systeemstatus</h1>
+    <?php if ($applied === null): ?>
+        <p class="alert-error" role="alert">De tabel <code>schema_migrations</code> bestaat nog niet. Voer alle scripts uit <code>strato-php/sql/</code> opnieuw uit in phpMyAdmin (ze zijn veilig om opnieuw te draaien).</p>
+    <?php elseif ($missing === []): ?>
+        <p class="alert-success" role="status">Alle <?= count($expected) ?> databasescripts zijn toegepast.</p>
+    <?php else: ?>
+        <p class="alert-error" role="alert"><?= count($missing) ?> databasescript(s) ontbreken. Voer ze uit in phpMyAdmin, in volgorde.</p>
+    <?php endif; ?>
+    <table class="data-table">
+        <caption>Databasescripts (strato-php/sql)</caption>
+        <thead><tr><th scope="col">Script</th><th scope="col">Status</th><th scope="col">Toegepast op (UTC)</th></tr></thead>
+        <tbody>
+        <?php foreach ($expected as $version): ?>
+            <tr>
+                <td><code><?= e($version) ?>.sql</code></td>
+                <td><?= isset($applied[$version]) ? 'Toegepast' : '<strong>Ontbreekt</strong>' ?></td>
+                <td><?= e($applied[$version] ?? '—') ?></td>
+            </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+</section>
     <?php
     return (string) ob_get_clean();
 }

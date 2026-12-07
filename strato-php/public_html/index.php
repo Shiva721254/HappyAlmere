@@ -12,6 +12,7 @@ require_once __DIR__ . '/app/districts.php';
 require_once __DIR__ . '/app/guides.php';
 require_once __DIR__ . '/app/presentation.php';
 require_once __DIR__ . '/app/repository.php';
+require_once __DIR__ . '/app/schema.php';
 require_once __DIR__ . '/app/mollie.php';
 require_once __DIR__ . '/app/views.php';
 
@@ -1488,6 +1489,17 @@ try {
             }
             happy_redirect('/admin/agenda');
         }
+    }
+
+    // 13b. Admin system status: database schema versions (/admin/systeem — strictly Admin role)
+    if ($path === '/admin/systeem' && $method === 'GET') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/admin/systeem');
+        if ($user['role'] !== 'admin') {
+            send_403();
+        }
+        render_layout('Systeemstatus', view_admin_system(happy_expected_schema_versions(), repo_applied_schema_versions($pdo)), ['noindex' => true]);
+        exit;
     }
 
     // 14. Admin Privacy-First Cookieless Insights (/admin/statistieken — strictly Admin role)

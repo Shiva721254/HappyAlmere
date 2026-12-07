@@ -23,6 +23,18 @@ jobs:
             grep -q "app\\\\$name'" scripts/Deploy-Strato.ps1 || { echo "Not deployed by scripts/Deploy-Strato.ps1: $name"; missing=1; }
           done
           exit $missing
+      - name: SQL scripts, schema ledger list and local compose mounts agree
+        run: |
+          set -e
+          files=$(ls strato-php/sql/*.sql | xargs -n1 basename | sed 's/\.sql$//' | sort)
+          listed=$(grep -oE "'[0-9]{2}_[a-z0-9_]+'" strato-php/public_html/app/schema.php | tr -d "'" | sort)
+          mounted=$(grep -oE 'sql/[0-9]{2}_[a-z0-9_]+\.sql:' strato-php/docker/compose.local.yaml | sed 's#sql/##; s#\.sql:##' | sort)
+          diff <(echo "$files") <(echo "$listed") || { echo "app/schema.php list differs from strato-php/sql"; exit 1; }
+          diff <(echo "$files") <(echo "$mounted") || { echo "compose.local.yaml mounts differ from strato-php/sql"; exit 1; }
+          for f in strato-php/sql/*.sql; do
+            v=$(basename "$f" .sql)
+            grep -q "VALUES ('$v')" "$f" || { echo "$f does not record itself in schema_migrations"; exit 1; }
+          done
       - name: Start disposable Apache + PHP 8.3 + MariaDB 11.4 preview
         shell: pwsh
         run: ./scripts/Start-StratoPhpPreview.ps1

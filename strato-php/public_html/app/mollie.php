@@ -21,7 +21,19 @@ function happy_mollie_api_key(): string
 
 function happy_mollie_enabled(): bool
 {
-    return happy_mollie_api_key() !== '';
+    if (happy_mollie_api_key() === '') {
+        return false;
+    }
+    // Online payments need the columns from sql/12; stay on manual invoices until it has run.
+    if (!happy_schema_has(happy_pdo(), '12_mollie_partner_payments')) {
+        static $warned = false;
+        if (!$warned) {
+            $warned = true;
+            error_log('[happyalmere] mollie_api_key is set but sql/12_mollie_partner_payments.sql has not been applied: online payments disabled');
+        }
+        return false;
+    }
+    return true;
 }
 
 /**
