@@ -146,3 +146,11 @@ ON DUPLICATE KEY UPDATE
   is_recurring_weekly = VALUES(is_recurring_weekly),
   recurrence_note_nl = VALUES(recurrence_note_nl),
   recurrence_note_en = VALUES(recurrence_note_en);
+
+-- Schema version ledger: records that this script has been applied (safe to re-run).
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version VARCHAR(80) NOT NULL,
+  applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT INTO schema_migrations (version) VALUES ('04_local_events_calendar') ON DUPLICATE KEY UPDATE version = version;

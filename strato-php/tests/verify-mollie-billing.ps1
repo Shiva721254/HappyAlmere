@@ -143,6 +143,12 @@ try {
     Set-MockPayment $pay3 -Status 'paid'
     Assert-True ((Send-Webhook $pay3) -eq '200') "Webhook for a cancelled order answers 200"
     Assert-True ((Invoke-PreviewSql "SELECT status FROM partner_orders WHERE id = $order2") -eq 'cancelled') "Cancelled order stays cancelled after a paid webhook"
+
+    # 8. Without sql/12 applied, online payment stays off even with a key (manual invoices)
+    Invoke-PreviewSql "DELETE FROM schema_migrations WHERE version = '12_mollie_partner_payments'" | Out-Null
+    $formNo12 = (& $Curl -sS -b $ownerJar -c $ownerJar "$BaseUrl/portal/partner") -join "`n"
+    Assert-True (-not ($formNo12 -match 'incl\. 21% btw')) "Online payment is switched off while sql/12 is not recorded"
+    Invoke-PreviewSql "INSERT INTO schema_migrations (version) VALUES ('12_mollie_partner_payments')" | Out-Null
 } finally {
     Remove-Item -Force -ErrorAction SilentlyContinue $ownerJar, $otherJar
 }

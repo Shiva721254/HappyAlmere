@@ -34,3 +34,11 @@ CREATE TABLE IF NOT EXISTS partner_orders (
   KEY idx_partner_orders_status (status, created_at),
   CONSTRAINT fk_partner_orders_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Schema version ledger: records that this script has been applied (safe to re-run).
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version VARCHAR(80) NOT NULL,
+  applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT INTO schema_migrations (version) VALUES ('09_local_partner_tiers') ON DUPLICATE KEY UPDATE version = version;

@@ -316,3 +316,11 @@ WHERE slug IN (
   'de-nieuwe-bibliotheek-haven', 'repair-cafe-de-ruimte', 'repair-cafe-de-draaikolk',
   'recyclingperron-almere-haven', 'recyclingperron-almere-buiten'
 );
+
+-- Schema version ledger: records that this script has been applied (safe to re-run).
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version VARCHAR(80) NOT NULL,
+  applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT INTO schema_migrations (version) VALUES ('08_practical_utility_and_tips') ON DUPLICATE KEY UPDATE version = version;

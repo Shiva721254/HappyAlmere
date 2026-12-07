@@ -310,3 +310,11 @@ UPDATE discovery_entries SET
   title_en = 'Boerderij Uniek Leven Tea Room & Farm Shop',
   description_en = 'Cozy lunchroom, tea house, and local farm shop in Almere Oosterwold serving dishes made with fresh ingredients from the neighborhood. Source: visitalmere.com.'
 WHERE slug = 'boerderij-uniek-leven-oosterwold';
+
+-- Schema version ledger: records that this script has been applied (safe to re-run).
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version VARCHAR(80) NOT NULL,
+  applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT INTO schema_migrations (version) VALUES ('03_bilingual_en_support') ON DUPLICATE KEY UPDATE version = version;
