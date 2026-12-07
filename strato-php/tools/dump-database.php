@@ -1,0 +1,60 @@
+<?php
+/**
+ * HappyAlmere database dumper (CLI only, never deployed to public_html).
+ *
+ * Writes a plain SQL dump of every base table to stdout. Used by
+ * scripts/Backup-StratoDb.ps1 (streamed over SSH to `php` on STRATO) and by the
+ * restore test in strato-php/tests/verify-strato-php.ps1.
+ *
+ * Usage: php dump-database.php /path/to/app/bootstrap.php
+ * When piped through stdin, the backup script replaces the placeholder below.
+ */
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+$bootstrapPath = $argv[1] ?? '__REMOTE_BOOTSTRAP__';
+require $bootstrapPath;
+
+$pdo = happy_pdo();
+$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+
+// Every base table, so new tables (for example schema_migrations) are never forgotten.
+$tables = [];
+foreach ($pdo->query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->fetchAll(PDO::FETCH_NUM) as $row) {
+    $tables[] = (string) $row[0];
+}
+sort($tables);
+
+// One consistent snapshot across all tables (InnoDB).
+$pdo->exec('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+$pdo->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT');
+
+echo "-- HappyAlmere database backup (UTC: " . gmdate('Y-m-d H:i:s') . ")\n";
+echo "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS = 0;\nSET UNIQUE_CHECKS = 0;\n\n";
+
+$totalRows = 0;
+foreach ($tables as $t) {
+    $q = '`' . str_replace('`', '``', $t) . '`';
+    $create = $pdo->query("SHOW CREATE TABLE $q")->fetch(PDO::FETCH_NUM);
+    echo "DROP TABLE IF EXISTS $q;\n" . $create[1] . ";\n\n";
+
+    $count = 0;
+    $rows = $pdo->query("SELECT * FROM $q");
+    while ($row = $rows->fetch(PDO::FETCH_ASSOC)) {
+        $cols = array_map(static fn(string $c): string => '`' . str_replace('`', '``', $c) . '`', array_keys($row));
+        $vals = array_map(static fn($v): string => $v === null ? 'NULL' : $pdo->quote((string) $v), array_values($row));
+        echo "INSERT INTO $q (" . implode(', ', $cols) . ") VALUES (" . implode(', ', $vals) . ");\n";
+        $count++;
+    }
+    $totalRows += $count;
+    echo "-- table $t rows $count\n\n";
+}
+$pdo->exec('COMMIT');
+
+echo "SET UNIQUE_CHECKS = 1;\nSET FOREIGN_KEY_CHECKS = 1;\n";
+// The backup script refuses a file without this line: it proves the stream was not cut off.
+echo "-- HappyAlmere backup complete: " . count($tables) . " tables, $totalRows rows\n";

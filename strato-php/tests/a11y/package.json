@@ -1,0 +1,13 @@
+{
+  "name": "happyalmere-strato-php-a11y",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Development-only automated accessibility checks for the STRATO PHP edition (axe-core in Chromium). Not deployed.",
+  "scripts": {
+    "test": "node verify-a11y.cjs"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1",
+    "playwright": "1.65.1"
+  }
+}

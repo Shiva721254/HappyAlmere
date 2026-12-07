@@ -9,7 +9,7 @@ jobs:
   # pull request, without a path filter, so it can be made a required status check on main.
   verify-strato-php:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -43,7 +43,23 @@ jobs:
           docker compose --env-file artifacts/strato-php-preview/preview.env
           -f strato-php/docker/compose.local.yaml exec -T web
           sh -c 'find /var/www/html -name "*.php" -print0 | xargs -0 -n1 php -l'
-      - name: End-to-end verification (R1-R5, sessions, authorization)
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+      - name: Install accessibility test tools (axe-core + Chromium, development only)
+        working-directory: strato-php/tests/a11y
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+          npx playwright install --with-deps chromium
+      # Runs before the end-to-end harness, which demotes the bootstrap admin in its F7 check.
+      - name: Automated accessibility checks (axe-core WCAG 2.2 A/AA, keyboard skip link)
+        working-directory: strato-php/tests/a11y
+        run: |
+          secret="$(grep '^LOCAL_ADMIN_SECRET=' ../../../artifacts/strato-php-preview/preview.env | cut -d= -f2-)"
+          echo "::add-mask::$secret"
+          A11Y_ADMIN_EMAIL=admin@happyalmere.local A11Y_ADMIN_SECRET="$secret" node verify-a11y.cjs http://localhost:8089
+      - name: End-to-end verification (R1-R5, sessions, authorization, backup and restore)
         shell: pwsh
         run: ./strato-php/tests/verify-strato-php.ps1
       - name: Restart preview with the local Mollie API test double

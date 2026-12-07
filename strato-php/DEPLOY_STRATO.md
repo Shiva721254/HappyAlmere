@@ -84,3 +84,8 @@ When ready for public search indexing, set `'allow_indexing' => true` in `app/co
   ```powershell
   powershell -ExecutionPolicy Bypass -File .\scripts\Backup-StratoDb.ps1 -SshTarget "stu45915271@59923623.ssh.w1.strato.hosting"
   ```
+- **Prove a backup can be restored (monthly restore drill, PowerShell 7 + Docker, never touches STRATO):**
+  ```powershell
+  pwsh -File .\scripts\Test-StratoBackup.ps1 -BackupFile .\artifacts\strato-backups\happyalmere-<stamp>.sql.gz
+  ```
+- **Monitoring, restore on live and incident playbooks:** see [`docs/operations/RUNBOOK-STRATO-PHP.md`](../docs/operations/RUNBOOK-STRATO-PHP.md).

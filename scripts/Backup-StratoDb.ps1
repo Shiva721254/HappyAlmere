@@ -25,51 +25,30 @@ $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
 $sqlPath = Join-Path $OutputDir "happyalmere-$stamp.sql"
 $gzPath = "$sqlPath.gz"
 
-$phpDumper = @'
-<?php
-declare(strict_types=1);
-require __REMOTE_BOOTSTRAP__;
-$pdo = happy_pdo();
-$tables = [
-    'discovery_entries',
-    'local_events',
-    'entry_daily_stats',
-    'listing_correction_tips',
-    'partner_orders',
-    'entry_tags',
-    'users',
-    'user_favorites',
-    'business_submissions',
-    'business_claims',
-    'portal_audit_events',
-    'portal_rate_limits',
-];
-echo "-- HappyAlmere Off-STRATO Backup (UTC: " . gmdate('Y-m-d H:i:s') . ")\n";
-echo "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS = 0;\n\n";
-foreach ($tables as $t) {
-    $create = $pdo->query("SHOW CREATE TABLE `$t`")->fetch();
-    if (!$create) { continue; }
-    $ddl = array_values($create)[1];
-    echo "DROP TABLE IF EXISTS `$t`;\n$ddl;\n\n";
-    $rows = $pdo->query("SELECT * FROM `$t`");
-    while ($row = $rows->fetch(PDO::FETCH_ASSOC)) {
-        $cols = array_map(static fn(string $c): string => "`$c`", array_keys($row));
-        $vals = array_map(static fn($v): string => $v === null ? 'NULL' : $pdo->quote((string) $v), array_values($row));
-        echo "INSERT INTO `$t` (" . implode(', ', $cols) . ") VALUES (" . implode(', ', $vals) . ");\n";
-    }
-    echo "\n";
-}
-echo "SET FOREIGN_KEY_CHECKS = 1;\n";
-'@
-
+# The dumper lives in strato-php/tools/dump-database.php so CI can test the exact same code
+# with a backup -> restore -> compare round trip. It dumps every base table, not a fixed list.
+$dumperPath = Join-Path $RepoRoot 'strato-php/tools/dump-database.php'
+$phpDumper = [System.IO.File]::ReadAllText($dumperPath)
 $escapedPath = $RemoteAppPath.Replace("'", "\'")
-$remoteScript = $phpDumper.Replace('__REMOTE_BOOTSTRAP__', "'$escapedPath'")
+$remoteScript = $phpDumper.Replace("'__REMOTE_BOOTSTRAP__'", "'$escapedPath'")
 
 Write-Host "Connecting over encrypted SSH to $SshTarget to stream MariaDB backup..." -ForegroundColor Cyan
-$sqlContent = $remoteScript | ssh $SshTarget php
+# Decode the SSH output as UTF-8 so Dutch characters (e, a with accents) survive on Windows PowerShell 5.1.
+$previousEncoding = [Console]::OutputEncoding
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+try {
+    $sqlContent = $remoteScript | ssh $SshTarget php
+} finally {
+    [Console]::OutputEncoding = $previousEncoding
+}
 if ($LASTEXITCODE -ne 0) {
     throw "SSH backup command failed with exit code $LASTEXITCODE"
 }
+$lastLine = @($sqlContent)[-1]
+if ($lastLine -notmatch '^-- HappyAlmere backup complete: (\d+) tables, (\d+) rows$') {
+    throw "Backup stream is incomplete (no completion marker). Nothing was saved; run the backup again."
+}
+Write-Host "Dump contains $($Matches[1]) tables and $($Matches[2]) rows." -ForegroundColor Cyan
 
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($sqlPath, ($sqlContent -join "`n") + "`n", $utf8NoBom)

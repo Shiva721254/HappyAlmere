@@ -1,5 +1,12 @@
 # Governance and integration chronology — 19 November 2026
 
+## Release-gate groundwork G10, G13, G14, G06/G07 (7 December 2026)
+
+- G10: backup dumper moved to `strato-php/tools/dump-database.php`, dumps every table (no fixed list), consistent snapshot, completion marker; CI proves backup -> restore -> identical tables; `scripts/Test-StratoBackup.ps1` restore drill.
+- G13: axe-core WCAG 2.2 A/AA checks on 23 pages + keyboard skip-link checks in CI; language-switch label fixed (WCAG 2.5.3).
+- G14: `docs/operations/RUNBOOK-STRATO-PHP.md` (monitoring, backups, restore, incident playbooks).
+- G06/G07 drafts: `docs/security/strato-php-security-self-check.md`, `docs/privacy/strato-php-privacy-draft.md` (need owner and qualified review).
+
 ## R4 Mollie partner billing (7 December 2026)
 
 - Partner packages can be paid online via Mollie (iDEAL etc.) when `mollie_api_key` is set; amount incl. VAT; verified webhook activation; "Nu betalen" in the owner portal.

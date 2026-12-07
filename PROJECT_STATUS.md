@@ -1,5 +1,17 @@
 # HappyAlmere project status
 
+## Release-gate groundwork, STRATO PHP edition (7 December 2026)
+
+Groundwork only: no production gate passes from this. Each gate still needs the people named below.
+
+| Gate | Done by engineering | Still needs |
+|---|---|---|
+| G10 Recovery | Full-table backup with completion marker; backup -> restore -> checksum compare in CI; monthly restore drill script | Owner runs the first real backup and restore drill, records time in the runbook |
+| G13 Accessibility | axe-core WCAG 2.2 A/AA on 23 pages + keyboard checks in CI (all pass); label fix | Manual keyboard / screen-reader checks M1-M9 (`docs/compliance/strato-php-accessibility-check.md`) |
+| G14 Operations | Runbook with monitoring, restore and incident playbooks (`docs/operations/RUNBOOK-STRATO-PHP.md`) | Named responders, uptime monitor switched on, one rehearsal |
+| G06 Security | Self-check with proof and open items S1-S5 (`docs/security/strato-php-security-self-check.md`) | Owner decisions S1-S4; independent penetration test |
+| G07 Privacy | Draft data register, retention proposals, findings P1-P6 (`docs/privacy/strato-php-privacy-draft.md`) | Owner facts + privacy adviser review |
+
 ## Acceptance remediation of `main` @ `f9077d1` (7 December 2026)
 
 **Reviewed baseline:** `main` = `f9077d114e09cffe78d5b177c9f993adfbbd2354` (merge of PR #77, also tagged `strato-shared-v1.9.1`). An independent read-only acceptance review on 7 December 2026 returned **project acceptance FAIL** and **production readiness FAIL** (findings F1 to F10). Remediation branch: `fix/acceptance-review-f9077d1` (pull request into `main`, not merged; merge and release stay with the owner).
