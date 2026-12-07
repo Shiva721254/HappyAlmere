@@ -5,10 +5,10 @@
 | ID | Severity | Finding | Disposition |
 |---|---|---|---|
 | F1 | High | Demoted or deleted admins kept admin rights in existing sessions (PHP and .NET) | Fixed (PR #78, merged `1fd63d6`); regression tests in both editions |
-| F2 | High | Released PHP edition had no CI gate and no review | CI job added on `fix/acceptance-review-f9077d1`; required-check and approval settings pending owner |
-| F3 | Medium | Records did not describe the reviewed revision | Records updated on `fix/acceptance-review-f9077d1` |
+| F2 | High | Released PHP edition had no CI gate and no review | Fixed (PR #78); `verify-strato-php` is a required check on `main` since 7 Dec 2026; requiring an approval is still open |
+| F3 | Medium | Records did not describe the reviewed revision | Fixed (PR #78) |
 | F4 | Medium | PHP errors swallowed without a log | Fixed (PR #78, merged `1fd63d6`) |
-| F5 | Medium | Partner orders accepted any listing; auto-activation is dead code | Ownership enforced on `fix/acceptance-review-f9077d1`; Mollie payment creation absent, so R4 billing stays pending (owner decision) |
+| F5 | Medium | Partner orders accepted any listing; auto-activation is dead code | Ownership enforced (PR #78); Mollie payment creation absent, so R4 billing stays pending (owner decision) |
 | F6 | Low | `X-Forwarded-Proto` trusted from any client (PHP) | Fixed on `fix/review-low-findings-f6-f8`; harness check fails on `1fd63d6` and passes on the branch |
 | F7 | Low | Bootstrap admin re-promoted on every request (PHP) | Fixed on `fix/review-low-findings-f6-f8`; harness check fails on `1fd63d6` and passes on the branch |
 | F8 | Low | Tip-form HMAC key derived from the DB password | Fixed on `fix/review-low-findings-f6-f8`; harness check fails on `1fd63d6` and passes on the branch |
