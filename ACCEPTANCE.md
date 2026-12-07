@@ -18,7 +18,7 @@ Scope: `strato-php/` at reviewed baseline `f9077d1` plus remediation branch `fix
 | PHP-R5-01 | Read-only public JSON API v1 (no cookies, rate-limited, GET/HEAD only) | **Accepted by owner (7 Dec 2026)** | Harness API checks |
 | PHP-R5-02 | Multi-city core and PWA manifest | Met (branch) | Harness manifest and host checks |
 | PHP-OPS-01 | Server errors are logged without personal data (F4) | Met (branch) | Manual check: DB stopped, 500 page plus one log line |
-| PHP-OPS-02 | Every push and pull request runs the PHP harness in CI (F2) | Met (branch); required-check setting pending owner | `.github/workflows/build.yml` job `verify-strato-php` |
+| PHP-OPS-02 | Every push and pull request runs the PHP harness in CI (F2) | Met (branch); required-check setting pending owner | `.github/workflows/strato-php.yml` job `verify-strato-php` |
 
 The .NET edition's R2/R3 session criteria (F1) are covered by `R3BusinessPortalTests.Demoted_admin_loses_admin_access_in_existing_session`, `Deleted_account_is_signed_out_in_every_other_session` and `Password_change_signs_out_other_sessions_but_keeps_current_one`.
 

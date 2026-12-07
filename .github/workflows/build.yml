@@ -113,33 +113,3 @@ jobs:
               if ($info.Config.Labels.'com.docker.compose.project' -like 'ha002f-iam-*') { docker stop $container }
             }
           }
-
-  # STRATO PHP 8 + MariaDB edition (the release target for happyalmere.nl). Runs on every push and
-  # pull request, without a path filter, so it can be made a required status check on main.
-  verify-strato-php:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Start disposable Apache + PHP 8.3 + MariaDB 11.4 preview
-        shell: pwsh
-        run: ./scripts/Start-StratoPhpPreview.ps1
-      - name: PHP syntax check (php -l on every file, inside the PHP 8.3 image)
-        run: >-
-          docker compose --env-file artifacts/strato-php-preview/preview.env
-          -f strato-php/docker/compose.local.yaml exec -T web
-          sh -c 'find /var/www/html -name "*.php" -print0 | xargs -0 -n1 php -l'
-      - name: End-to-end verification (R1-R5, sessions, authorization)
-        shell: pwsh
-        run: ./strato-php/tests/verify-strato-php.ps1
-      - name: Web server log on failure
-        if: failure()
-        run: >-
-          docker compose --env-file artifacts/strato-php-preview/preview.env
-          -f strato-php/docker/compose.local.yaml logs web --tail 200
-      - name: Remove disposable containers and volumes
-        if: always()
-        shell: pwsh
-        run: ./scripts/Start-StratoPhpPreview.ps1 -Down
