@@ -694,6 +694,36 @@ try {
     $bAfterDel = & $Curl -sS -b $sessionBJar -c $sessionBJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account"
     Assert-True ($bAfterDel -eq '302') "Session B of the deleted account is signed out (302 to login)"
 
+    # 7b. G10 backup -> restore round trip: dump with the same dumper that Backup-StratoDb.ps1 streams
+    # to STRATO, restore into an empty database, and prove every table came back identical.
+    $dumpFile = Join-Path $TempDir "happy-backup-$PID.sql"
+    $rootSecretForRestore = Get-EnvValue $EnvFile 'DB_ROOT_SECRET'
+    & docker compose --env-file $EnvFile -f $ComposeFile cp (Join-Path $RepoRoot (Join-Path 'strato-php' (Join-Path 'tools' 'dump-database.php'))) web:/tmp/dump-database.php | Out-Null
+    $dumpLines = & docker compose --env-file $EnvFile -f $ComposeFile exec -T web php /tmp/dump-database.php /var/www/html/app/bootstrap.php
+    Assert-True ($LASTEXITCODE -eq 0) "Backup dumper runs inside the PHP container (exit 0)"
+    [System.IO.File]::WriteAllText($dumpFile, (($dumpLines -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    $liveTables = @((Invoke-PreviewSql "SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'") -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { ($_ -split "`t")[0] } | Sort-Object)
+    $markerMatch = [regex]::Match(@($dumpLines)[-1], '^-- HappyAlmere backup complete: (\d+) tables, (\d+) rows$')
+    Assert-True $markerMatch.Success "Backup ends with the completion marker (a cut-off stream is detectable)"
+    Assert-True ($markerMatch.Success -and [int]$markerMatch.Groups[1].Value -eq $liveTables.Count -and $liveTables.Count -ge 12) "Backup contains every base table ($($liveTables.Count)), not a fixed list"
+
+    Invoke-PreviewSql "DROP DATABASE IF EXISTS happyalmere_restore; CREATE DATABASE happyalmere_restore CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci" | Out-Null
+    Get-Content -Raw -Encoding utf8 $dumpFile | & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecretForRestore" mariadb mariadb -uroot happyalmere_restore
+    Assert-True ($LASTEXITCODE -eq 0) "Backup restores into an empty database without errors"
+
+    $tableList = ($liveTables | ForEach-Object { "happyalmere.``$_``" }) -join ', '
+    $restoreList = ($liveTables | ForEach-Object { "happyalmere_restore.``$_``" }) -join ', '
+    $liveSums = (Invoke-PreviewSql "CHECKSUM TABLE $tableList EXTENDED") -replace 'happyalmere\.', ''
+    $restoreSums = (Invoke-PreviewSql "CHECKSUM TABLE $restoreList EXTENDED") -replace 'happyalmere_restore\.', ''
+    Assert-True ($liveSums -eq $restoreSums) "Restored database is identical to the live one (row checksum of every table)"
+    $liveUsers = Invoke-PreviewSql "SELECT COUNT(*) FROM happyalmere.users"
+    $restoredUsers = Invoke-PreviewSql "SELECT COUNT(*) FROM happyalmere_restore.users"
+    $accentLive = Invoke-PreviewSql "SELECT COUNT(*) FROM happyalmere.discovery_entries WHERE CAST(CONCAT(title, description) AS BINARY) LIKE CONCAT('%', 0xC3A9, '%')"
+    $accentRestored = Invoke-PreviewSql "SELECT COUNT(*) FROM happyalmere_restore.discovery_entries WHERE CAST(CONCAT(title, description) AS BINARY) LIKE CONCAT('%', 0xC3A9, '%')"
+    Assert-True ($liveUsers -eq $restoredUsers -and $accentLive -eq $accentRestored -and [int]$accentLive -gt 0) "Restore keeps user accounts and Dutch accented text ($accentRestored listings with accents)"
+    Invoke-PreviewSql "DROP DATABASE happyalmere_restore" | Out-Null
+    Remove-Item -Force -ErrorAction SilentlyContinue $dumpFile
+
     # 8. Low-risk hardening from the 7 Dec 2026 review (F6, F7, F8)
     # 8a. F6: a client-sent X-Forwarded-Proto header must not switch on HTTPS-only behaviour
     $spoofRaw = (& $Curl -sS -i -H "X-Forwarded-Proto: https" -c $spoofJar "$BaseUrl/account/login") -join "`n"
