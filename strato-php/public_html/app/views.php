@@ -50,6 +50,10 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
     <meta property="og:title" content="<?= e($title) ?> | HappyAlmere">
     <meta property="og:description" content="<?= e($description) ?>">
     <title><?= e($title) ?> | HappyAlmere</title>
+    <meta name="theme-color" content="#2d5a3d">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="HappyAlmere">
+    <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="stylesheet" href="/assets/css/site.css?v=<?= (int) $cssVer ?>">
 </head>

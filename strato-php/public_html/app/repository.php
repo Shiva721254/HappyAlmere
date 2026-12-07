@@ -7,14 +7,15 @@ declare(strict_types=1);
 
 function repo_list_districts(PDO $pdo): array
 {
-    $stmt = $pdo->query('SELECT DISTINCT district FROM discovery_entries WHERE is_published = 1 ORDER BY district ASC');
+    $stmt = $pdo->prepare('SELECT DISTINCT district FROM discovery_entries WHERE city_slug = ? AND is_published = 1 ORDER BY district ASC');
+    $stmt->execute([happy_city_slug()]);
     return array_column($stmt->fetchAll(), 'district');
 }
 
 function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?string $query, array $flags = []): array
 {
-    $where = ['is_published = 1'];
-    $params = [];
+    $where = ['city_slug = ?', 'is_published = 1'];
+    $params = [happy_city_slug()];
 
     if ($category !== null && $category !== '') {
         $where[] = 'category = ?';
@@ -101,9 +102,9 @@ function repo_find_entry_by_slug(PDO $pdo, string $slug): ?array
         . 'owner_user_id, owner_verified_at, street_address, postal_code, '
         . 'opening_hours_note, opening_hours_note_en, is_free_entry, is_family_friendly, is_wheelchair_accessible, '
         . 'partner_tier, partner_until, partner_tagline, partner_tagline_en, partner_cta_label '
-        . 'FROM discovery_entries WHERE slug = ? AND is_published = 1 LIMIT 1'
+        . 'FROM discovery_entries WHERE city_slug = ? AND slug = ? AND is_published = 1 LIMIT 1'
     );
-    $stmt->execute([$slug]);
+    $stmt->execute([happy_city_slug(), $slug]);
     $row = $stmt->fetch();
     return $row ?: null;
 }
@@ -113,18 +114,20 @@ function repo_related_entries(PDO $pdo, string $category, string $excludeSlug, i
     $stmt = $pdo->prepare(
         'SELECT id, slug, category, title, description, title_en, description_en, district, '
         . 'partner_tier, partner_until FROM discovery_entries '
-        . 'WHERE is_published = 1 AND category = ? AND slug <> ? ORDER BY id ASC LIMIT ?'
+        . 'WHERE city_slug = ? AND is_published = 1 AND category = ? AND slug <> ? ORDER BY id ASC LIMIT ?'
     );
-    $stmt->bindValue(1, $category, PDO::PARAM_STR);
-    $stmt->bindValue(2, $excludeSlug, PDO::PARAM_STR);
-    $stmt->bindValue(3, $limit, PDO::PARAM_INT);
+    $stmt->bindValue(1, happy_city_slug(), PDO::PARAM_STR);
+    $stmt->bindValue(2, $category, PDO::PARAM_STR);
+    $stmt->bindValue(3, $excludeSlug, PDO::PARAM_STR);
+    $stmt->bindValue(4, $limit, PDO::PARAM_INT);
     $stmt->execute();
     return $stmt->fetchAll();
 }
 
 function repo_all_published_slugs(PDO $pdo): array
 {
-    $stmt = $pdo->query('SELECT slug FROM discovery_entries WHERE is_published = 1 ORDER BY id ASC LIMIT 1000');
+    $stmt = $pdo->prepare('SELECT slug FROM discovery_entries WHERE city_slug = ? AND is_published = 1 ORDER BY id ASC LIMIT 1000');
+    $stmt->execute([happy_city_slug()]);
     return array_column($stmt->fetchAll(), 'slug');
 }
 
@@ -556,10 +559,11 @@ function repo_admin_toggle_published(PDO $pdo, int $adminUserId, int $id): ?bool
 function repo_list_active_events(PDO $pdo, ?string $category, ?string $district): array
 {
     $where = [
+        'city_slug = ?',
         "status = 'approved'",
         '(is_recurring_weekly = 1 OR COALESCE(ends_at, starts_at) >= UTC_TIMESTAMP())',
     ];
-    $params = [];
+    $params = [happy_city_slug()];
 
     if ($category !== null && $category !== '') {
         $where[] = 'category = ?';
@@ -584,21 +588,22 @@ function repo_find_active_event_by_slug(PDO $pdo, string $slug): ?array
     $stmt = $pdo->prepare(
         'SELECT id, slug, title, title_en, description, description_en, category, district, '
         . 'venue_name, official_domain, starts_at, ends_at, is_recurring_weekly, recurrence_note_nl, recurrence_note_en '
-        . "FROM local_events WHERE slug = ? AND status = 'approved' "
+        . "FROM local_events WHERE city_slug = ? AND slug = ? AND status = 'approved' "
         . 'AND (is_recurring_weekly = 1 OR COALESCE(ends_at, starts_at) >= UTC_TIMESTAMP()) LIMIT 1'
     );
-    $stmt->execute([$slug]);
+    $stmt->execute([happy_city_slug(), $slug]);
     $row = $stmt->fetch();
     return $row ?: null;
 }
 
 function repo_all_active_event_slugs(PDO $pdo): array
 {
-    $stmt = $pdo->query(
-        "SELECT slug FROM local_events WHERE status = 'approved' "
+    $stmt = $pdo->prepare(
+        "SELECT slug FROM local_events WHERE city_slug = ? AND status = 'approved' "
         . 'AND (is_recurring_weekly = 1 OR COALESCE(ends_at, starts_at) >= UTC_TIMESTAMP()) '
         . 'ORDER BY starts_at ASC LIMIT 500'
     );
+    $stmt->execute([happy_city_slug()]);
     return array_column($stmt->fetchAll(), 'slug');
 }
 
@@ -999,8 +1004,8 @@ function repo_find_partner_order_by_payment_id(PDO $pdo, string $paymentId): ?ar
 
 function repo_list_entries_by_tag(PDO $pdo, string $tagSlug, ?string $district = null): array
 {
-    $where = ['d.is_published = 1', 't.tag_slug = ?'];
-    $params = [$tagSlug];
+    $where = ['d.city_slug = ?', 'd.is_published = 1', 't.tag_slug = ?'];
+    $params = [happy_city_slug(), $tagSlug];
     if ($district !== null && $district !== '') {
         $where[] = 'd.district = ?';
         $params[] = $district;
@@ -1046,14 +1051,29 @@ function repo_set_entry_tags(PDO $pdo, string $slug, array $tags): void
 
 function repo_tag_counts(PDO $pdo): array
 {
-    $stmt = $pdo->query(
+    $stmt = $pdo->prepare(
         'SELECT t.tag_slug, COUNT(*) AS cnt FROM entry_tags t '
         . 'INNER JOIN discovery_entries d ON d.slug = t.entry_slug '
-        . 'WHERE d.is_published = 1 GROUP BY t.tag_slug'
+        . 'WHERE d.city_slug = ? AND d.is_published = 1 GROUP BY t.tag_slug'
     );
+    $stmt->execute([happy_city_slug()]);
     $out = [];
     foreach ($stmt->fetchAll() as $row) {
         $out[(string) $row['tag_slug']] = (int) $row['cnt'];
+    }
+    return $out;
+}
+
+function repo_district_counts(PDO $pdo): array
+{
+    $stmt = $pdo->prepare(
+        'SELECT district, COUNT(*) AS cnt FROM discovery_entries '
+        . 'WHERE city_slug = ? AND is_published = 1 GROUP BY district'
+    );
+    $stmt->execute([happy_city_slug()]);
+    $out = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $out[(string) $row['district']] = (int) $row['cnt'];
     }
     return $out;
 }

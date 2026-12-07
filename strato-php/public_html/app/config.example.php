@@ -10,6 +10,7 @@ declare(strict_types=1);
  *    with 'locale' => 'en') — host-aware routing automatically serves NL on .nl and EN on .com!
  */
 return [
+    'city_slug' => 'almere',
     'locale' => 'nl',
     'site_url' => 'https://happyalmere.nl',
     'alternate_urls' => [
