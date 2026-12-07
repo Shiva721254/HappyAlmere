@@ -14,6 +14,15 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Every app/*.php file is in the STRATO deploy list
+        run: |
+          missing=0
+          for f in strato-php/public_html/app/*.php; do
+            name=$(basename "$f")
+            [ "$name" = "config.local.php" ] && continue
+            grep -q "app\\\\$name'" scripts/Deploy-Strato.ps1 || { echo "Not deployed by scripts/Deploy-Strato.ps1: $name"; missing=1; }
+          done
+          exit $missing
       - name: Start disposable Apache + PHP 8.3 + MariaDB 11.4 preview
         shell: pwsh
         run: ./scripts/Start-StratoPhpPreview.ps1
@@ -25,6 +34,12 @@ jobs:
       - name: End-to-end verification (R1-R5, sessions, authorization)
         shell: pwsh
         run: ./strato-php/tests/verify-strato-php.ps1
+      - name: Restart preview with the local Mollie API test double
+        shell: pwsh
+        run: ./scripts/Start-StratoPhpPreview.ps1 -WithMollieTestDouble
+      - name: R4 partner billing via Mollie (test double, never api.mollie.com)
+        shell: pwsh
+        run: ./strato-php/tests/verify-mollie-billing.ps1
       - name: Web server log on failure
         if: failure()
         run: >-

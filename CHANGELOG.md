@@ -1,5 +1,10 @@
 # Governance and integration chronology — 19 November 2026
 
+## R4 Mollie partner billing (7 December 2026)
+
+- Partner packages can be paid online via Mollie (iDEAL etc.) when `mollie_api_key` is set; amount incl. VAT; verified webhook activation; "Nu betalen" in the owner portal.
+- New SQL migration `12_mollie_partner_payments.sql`; Mollie API test double and `verify-mollie-billing.ps1` (27 checks) in CI.
+
 ## Review hardening F6 to F8 (7 December 2026)
 
 - F6: `X-Forwarded-Proto` honoured only when `trust_forwarded_proto` is configured.

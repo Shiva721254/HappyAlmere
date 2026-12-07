@@ -206,7 +206,7 @@ function happy_is_active_partner(array $item): bool
 function happy_partner_status_label(string $status): string
 {
     return match (strtolower($status)) {
-        'requested' => 'Aangevraagd',
+        'requested' => 'Aangevraagd · wacht op betaling',
         'paid' => 'Betaald & actief',
         'cancelled' => 'Geannuleerd',
         default => $status,

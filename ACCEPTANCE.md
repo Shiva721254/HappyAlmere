@@ -14,7 +14,7 @@ Scope: `strato-php/` at reviewed baseline `f9077d1` plus remediation branch `fix
 | PHP-R3-02 | Admin rights are taken from the current DB role on every request (F1) | Met (branch) | Harness 7a (demoted admin gets 403) |
 | PHP-R4-01 | Verified owner insights visible only to the verified owner | Met (branch) | Harness claim and owner-portal checks |
 | PHP-R4-02 | Partner orders only for listings the requester owns, at request and activation (F5) | Met (branch) | Harness F5 checks (403, no row stored) |
-| PHP-R4-03 | Partner billing / payment | **Pending owner acceptance** | Owner decision 7 Dec 2026: not accepted; manual invoice only, no Mollie payment creation exists |
+| PHP-R4-03 | Partner billing / payment | **Implemented on `feature/mollie-partner-billing`; pending owner acceptance** | Owner asked on 7 Dec 2026 to build Mollie billing. Mollie payment creation (VAT-inclusive), verified webhook activation (status, amount, currency, order id), resume/replace payment, IDOR and cancelled-order checks: `verify-mollie-billing.ps1` 27/27 against a local Mollie test double. Acceptance needs one real Mollie **test-mode** payment on the live host by the owner. |
 | PHP-R5-01 | Read-only public JSON API v1 (no cookies, rate-limited, GET/HEAD only) | **Accepted by owner (7 Dec 2026)** | Harness API checks |
 | PHP-R5-02 | Multi-city core and PWA manifest | Met (branch) | Harness manifest and host checks |
 | PHP-OPS-01 | Server errors are logged without personal data (F4) | Met (branch) | Manual check: DB stopped, 500 page plus one log line |

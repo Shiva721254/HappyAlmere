@@ -1147,6 +1147,13 @@ function view_portal(array $submissions, array $claims, array $ownedListings, ar
                         <?php if (!empty($ord['activated_until'])): ?>
                             <p class="muted">Actief t/m <?= e((string) $ord['activated_until']) ?></p>
                         <?php endif; ?>
+                        <?php if ($ord['status'] === 'requested' && happy_mollie_enabled()): ?>
+                            <?php $gross = number_format(happy_partner_gross_cents((int) $ord['amount_cents']) / 100, 2, ',', '.'); ?>
+                            <form method="post" action="/portal/partner/<?= (int) $ord['id'] ?>/betalen" class="page-actions">
+                                <input type="hidden" name="_csrf" value="<?= e(happy_csrf_token()) ?>">
+                                <button type="submit" class="button">Nu betalen · €<?= e($gross) ?> incl. <?= (int) happy_vat_rate_percent() ?>% btw (iDEAL via Mollie)</button>
+                            </form>
+                        <?php endif; ?>
                     </article>
                 <?php endforeach; ?>
             </div>
@@ -2192,6 +2199,9 @@ function view_portal_partner(array $ownedListings, array $input, ?string $error)
         <p class="eyebrow page-eyebrow">Optioneel · Lokale Partner</p>
         <h1>Steun HappyAlmere als Lokale Partner</h1>
         <p class="muted">Basisvermeldingen blijven altijd 100% gratis. Met een transparant partnerpakket valt je vermelding extra op én houd je HappyAlmere vrij van advertenties en tracking. Je ontvangt een factuurreferentie zonder automatische verlenging.</p>
+        <?php if (happy_mollie_enabled()): ?>
+            <p class="muted">Na je aanvraag betaal je direct online via Mollie (iDEAL en andere methodes). Prijzen hieronder zijn excl. btw; je betaalt het bedrag incl. <?= (int) happy_vat_rate_percent() ?>% btw. Je partnerstatus wordt actief zodra Mollie de betaling bevestigt.</p>
+        <?php endif; ?>
         <?php if ($error): ?><div class="alert-error" role="alert"><?= e($error) ?></div><?php endif; ?>
         <form method="post" action="/portal/partner" class="stack-form">
             <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">

@@ -45,6 +45,7 @@ services:
       - ../sql/09_local_partner_tiers.sql:/docker-entrypoint-initdb.d/09_local_partner_tiers.sql:ro
       - ../sql/10_editorial_guides_and_tags.sql:/docker-entrypoint-initdb.d/10_editorial_guides_and_tags.sql:ro
       - ../sql/11_multicity_core.sql:/docker-entrypoint-initdb.d/11_multicity_core.sql:ro
+      - ../sql/12_mollie_partner_payments.sql:/docker-entrypoint-initdb.d/12_mollie_partner_payments.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "healthcheck.sh --connect --innodb_initialized"]
       interval: 5s
