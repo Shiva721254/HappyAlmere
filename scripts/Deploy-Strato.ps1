@@ -34,6 +34,8 @@ $appFiles = @(
     (Join-Path $PublicDir 'app\config.example.php'),
     (Join-Path $PublicDir 'app\presentation.php'),
     (Join-Path $PublicDir 'app\repository.php'),
+    (Join-Path $PublicDir 'app\mollie.php'),
+    (Join-Path $PublicDir 'app\schema.php'),
     (Join-Path $PublicDir 'app\views.php')
 )
 if ($IncludeConfig) {

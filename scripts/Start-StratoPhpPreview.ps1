@@ -4,7 +4,9 @@
 #>
 [CmdletBinding()]
 param(
-    [switch]$Down
+    [switch]$Down,
+    # Also start the local Mollie API test double (strato-php/docker/compose.mollie-test.yaml).
+    [switch]$WithMollieTestDouble
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,12 +15,17 @@ $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
 $ComposeFile = Join-Path $RepoRoot (Join-Path 'strato-php' (Join-Path 'docker' 'compose.local.yaml'))
 $ArtifactDir = Join-Path $RepoRoot (Join-Path 'artifacts' 'strato-php-preview')
 $EnvFile = Join-Path $ArtifactDir 'preview.env'
+$MollieOverlay = Join-Path $RepoRoot (Join-Path 'strato-php' (Join-Path 'docker' 'compose.mollie-test.yaml'))
+$ComposeArgs = @('-f', $ComposeFile)
+if ($WithMollieTestDouble -or $Down) {
+    $ComposeArgs += @('-f', $MollieOverlay)
+}
 
 if ($Down) {
     if (Test-Path $EnvFile) {
-        docker compose --env-file $EnvFile -f $ComposeFile down -v
+        docker compose --env-file $EnvFile @ComposeArgs down -v
     } else {
-        docker compose -f $ComposeFile down -v
+        docker compose @ComposeArgs down -v
     }
     return
 }
@@ -43,8 +50,8 @@ $appSec = New-RandomSecret
 ) | Set-Content -Path $EnvFile -Encoding ASCII
 
 $ErrorActionPreference = 'Continue'
-docker compose --env-file $EnvFile -f $ComposeFile down -v 2>&1 | Out-Null
-docker compose --env-file $EnvFile -f $ComposeFile up -d --build --wait
+docker compose --env-file $EnvFile -f $ComposeFile -f $MollieOverlay down -v 2>&1 | Out-Null
+docker compose --env-file $EnvFile @ComposeArgs up -d --build --wait
 if ($LASTEXITCODE -ne 0) {
     throw "docker compose up failed with exit code $LASTEXITCODE"
 }

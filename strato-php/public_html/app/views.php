@@ -1147,6 +1147,13 @@ function view_portal(array $submissions, array $claims, array $ownedListings, ar
                         <?php if (!empty($ord['activated_until'])): ?>
                             <p class="muted">Actief t/m <?= e((string) $ord['activated_until']) ?></p>
                         <?php endif; ?>
+                        <?php if ($ord['status'] === 'requested' && happy_mollie_enabled()): ?>
+                            <?php $gross = number_format(happy_partner_gross_cents((int) $ord['amount_cents']) / 100, 2, ',', '.'); ?>
+                            <form method="post" action="/portal/partner/<?= (int) $ord['id'] ?>/betalen" class="page-actions">
+                                <input type="hidden" name="_csrf" value="<?= e(happy_csrf_token()) ?>">
+                                <button type="submit" class="button">Nu betalen · €<?= e($gross) ?> incl. <?= (int) happy_vat_rate_percent() ?>% btw (iDEAL via Mollie)</button>
+                            </form>
+                        <?php endif; ?>
                     </article>
                 <?php endforeach; ?>
             </div>
@@ -1265,6 +1272,7 @@ function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $
             <a class="button-secondary" href="/admin/agenda">Beheer agenda</a>
             <a class="button-secondary" href="/admin/statistieken">Statistieken</a>
             <a class="button-secondary" href="/admin/partners">Partners</a>
+            <a class="button-secondary" href="/admin/systeem">Systeem</a>
             <a class="button-secondary" href="/portal">Ondernemersportaal</a>
             <a class="button-secondary" href="/account">Mijn account</a>
         </div>
@@ -2192,6 +2200,9 @@ function view_portal_partner(array $ownedListings, array $input, ?string $error)
         <p class="eyebrow page-eyebrow">Optioneel · Lokale Partner</p>
         <h1>Steun HappyAlmere als Lokale Partner</h1>
         <p class="muted">Basisvermeldingen blijven altijd 100% gratis. Met een transparant partnerpakket valt je vermelding extra op én houd je HappyAlmere vrij van advertenties en tracking. Je ontvangt een factuurreferentie zonder automatische verlenging.</p>
+        <?php if (happy_mollie_enabled()): ?>
+            <p class="muted">Na je aanvraag betaal je direct online via Mollie (iDEAL en andere methodes). Prijzen hieronder zijn excl. btw; je betaalt het bedrag incl. <?= (int) happy_vat_rate_percent() ?>% btw. Je partnerstatus wordt actief zodra Mollie de betaling bevestigt.</p>
+        <?php endif; ?>
         <?php if ($error): ?><div class="alert-error" role="alert"><?= e($error) ?></div><?php endif; ?>
         <form method="post" action="/portal/partner" class="stack-form">
             <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
@@ -2435,6 +2446,39 @@ function view_guide_detail(array $guide, array $items, array $districts, ?string
         </div>
     </section>
 </div>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_admin_system(array $expected, ?array $applied): string
+{
+    $missing = $applied === null ? $expected : array_values(array_diff($expected, array_keys($applied)));
+    ob_start();
+    ?>
+<section class="wrap section">
+    <p class="eyebrow page-eyebrow">Beheer · Systeem</p>
+    <h1>Systeemstatus</h1>
+    <?php if ($applied === null): ?>
+        <p class="alert-error" role="alert">De tabel <code>schema_migrations</code> bestaat nog niet. Voer alle scripts uit <code>strato-php/sql/</code> opnieuw uit in phpMyAdmin (ze zijn veilig om opnieuw te draaien).</p>
+    <?php elseif ($missing === []): ?>
+        <p class="alert-success" role="status">Alle <?= count($expected) ?> databasescripts zijn toegepast.</p>
+    <?php else: ?>
+        <p class="alert-error" role="alert"><?= count($missing) ?> databasescript(s) ontbreken. Voer ze uit in phpMyAdmin, in volgorde.</p>
+    <?php endif; ?>
+    <table class="data-table">
+        <caption>Databasescripts (strato-php/sql)</caption>
+        <thead><tr><th scope="col">Script</th><th scope="col">Status</th><th scope="col">Toegepast op (UTC)</th></tr></thead>
+        <tbody>
+        <?php foreach ($expected as $version): ?>
+            <tr>
+                <td><code><?= e($version) ?>.sql</code></td>
+                <td><?= isset($applied[$version]) ? 'Toegepast' : '<strong>Ontbreekt</strong>' ?></td>
+                <td><?= e($applied[$version] ?? '—') ?></td>
+            </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+</section>
     <?php
     return (string) ob_get_clean();
 }

@@ -40,6 +40,17 @@ All twelve PRs changed only `strato-php/` and documentation, and were merged wit
 - **R5 read-only public JSON API v1 (`/api/v1/*`): ACCEPTED** by the owner.
 - **R4 partner billing: NOT ACCEPTED, stays pending.** It remains a manual-invoice flow; no code creates Mollie payments, so automatic iDEAL activation is not functional. It needs a separate owner acceptance once payment creation exists (ROADMAP HA-008 rule: "no provider enrollment or billing now").
 
+### R4 Mollie partner billing (7 December 2026, branch `feature/mollie-partner-billing`)
+
+On the owner's instruction (7 Dec 2026), partner orders can now be paid online through Mollie when `mollie_api_key` is configured; without a key they stay manual invoices as before.
+
+- Request → Mollie payment for the VAT-inclusive amount (`vat_rate_percent`, default 21; catalogue prices stay excl. VAT) → 303 to Mollie checkout.
+- `/webhooks/mollie` trusts only the payment id, fetches the payment with our key and activates only an open order whose amount, currency and order id match; repeated webhooks are idempotent; cancelled orders are never activated.
+- `/portal` shows "Nu betalen" for open orders (re-uses an open payment, replaces expired ones; other users get 404).
+- New SQL `sql/12_mollie_partner_payments.sql` (`amount_gross_cents`, unique `provider_payment_id`).
+- Tests: `verify-mollie-billing.ps1` 27/27 against a local Mollie API test double (`compose.mollie-test.yaml`), main harness 217/217; both in CI job `verify-strato-php`.
+- **Still the owner's:** Mollie account and API keys, one real test-mode payment on the live host, then acceptance of PHP-R4-03. VAT treatment (21% on top of the listed prices) should be confirmed with the bookkeeper.
+
 ### Findings fixed on the remediation branch
 
 | ID | Severity | Fix on `fix/acceptance-review-f9077d1` | Regression evidence |

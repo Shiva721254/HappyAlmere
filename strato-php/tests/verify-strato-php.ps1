@@ -694,6 +694,21 @@ try {
     $bAfterDel = & $Curl -sS -b $sessionBJar -c $sessionBJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account"
     Assert-True ($bAfterDel -eq '302') "Session B of the deleted account is signed out (302 to login)"
 
+    # 9. Schema version ledger and safe re-run of every SQL script (upgrade path on populated data)
+    $sysHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join "`n"
+    Assert-True ($sysHtml -match 'Alle 12 databasescripts zijn toegepast') "/admin/systeem reports all 12 SQL scripts applied"
+    $sysUserCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/systeem"
+    Assert-True ($sysUserCode -eq '403' -or $sysUserCode -eq '302') "Non-admin cannot open /admin/systeem"
+    $spotsBefore = Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries"
+    $usersBefore = Invoke-PreviewSql "SELECT COUNT(*) FROM users"
+    $rootSecret = Get-EnvValue $EnvFile 'DB_ROOT_SECRET'
+    & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb `
+        sh -c 'for f in /docker-entrypoint-initdb.d/*.sql; do mariadb -uroot happyalmere < "$f" || exit 1; done'
+    Assert-True ($LASTEXITCODE -eq 0) "All SQL scripts re-run cleanly on the populated database"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '12') "schema_migrations holds exactly 12 versions after re-run"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries").Trim() -eq $spotsBefore.Trim()) "Re-run keeps every listing (no duplicates, no loss)"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM users").Trim() -eq $usersBefore.Trim()) "Re-run keeps every user account"
+
     # 7b. G10 backup -> restore round trip: dump with the same dumper that Backup-StratoDb.ps1 streams
     # to STRATO, restore into an empty database, and prove every table came back identical.
     $dumpFile = Join-Path $TempDir "happy-backup-$PID.sql"

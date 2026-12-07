@@ -1,0 +1,21 @@
+# Local/CI test overlay: points the PHP edition at a Mollie API test double instead of
+# api.mollie.com. Use together with compose.local.yaml. Never use for a real deployment.
+services:
+  web:
+    environment:
+      HAPPY_MOLLIE_API_KEY: "test_localTestDoubleKey000000000000"
+      HAPPY_MOLLIE_API_BASE: "http://mollie-mock:8080/v2"
+      HAPPY_MOLLIE_CHECKOUT_HOST: "127.0.0.1"
+    depends_on:
+      mollie-mock:
+        condition: service_started
+
+  mollie-mock:
+    image: php:8.3-cli
+    command: ["php", "-S", "0.0.0.0:8080", "/mock/router.php"]
+    volumes:
+      - ../tests/mollie-mock:/mock:ro
+    ports:
+      - "127.0.0.1:8090:8080"
+    networks:
+      - phpnet

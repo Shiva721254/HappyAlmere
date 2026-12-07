@@ -1000,8 +1000,8 @@ function repo_create_partner_order(
 function repo_user_partner_orders(PDO $pdo, int $userId): array
 {
     $stmt = $pdo->prepare(
-        'SELECT o.id, o.entry_slug, o.tier, o.billing_months, o.amount_cents, o.currency, o.status, '
-        . 'o.invoice_reference, o.created_at, o.paid_at, o.activated_until, COALESCE(d.title, o.entry_slug) AS entry_title '
+        'SELECT o.id, o.entry_slug, o.tier, o.billing_months, o.amount_cents, o.amount_gross_cents, o.currency, o.status, '
+        . 'o.provider, o.invoice_reference, o.created_at, o.paid_at, o.activated_until, COALESCE(d.title, o.entry_slug) AS entry_title '
         . 'FROM partner_orders o LEFT JOIN discovery_entries d ON d.slug = o.entry_slug '
         . 'WHERE o.user_id = ? ORDER BY o.created_at DESC LIMIT 50'
     );
@@ -1109,6 +1109,25 @@ function repo_admin_cancel_partner_order(PDO $pdo, int $orderId, int $adminUserI
         }
         throw $ex;
     }
+}
+
+/** The order, only when it belongs to the given user (IDOR-safe lookup for the owner portal). */
+function repo_find_user_partner_order(PDO $pdo, int $orderId, int $userId): ?array
+{
+    $stmt = $pdo->prepare('SELECT * FROM partner_orders WHERE id = ? AND user_id = ? LIMIT 1');
+    $stmt->execute([$orderId, $userId]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+/** Links a newly created Mollie payment (and the VAT-inclusive amount charged) to an open order. */
+function repo_attach_mollie_payment(PDO $pdo, int $orderId, string $paymentId, int $grossCents): void
+{
+    $pdo->prepare(
+        "UPDATE partner_orders SET provider = 'mollie', provider_payment_id = ?, amount_gross_cents = ? "
+        . "WHERE id = ? AND status = 'requested'"
+    )->execute([$paymentId, $grossCents, $orderId]);
+    repo_record_audit($pdo, null, 'partner.payment_created', 'Mollie-betaling ' . $paymentId . ' aangemaakt voor partnerorder #' . $orderId);
 }
 
 function repo_find_partner_order_by_payment_id(PDO $pdo, string $paymentId): ?array

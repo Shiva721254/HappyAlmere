@@ -1230,3 +1230,23 @@ nav a.nav-lang:hover {
 .tip-details .stack-form {
     margin-top: 0.75rem;
 }
+
+/* Admin system status table (/admin/systeem) */
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 1rem;
+  font-size: 0.95rem;
+}
+.data-table caption {
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: 0.5rem;
+}
+.data-table th,
+.data-table td {
+  text-align: left;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+  overflow-wrap: anywhere;
+}

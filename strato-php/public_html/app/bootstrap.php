@@ -36,6 +36,12 @@ function happy_load_config(): array
         'app_secret' => getenv('HAPPY_APP_SECRET') ?: '',
         // F6: honour X-Forwarded-Proto only behind a reverse proxy you control.
         'trust_forwarded_proto' => filter_var(getenv('HAPPY_TRUST_FORWARDED_PROTO') ?: 'false', FILTER_VALIDATE_BOOLEAN),
+        // R4 billing: Mollie API key (test_... or live_...). Empty = manual invoices only.
+        'mollie_api_key' => getenv('HAPPY_MOLLIE_API_KEY') ?: '',
+        'mollie_api_base' => getenv('HAPPY_MOLLIE_API_BASE') ?: 'https://api.mollie.com/v2',
+        // Extra checkout host allowed besides mollie.com (only for the local test double).
+        'mollie_checkout_host' => getenv('HAPPY_MOLLIE_CHECKOUT_HOST') ?: '',
+        'vat_rate_percent' => (int) (getenv('HAPPY_VAT_RATE_PERCENT') ?: 21),
     ];
 
     $localFile = __DIR__ . '/config.local.php';

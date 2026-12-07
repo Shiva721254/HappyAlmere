@@ -12,6 +12,8 @@ require_once __DIR__ . '/app/districts.php';
 require_once __DIR__ . '/app/guides.php';
 require_once __DIR__ . '/app/presentation.php';
 require_once __DIR__ . '/app/repository.php';
+require_once __DIR__ . '/app/schema.php';
+require_once __DIR__ . '/app/mollie.php';
 require_once __DIR__ . '/app/views.php';
 
 $cfg = happy_load_config();
@@ -833,8 +835,29 @@ try {
         $claims = repo_user_claims($pdo, (int) $user['id']);
         $owned = repo_owner_listings_with_insights($pdo, (int) $user['id'], 30);
         $orders = repo_user_partner_orders($pdo, (int) $user['id']);
-        render_layout(t('portal_title'), view_portal($subs, $claims, $owned, $orders, happy_flash_get('status')), ['noindex' => true]);
+        $portalStatus = happy_flash_get('status');
+        if ($portalStatus === null && isset($_GET['betaling'])) {
+            $portalStatus = 'Bedankt! Zodra Mollie je betaling bevestigt, wordt je partnerstatus automatisch actief. Dat duurt meestal minder dan een minuut.';
+        }
+        render_layout(t('portal_title'), view_portal($subs, $claims, $owned, $orders, $portalStatus), ['noindex' => true]);
         exit;
+    }
+
+    // 10a1. R4 Pay an open partner order online via Mollie (/portal/partner/{id}/betalen)
+    if (preg_match('#^/portal/partner/(\d+)/betalen$#', $path, $m) && $method === 'POST') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/portal');
+        require_csrf_or_400();
+        $order = repo_find_user_partner_order($pdo, (int) $m[1], (int) $user['id']);
+        if ($order === null) {
+            send_404();
+        }
+        $checkout = happy_mollie_resume_partner_payment($pdo, $order);
+        if ($checkout !== null) {
+            happy_redirect_to_checkout($checkout);
+        }
+        happy_flash_set('status', 'Voor deze aanvraag kan nu geen online betaling worden gestart. Is de betaling al gedaan, dan wordt je partnerstatus actief zodra Mollie die bevestigt.');
+        happy_redirect('/portal');
     }
 
     // 10a2. R4 Local Partner Request (/portal/partner)
@@ -890,9 +913,20 @@ try {
                 $input['notes']
             );
             $eur = number_format($created['amount_cents'] / 100, 2, ',', '.');
+            if (happy_mollie_enabled()) {
+                $checkout = happy_mollie_start_partner_payment($pdo, $created);
+                if ($checkout !== null) {
+                    happy_redirect_to_checkout($checkout);
+                }
+                happy_flash_set(
+                    'status',
+                    'Partneraanvraag ' . $created['invoice_reference'] . ' is geregistreerd, maar de online betaling kon nu niet worden gestart. Probeer het later via "Nu betalen" in je portaal, of wacht op de factuur.'
+                );
+                happy_redirect('/portal');
+            }
             happy_flash_set(
                 'status',
-                'Bedankt! Partneraanvraag ' . $created['invoice_reference'] . ' (€' . $eur . ' excl. btw) is geregistreerd. Na betaling of goedkeuring wordt je partnerstatus direct geactiveerd.'
+                'Bedankt! Partneraanvraag ' . $created['invoice_reference'] . ' (€' . $eur . ' excl. btw) is geregistreerd. Je ontvangt een factuur; na betaling wordt je partnerstatus geactiveerd.'
             );
             happy_redirect('/portal');
         }
@@ -1457,6 +1491,17 @@ try {
         }
     }
 
+    // 13b. Admin system status: database schema versions (/admin/systeem — strictly Admin role)
+    if ($path === '/admin/systeem' && $method === 'GET') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/admin/systeem');
+        if ($user['role'] !== 'admin') {
+            send_403();
+        }
+        render_layout('Systeemstatus', view_admin_system(happy_expected_schema_versions(), repo_applied_schema_versions($pdo)), ['noindex' => true]);
+        exit;
+    }
+
     // 14. Admin Privacy-First Cookieless Insights (/admin/statistieken — strictly Admin role)
     if ($path === '/admin/statistieken' && $method === 'GET') {
         require_portal_enabled($cfg);
@@ -1505,8 +1550,7 @@ try {
     // 16. Optional Mollie / iDEAL Webhook (fail-closed 503 when mollie_api_key is unset)
     if ($path === '/webhooks/mollie' && $method === 'POST') {
         header('Content-Type: application/json; charset=utf-8');
-        $mollieKey = trim((string) ($cfg['mollie_api_key'] ?? ''));
-        if ($mollieKey === '') {
+        if (!happy_mollie_enabled()) {
             http_response_code(503);
             echo json_encode(['status' => 'disabled', 'message' => 'Mollie webhook not configured']);
             exit;
@@ -1517,26 +1561,17 @@ try {
             echo json_encode(['status' => 'invalid_payment_id']);
             exit;
         }
-        $order = repo_find_partner_order_by_payment_id($pdo, $paymentId);
-        if ($order === null) {
-            http_response_code(200);
-            echo json_encode(['status' => 'ignored']);
+        try {
+            $result = happy_mollie_handle_webhook($pdo, $paymentId);
+        } catch (Throwable $e) {
+            // Answer non-200 so Mollie retries the webhook later.
+            error_log('[happyalmere] Mollie webhook ' . $paymentId . ': ' . $e->getMessage());
+            http_response_code(503);
+            echo json_encode(['status' => 'retry']);
             exit;
         }
-        $ctx = stream_context_create([
-            'http' => [
-                'method' => 'GET',
-                'header' => "Authorization: Bearer {$mollieKey}\r\nAccept: application/json\r\n",
-                'timeout' => 8,
-            ],
-        ]);
-        $raw = @file_get_contents('https://api.mollie.com/v2/payments/' . rawurlencode($paymentId), false, $ctx);
-        $data = is_string($raw) ? json_decode($raw, true) : null;
-        if (is_array($data) && ($data['status'] ?? '') === 'paid') {
-            repo_admin_activate_partner_order($pdo, (int) $order['id'], null, $paymentId);
-        }
         http_response_code(200);
-        echo json_encode(['status' => 'ok']);
+        echo json_encode(['status' => $result === 'ignored' ? 'ignored' : 'ok']);
         exit;
     }
 
