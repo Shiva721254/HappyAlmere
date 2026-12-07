@@ -163,6 +163,13 @@ Assert-True ($enDetailHtml -match 'Official website \(kunstlinie\.nl\)') "happya
 $enSearchHtml = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/?q=swimming") -join "`n"
 Assert-True ($enSearchHtml -match 'Almere Poort Swimming Pool') "English search ?q=swimming finds Almere Poort Swimming Pool"
 
+$enFuzzyHtml = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/?q=ratoplan") -join "`n"
+Assert-True ($enFuzzyHtml -match 'RataPlan Thrift Store Almere Stad') "English typo-tolerant search ?q=ratoplan finds RataPlan"
+$nlFuzzyHtml = (curl.exe -sS -H "Host: happyalmere.nl" "$BaseUrl/?q=ratoplan") -join "`n"
+Assert-True ($nlFuzzyHtml -match 'RataPlan Kringloopwinkel Almere Stad') "Dutch typo-tolerant search ?q=ratoplan finds RataPlan"
+Assert-True ($enHostHtml -match 'Almere \(citywide\)') "English homepage translates Almere (stadsbreed) to Almere (citywide)"
+Assert-True (-not ($enHostHtml -match 'Almere \(stadsbreed\)')) "English homepage hides Dutch word stadsbreed"
+
 $enAboutHtml = (curl.exe -sS -H "Host: happyalmere.com" "$BaseUrl/about") -join "`n"
 Assert-True ($enAboutHtml -match 'About HappyAlmere') "happyalmere.com /about renders English About page"
 Assert-True ($enAboutHtml -match '<link rel="alternate" hreflang="nl" href="https://happyalmere\.nl/over">') "/about maps hreflang=nl cleanly to /over"
