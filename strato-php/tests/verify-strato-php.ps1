@@ -153,6 +153,14 @@ Assert-True ($goRaw -match 'X-Robots-Tag:\s*noindex,\s*nofollow') "/go/kunstlini
 $goMissingCode = & $Curl -sS -o $NullDevice -w '%{http_code}' "$BaseUrl/go/does-not-exist"
 Assert-True ($goMissingCode -eq '404') "/go/does-not-exist returns 404 (open-redirect impossible)"
 
+# Typo-tolerant search: compounds and the city name behave like the exact search
+$exactStrand = ([regex]::Matches(((& $Curl -sS "$BaseUrl/?q=almere+strand") -join "`n"), 'href="/ontdek/')).Count
+$typoStrand = ([regex]::Matches(((& $Curl -sS "$BaseUrl/?q=almre+strand") -join "`n"), 'href="/ontdek/')).Count
+Assert-True ($exactStrand -gt 0 -and $typoStrand -eq $exactStrand) "Typo 'almre strand' finds the same beach spots as 'almere strand'"
+$exactCity = ([regex]::Matches(((& $Curl -sS "$BaseUrl/?q=almere") -join "`n"), 'href="/ontdek/')).Count
+$typoCity = ([regex]::Matches(((& $Curl -sS "$BaseUrl/?q=almre") -join "`n"), 'href="/ontdek/')).Count
+Assert-True ($typoCity -eq $exactCity) "Typo 'almre' returns the same city-wide result as 'almere' (consistent, not a leak)"
+
 $searchHtml = (& $Curl -sS "$BaseUrl/?q=wandelen") -join "`n"
 Assert-True ($searchHtml -match 'Stadslandgoed De Kemphaan') "Search ?q=wandelen finds Kemphaan"
 Assert-True ($searchHtml -match '<link rel="canonical" href="http://localhost:8089/">') "Filtered search canonicalizes to / (prevents duplicate crawl traps)"
