@@ -1,5 +1,7 @@
 # HappyAlmere — accepted development foundation
 
+> **Current status (7 December 2026):** `main` @ `f9077d1` failed an independent acceptance review (findings F1 to F10). Remediation is on branch `fix/acceptance-review-f9077d1`. Current status, owner decisions and evidence: [PROJECT_STATUS.md](PROJECT_STATUS.md), [ACCEPTANCE.md](ACCEPTANCE.md), [HANDOVER.md](HANDOVER.md). The sections below are historical.
+
 ## HA-003-A-ARCH-R01 - current remediation (20 November 2026)
 
 **Latest verified implementation: 3714b59d3a9e6af0074072789d57b5ffafb8be1c.** Fresh push44715760735 and PR44715769012 both passed105 disabled /238 enabled tests, recovery, browser/security and dependency checks. Authority-query p95 max7.1313ms <25ms; discovery budgets unchanged and met. Both34-entry original archives were downloaded/content-inspected; all21 PNGs match the visually reviewed reference. HANDOVER.md contains exact metrics, commands, hashes, expiry and retained failed attempts. Subsequent documentation-head CI/submission is identified in Issue#34/PR#32; independent G08/G10 confirmation, G11 owner acceptance and G12 merge are not self-approved. This supersedes progress snapshots below.

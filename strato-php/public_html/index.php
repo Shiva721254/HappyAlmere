@@ -664,12 +664,7 @@ try {
 
             if ($u && password_verify($pass, (string) $u['pass_hash'])) {
                 $pdo->prepare('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?')->execute([$u['id']]);
-                happy_start_session();
-                session_regenerate_id(true);
-                $_SESSION['uid'] = (int) $u['id'];
-                $_SESSION['email'] = (string) $u['email'];
-                $_SESSION['role'] = (string) $u['role'];
-                $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+                happy_sign_in((int) $u['id'], (string) $u['pass_hash']);
                 happy_redirect($returnUrl);
             }
 
@@ -738,12 +733,7 @@ try {
             $pdo->prepare("INSERT INTO users (email, pass_hash, role) VALUES (?, ?, 'user')")->execute([$email, $hash]);
             $newId = (int) $pdo->lastInsertId();
 
-            happy_start_session();
-            session_regenerate_id(true);
-            $_SESSION['uid'] = $newId;
-            $_SESSION['email'] = $email;
-            $_SESSION['role'] = 'user';
-            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+            happy_sign_in($newId, $hash);
             happy_flash_set('status', 'Welkom bij HappyAlmere! Je account is aangemaakt.');
             happy_redirect($returnUrl);
         }
@@ -762,12 +752,7 @@ try {
         require_portal_enabled($cfg);
         require_csrf_or_400();
         happy_start_session();
-        $_SESSION = [];
-        if (ini_get('session.use_cookies')) {
-            $p = session_get_cookie_params();
-            setcookie(session_name(), '', time() - 3600, $p['path'], $p['domain'], $p['secure'], $p['httponly']);
-        }
-        session_destroy();
+        happy_end_session();
         happy_redirect('/');
     }
 
@@ -810,8 +795,11 @@ try {
             happy_flash_set('error', $passErr);
             happy_redirect('/account');
         }
-        $pdo->prepare('UPDATE users SET pass_hash = ? WHERE id = ?')->execute([happy_hash_passphrase($new), $user['id']]);
-        session_regenerate_id(true);
+        $newHash = happy_hash_passphrase($new);
+        $pdo->prepare('UPDATE users SET pass_hash = ? WHERE id = ?')->execute([$newHash, $user['id']]);
+        // Keep this session signed in; every other session of this account is
+        // signed out on its next request because its fingerprint no longer matches.
+        happy_sign_in((int) $user['id'], $newHash);
         happy_flash_set('status', 'Je wachtwoord is bijgewerkt.');
         happy_redirect('/account');
     }
@@ -833,8 +821,7 @@ try {
         repo_record_audit($pdo, null, 'account.deleted', 'Gebruiker heeft eigen account verwijderd (AVG/GDPR).');
         $pdo->prepare('UPDATE discovery_entries SET owner_user_id = NULL, owner_verified_at = NULL WHERE owner_user_id = ?')->execute([$user['id']]);
         $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$user['id']]);
-        $_SESSION = [];
-        session_destroy();
+        happy_end_session();
         happy_redirect('/');
     }
 
@@ -873,11 +860,15 @@ try {
             ];
             $err = null;
             $targetEntry = $input['entrySlug'] !== '' ? repo_find_entry_by_slug($pdo, $input['entrySlug']) : null;
+            $ownsTarget = $targetEntry !== null && repo_user_owns_entry($pdo, (int) $user['id'], $input['entrySlug']);
             if (!happy_rate_limit_allow($pdo, 'partner_order', 6, 600)) {
                 http_response_code(429);
                 $err = 'Te veel aanvragen kort achter elkaar. Probeer het later opnieuw.';
             } elseif ($targetEntry === null) {
                 $err = 'Kies een bestaande, gepubliceerde vermelding op HappyAlmere (bijv. kunstlinie-almere).';
+            } elseif (!$ownsTarget) {
+                http_response_code(403);
+                $err = 'Je kunt alleen een partnerpakket aanvragen voor een vermelding waarvan je de geverifieerde eigenaar bent. Claim de vermelding eerst via je portaal.';
             } elseif (!array_key_exists($input['tier'], happy_partner_catalog())) {
                 $err = 'Kies een geldig partnerpakket.';
             } elseif (!in_array($input['billingMonths'], [3, 12], true)) {
@@ -1550,7 +1541,20 @@ try {
     }
 
     send_404();
-} catch (Throwable) {
+} catch (Throwable $e) {
+    // F4: never swallow an error silently. Log a correlation id, the request
+    // line and the exception (class, message, file:line), but no request body,
+    // e-mail address or session data, so the log stays free of personal data.
+    error_log(sprintf(
+        '[happyalmere][%s] %s %s: %s: %s at %s:%d',
+        bin2hex(random_bytes(4)),
+        $method ?? '-',
+        $path ?? '-',
+        get_class($e),
+        $e->getMessage(),
+        $e->getFile(),
+        $e->getLine()
+    ));
     http_response_code(500);
     happy_send_security_headers(false, true);
     render_layout(

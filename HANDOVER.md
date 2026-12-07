@@ -1,5 +1,21 @@
 # HappyAlmere implementation handover
 
+## Acceptance review remediation handover (7 December 2026)
+
+This section supersedes prior candidate-status statements below; historical handovers remain preserved verbatim.
+
+- **Reviewed baseline:** `main` @ `f9077d114e09cffe78d5b177c9f993adfbbd2354` (PR #77; tag `strato-shared-v1.9.1`). Review verdicts: project acceptance FAIL, production readiness FAIL.
+- **Branch:** `fix/acceptance-review-f9077d1`, opened as a pull request into `main`. Not merged, not deployed.
+- **Owner decisions (7 Dec 2026):** R5 public API v1 accepted; R4 partner billing stays pending (manual invoice only, no Mollie payment creation).
+- **Completed work:** F1 session revalidation in both editions, F5 partner-order ownership, F4 PHP error logging, F2/F9 portable PHP harness plus Linux CI job `verify-strato-php`, records for PRs #66 to #77 (see [PROJECT_STATUS.md](PROJECT_STATUS.md)) and PHP R1 to R5 criteria (see [ACCEPTANCE.md](ACCEPTANCE.md)).
+- **Modified files:** `strato-php/public_html/app/bootstrap.php`, `strato-php/public_html/app/repository.php`, `strato-php/public_html/index.php`, `strato-php/tests/verify-strato-php.ps1`, `scripts/Start-StratoPhpPreview.ps1`, `.github/workflows/build.yml`, `HappyAlmere_V0.1_MVC/src/HappyCity.Web/Program.cs`, new `HappyAlmere_V0.1_MVC/src/HappyCity.Web/Portal/PortalPrincipalValidator.cs`, `HappyAlmere_V0.1_MVC/tests/HappyCity.FoundationTests/R3BusinessPortalTests.cs`, and the status documents.
+- **Design decisions:**
+  - PHP keeps no schema change: the session stores `uid` plus a SHA-256 fingerprint of the password hash. Each request reloads the user row; a missing row or different fingerprint ends the session. Role always comes from the row. Side effect: sessions created before this deploy lack the fingerprint and are signed out once.
+  - If the database is unavailable during revalidation, PHP fails closed (request treated as anonymous) and logs the reason.
+  - .NET uses a custom `OnValidatePrincipal` instead of the stock `SecurityStampValidator`, because the stock validator's sign-out also targets the external and two-factor cookie schemes, which this app does not register (it threw on a deleted account during testing). Validation runs on every request (one indexed user lookup), matching PHP.
+- **Actual test results (local, this branch):** PHP harness 213/213 on Linux; .NET R2+R3 portal tests 17/17; Debug/Release build 0 warnings; `verify-source.py` PASS. PostgreSQL-backed .NET tests were not run locally and are left to CI on the pull request.
+- **Outstanding:** owner to make `verify-strato-php` a required status check (and consider 1 required approval) in branch protection; independent review of the pull request; F6 to F8 hardening; R4 billing acceptance; production gates G01 to G15.
+
 ## R1 + R2 + R3 STRATO Launch-Ready Handover (2 December 2026)
 
 This section supersedes prior candidate-status statements below; all historical handovers and retained failure records remain preserved verbatim below.

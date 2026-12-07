@@ -1,5 +1,27 @@
 # Acceptance traceability
 
+## STRATO PHP edition R1 to R5 acceptance criteria (7 December 2026)
+
+Scope: `strato-php/` at reviewed baseline `f9077d1` plus remediation branch `fix/acceptance-review-f9077d1`. Evidence = `strato-php/tests/verify-strato-php.ps1` run on Linux against the disposable preview (213/213 PASS locally on the branch) and, once merged, the CI job `verify-strato-php`. Status "Met (branch)" means met by executed tests on the remediation branch, not owner acceptance; the owner grants acceptance.
+
+| ID | Requirement | Status | Evidence |
+|---|---|---|---|
+| PHP-R1-01 | Public guide: home, search, filters, detail, trust pages, branded 404, robots, sitemap, security headers, `/app` blocked | Met (branch) | Harness sections 1 to 3b |
+| PHP-R1-02 | Bilingual NL/EN hosts with canonical and hreflang | Met (branch) | Harness section 3b |
+| PHP-R2-01 | Register, login, lockout, favorites, password change, GDPR self-delete | Met (branch) | Harness sections 4 and 6 |
+| PHP-R2-02 | Existing sessions follow deletion and password changes (F1) | Met (branch) | Harness 7b and 7c |
+| PHP-R3-01 | Business submission, claims, admin moderation, non-admin 403 | Met (branch) | Harness sections 4 and 5 |
+| PHP-R3-02 | Admin rights are taken from the current DB role on every request (F1) | Met (branch) | Harness 7a (demoted admin gets 403) |
+| PHP-R4-01 | Verified owner insights visible only to the verified owner | Met (branch) | Harness claim and owner-portal checks |
+| PHP-R4-02 | Partner orders only for listings the requester owns, at request and activation (F5) | Met (branch) | Harness F5 checks (403, no row stored) |
+| PHP-R4-03 | Partner billing / payment | **Pending owner acceptance** | Owner decision 7 Dec 2026: not accepted; manual invoice only, no Mollie payment creation exists |
+| PHP-R5-01 | Read-only public JSON API v1 (no cookies, rate-limited, GET/HEAD only) | **Accepted by owner (7 Dec 2026)** | Harness API checks |
+| PHP-R5-02 | Multi-city core and PWA manifest | Met (branch) | Harness manifest and host checks |
+| PHP-OPS-01 | Server errors are logged without personal data (F4) | Met (branch) | Manual check: DB stopped, 500 page plus one log line |
+| PHP-OPS-02 | Every push and pull request runs the PHP harness in CI (F2) | Met (branch); required-check setting pending owner | `.github/workflows/build.yml` job `verify-strato-php` |
+
+The .NET edition's R2/R3 session criteria (F1) are covered by `R3BusinessPortalTests.Demoted_admin_loses_admin_access_in_existing_session`, `Deleted_account_is_signed_out_in_every_other_session` and `Password_change_signs_out_other_sessions_but_keeps_current_one`.
+
 ## R01 per-item verification ledger
 
 This ledger supersedes historical dispositions below. PASS means executed implementation evidence at 3714b59d3a9e6af0074072789d57b5ffafb8be1c (push 44715760735 / PR 44715769012), not independent architectural acceptance. Both runs freshly passed; final documentation-containing head still requires the separately published exact-head results. HANDOVER.md records commands, actual counts, archive identities, the earlier performance failure and limitations. Final containing-head CI and submission are published in Issue #34 / draft PR #32. G08 requires independent confirmation; G10/G11/G12 are reserved.

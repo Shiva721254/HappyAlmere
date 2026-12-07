@@ -163,11 +163,70 @@ function happy_current_user(): ?array
     if (empty($_SESSION['uid']) || !is_int($_SESSION['uid'])) {
         return null;
     }
-    return [
-        'id' => $_SESSION['uid'],
-        'email' => (string) ($_SESSION['email'] ?? ''),
-        'role' => (string) ($_SESSION['role'] ?? 'user'),
+
+    // Revalidate the session against the users table on every request (F1).
+    // The session only proves *who* signed in; the current role and the
+    // existence of the account always come from the database, so a demotion,
+    // a deletion or a password change takes effect on the very next request.
+    static $cache = null;
+    if ($cache !== null && $cache['id'] === $_SESSION['uid']) {
+        return $cache;
+    }
+    try {
+        $stmt = happy_pdo()->prepare('SELECT id, email, role, pass_hash FROM users WHERE id = ? LIMIT 1');
+        $stmt->execute([$_SESSION['uid']]);
+        $row = $stmt->fetch();
+    } catch (Throwable $e) {
+        // Fail closed: without the database we cannot confirm the account, so
+        // treat the request as anonymous (the session itself is kept).
+        error_log('[happyalmere] session revalidation unavailable: ' . get_class($e) . ': ' . $e->getMessage());
+        return null;
+    }
+    $fingerprint = $row ? happy_session_fingerprint((string) $row['pass_hash']) : '';
+    if (!$row || !is_string($_SESSION['auth_fp'] ?? null) || !hash_equals($fingerprint, $_SESSION['auth_fp'])) {
+        happy_end_session();
+        return null;
+    }
+
+    $cache = [
+        'id' => (int) $row['id'],
+        'email' => (string) $row['email'],
+        'role' => (string) $row['role'],
     ];
+    return $cache;
+}
+
+/**
+ * Binds a session to the password hash it was created with. When the password
+ * changes, every other session's fingerprint stops matching and is signed out.
+ */
+function happy_session_fingerprint(string $passHash): string
+{
+    return hash('sha256', 'happy-session-v1|' . $passHash);
+}
+
+/** Stores the authenticated identity in a freshly regenerated session. */
+function happy_sign_in(int $userId, string $passHash): void
+{
+    happy_start_session();
+    session_regenerate_id(true);
+    $_SESSION['uid'] = $userId;
+    $_SESSION['auth_fp'] = happy_session_fingerprint($passHash);
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+}
+
+/** Clears the session data and expires the session cookie. */
+function happy_end_session(): void
+{
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        return;
+    }
+    $_SESSION = [];
+    if (ini_get('session.use_cookies')) {
+        $p = session_get_cookie_params();
+        setcookie(session_name(), '', time() - 3600, $p['path'], $p['domain'], $p['secure'], $p['httponly']);
+    }
+    session_destroy();
 }
 
 function happy_csrf_token(): string

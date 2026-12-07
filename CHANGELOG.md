@@ -1,5 +1,14 @@
 # Governance and integration chronology — 19 November 2026
 
+## Acceptance review remediation (7 December 2026)
+
+- **STRATO PHP edition PRs #66 to #77 recorded** (events, insights, R4 partner tiers, R5 multi-city/API/PWA, fuzzy search); see PROJECT_STATUS.md.
+- **F1 fixed (High):** both editions revalidate the signed-in account on every request, so demotion, deletion and password changes apply to existing sessions. New tests in both editions.
+- **F5 fixed:** partner orders require verified ownership of the listing, at request and at activation.
+- **F4 fixed:** PHP catch-all logs a correlation id and exception without personal data.
+- **F2/F9 fixed:** PHP harness runs on Linux; new CI job `verify-strato-php`.
+- **Owner decisions:** R5 public API v1 accepted; R4 partner billing stays pending.
+
 ## R2 + R3 & STRATO Launch-Readiness Chronology (2 December 2026)
 
 - **PR #62 (`cbdf588`, tag `r1-rc3`):** Added 3-way filter preservation, Dutch OpenGraph metadata, expanded opt-in Almere seed to 34 venues across all stadsdelen, and synced release docs.
