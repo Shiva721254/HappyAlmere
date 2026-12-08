@@ -25,6 +25,16 @@
   var barEl = document.getElementById('typing-progress-bar');
   var resultEl = document.getElementById('typing-result');
   var announceEl = document.getElementById('typing-announce');
+  var badges = document.querySelectorAll('#typing-badges [data-wpm]');
+
+  // Kids corner: mark every badge whose words-per-minute goal was reached in this round.
+  function markBadges(wpm) {
+    for (var i = 0; i < badges.length; i++) {
+      var earned = wpm !== null && wpm >= parseInt(badges[i].getAttribute('data-wpm'), 10);
+      badges[i].classList.toggle('is-earned', earned);
+      badges[i].querySelector('.kid-badge-earned').hidden = !earned;
+    }
+  }
 
   var target = '';
   var spans = [];
@@ -113,6 +123,7 @@
     announceEl.textContent = '';
     renderText();
     updateStats();
+    markBadges(null);
   }
 
   function elapsedSeconds() {
@@ -251,6 +262,7 @@
       resultEl.appendChild(list);
     }
 
+    markBadges(wpm);
     resultEl.hidden = false;
     title.focus();
     announceEl.textContent = ui.announce.replace('{wpm}', wpm).replace('{acc}', acc).replace('{err}', mistakes);
