@@ -23,7 +23,7 @@ const publicPages = [
   ['/', 'nl'], ['/ontdek/kunstlinie-almere', 'nl'], ['/?q=strand', 'nl'],
   ['/agenda', 'nl'], ['/wijk/almere-poort', 'nl'], ['/gids/nieuw-in-almere', 'nl'], ['/over', 'nl'],
   ['/privacy', 'nl'], ['/ondernemers', 'nl'], ['/account/login', 'nl'], ['/account/register', 'nl'],
-  ['/', 'en'], ['/events', 'en'], ['/about', 'en'],
+  ['/', 'en'], ['/events', 'en'], ['/about', 'en'], ['/typen', 'nl'], ['/typing', 'en'],
 ];
 const adminPages = ['/admin/systeem', '/admin/plekken/nieuw', '/admin/agenda', '/admin/statistieken', '/admin/plekken', '/admin/moderatie', '/admin/partners', '/account', '/portal'];
 
@@ -61,6 +61,35 @@ async function audit(page, label) {
       if (!response || response.status() !== 200) { fail(`${lang} ${path}: HTTP ${response && response.status()}`); await context.close(); continue; }
       await audit(page, `${lang} ${path}`);
       await context.close();
+    }
+
+    // Typing practice works under the real CSP (no bypassCSP): the first-party script must run,
+    // live stats must update, and the browser must report no CSP violation.
+    {
+      const tctx = await browser.newContext();
+      const tpage = await tctx.newPage();
+      const cspErrors = [];
+      tpage.on('console', (m) => { if (/Content Security Policy|Refused to/i.test(m.text())) cspErrors.push(m.text()); });
+      await tpage.goto(origin('nl') + '/typen', { waitUntil: 'load' });
+      const visible = await tpage.isVisible('#typing-app');
+      if (visible) pass('Typing practice script runs under the page CSP (app visible)'); else fail('Typing practice app stays hidden: script blocked?');
+      if (visible) {
+        const first = await tpage.evaluate(() => document.getElementById('typing-text').textContent.slice(0, 10));
+        await tpage.click('#typing-input');
+        await tpage.keyboard.type(first.slice(0, 5) + '#');
+        await tpage.waitForTimeout(1500);
+        const stats = await tpage.evaluate(() => ({
+          ok: document.querySelectorAll('#typing-text .tc-ok').length,
+          bad: document.querySelectorAll('#typing-text .tc-bad').length,
+          errors: document.getElementById('typing-errors').textContent,
+          time: document.getElementById('typing-time').textContent,
+        }));
+        if (stats.ok === 5 && stats.bad === 1 && stats.errors === '1') pass('Typing practice marks correct and wrong characters and counts mistakes');
+        else fail(`Typing practice highlight/score wrong: ${JSON.stringify(stats)}`);
+        if (Number(stats.time) < 60) pass('Typing practice timer starts on the first key'); else fail(`Typing timer did not start (${stats.time})`);
+      }
+      if (cspErrors.length === 0) pass('No CSP violations on /typen'); else fail(`CSP violations on /typen: ${cspErrors.join(' | ')}`);
+      await tctx.close();
     }
 
     // Keyboard checks on the home page (WCAG 2.4.1 bypass blocks, 2.4.7 focus visible).

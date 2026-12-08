@@ -3,7 +3,9 @@ ServerSignature Off
 
 <IfModule mod_headers.c>
     Header always unset X-Powered-By
-    Header always set Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+    # The typing practice page (/typen, /typing) sends its own policy from PHP with script-src 'self';
+    # a second, stricter CSP header here would block its first-party script, so skip only that route.
+    Header always set Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'" "expr=%{THE_REQUEST} !~ m#^[A-Z]+ /(typen|typing)(-oefenen|-practice)?/?([? ]|$)#i"
     Header always set X-Content-Type-Options "nosniff"
     Header always set X-Frame-Options "DENY"
     Header always set Referrer-Policy "no-referrer"

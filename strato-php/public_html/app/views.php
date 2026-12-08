@@ -99,11 +99,17 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
                 <a href="<?= e(happy_route_path('guides')) ?>"><?= e(t('nav_guides')) ?></a>
                 <a href="<?= e(happy_route_path('events')) ?>"><?= e(t('nav_events')) ?></a>
                 <a href="<?= e(happy_route_path('about')) ?>"><?= e(t('footer_about')) ?></a>
+                <a href="<?= e(happy_route_path('typing')) ?>"><?= e(t('footer_typing')) ?></a>
                 <a href="<?= e(happy_route_path('business')) ?>"><?= e(t('footer_business')) ?></a>
                 <a href="/privacy"><?= e(t('footer_privacy')) ?></a>
             </div>
         </div>
     </footer>
+<?php foreach ((array) ($opts['scripts'] ?? []) as $scriptPath): ?>
+<?php if (is_string($scriptPath) && preg_match('#^/assets/js/[a-z0-9-]+\.js$#', $scriptPath) === 1): ?>
+    <script src="<?= e($scriptPath) ?>?v=<?= (int) (@filemtime(__DIR__ . '/..' . $scriptPath) ?: 1) ?>" defer></script>
+<?php endif; ?>
+<?php endforeach; ?>
 </body>
 </html>
     <?php
