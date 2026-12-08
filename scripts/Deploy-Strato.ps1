@@ -24,9 +24,6 @@ $rootFiles = @(
     (Join-Path $PublicDir 'favicon.svg')
 )
 $cssFile = Join-Path $PublicDir 'assets\css\site.css'
-$jsFiles = @(
-    (Join-Path $PublicDir 'assets\js\typing.js')
-)
 $appFiles = @(
     (Join-Path $PublicDir 'app\.htaccess'),
     (Join-Path $PublicDir 'app\bootstrap.php'),
@@ -39,7 +36,6 @@ $appFiles = @(
     (Join-Path $PublicDir 'app\repository.php'),
     (Join-Path $PublicDir 'app\mollie.php'),
     (Join-Path $PublicDir 'app\schema.php'),
-    (Join-Path $PublicDir 'app\typing.php'),
     (Join-Path $PublicDir 'app\views.php')
 )
 if ($IncludeConfig) {
@@ -57,12 +53,6 @@ if ($LASTEXITCODE -ne 0) { throw "scp root files failed ($LASTEXITCODE)" }
 Write-Host "Uploading CSS to ${SshTarget}:${RemoteDir}/assets/css/ ..." -ForegroundColor Cyan
 & scp $cssFile "${SshTarget}:${RemoteDir}/assets/css/"
 if ($LASTEXITCODE -ne 0) { throw "scp CSS failed ($LASTEXITCODE)" }
-
-Write-Host "Uploading JavaScript to ${SshTarget}:${RemoteDir}/assets/js/ ..." -ForegroundColor Cyan
-& ssh $SshTarget "mkdir -p '$RemoteDir/assets/js'"
-if ($LASTEXITCODE -ne 0) { throw "creating assets/js failed ($LASTEXITCODE)" }
-& scp @jsFiles "${SshTarget}:${RemoteDir}/assets/js/"
-if ($LASTEXITCODE -ne 0) { throw "scp JavaScript failed ($LASTEXITCODE)" }
 
 Write-Host "Uploading app modules to ${SshTarget}:${RemoteDir}/app/ ..." -ForegroundColor Cyan
 & scp @appFiles "${SshTarget}:${RemoteDir}/app/"
