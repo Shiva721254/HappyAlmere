@@ -209,6 +209,8 @@ function view_typing(): string
     <h1><?= e($s['title']) ?></h1>
     <p class="lead"><?= e($s['lead']) ?></p>
 
+    <div class="typing-layout">
+    <div class="typing-main">
     <noscript><p class="typing-noscript"><?= e($s['noscript']) ?></p></noscript>
 
     <div class="typing-app" id="typing-app" hidden>
@@ -254,6 +256,9 @@ function view_typing(): string
         <section class="typing-result" id="typing-result" hidden aria-labelledby="typing-result-title"></section>
         <p class="visually-hidden" id="typing-announce" role="status" aria-live="polite"></p>
     </div>
+    </div>
+<?= view_typing_kids_corner($isEn) ?>
+    </div>
 
     <h2><?= e($s['howTitle']) ?></h2>
     <div class="info-grid">
@@ -263,6 +268,148 @@ function view_typing(): string
     </div>
 </section>
 <script type="application/json" id="typing-data"><?= $json ?></script>
+    <?php
+    return (string) ob_get_clean();
+}
+
+/**
+ * Right-hand "Kids corner" column: finger guide for the home row, short tips, speed badges that the
+ * script marks as earned after a round, and a daily challenge. Pure HTML/CSS (no inline style, so it
+ * works under the strict CSP); stacks below the practice area on small screens.
+ */
+function view_typing_kids_corner(bool $isEn): string
+{
+    $k = $isEn ? [
+        'title' => "Kids' corner",
+        'intro' => 'New to typing? Start here!',
+        'fingersTitle' => 'Where do your fingers go?',
+        'fingersHelp' => 'Put your fingers on the middle row of letters, the home row. Every finger has its own key.',
+        'left' => 'Left hand',
+        'right' => 'Right hand',
+        'pinky' => 'little finger',
+        'ring' => 'ring finger',
+        'middle' => 'middle finger',
+        'index' => 'index finger',
+        'thumbs' => 'Both thumbs rest on the space bar.',
+        'bump' => 'Feel the little bumps on F and J? They help you find the home row without looking.',
+        'tipsTitle' => 'Super tips',
+        'tips' => [
+            'Look at the screen, not at your hands.',
+            'Go slowly first. Speed comes by itself.',
+            'After each word, go back to the home row.',
+            'Take a short break when your hands feel tired.',
+        ],
+        'badgesTitle' => 'Collect your badges',
+        'badgesHelp' => 'Finish a round to see which badges you earned.',
+        'earned' => 'earned',
+        'wpm' => 'words/min',
+        'badges' => [[10, 'Starter'], [20, 'Explorer'], [30, 'Speedy typist'], [40, 'Keyboard hero']],
+        'challengeTitle' => 'Daily challenge',
+        'challenge' => 'Practise 5 minutes a day, 5 days in a row. You will be surprised how much faster you get!',
+    ] : [
+        'title' => 'Kidshoek',
+        'intro' => 'Net begonnen met typen? Start hier!',
+        'fingersTitle' => 'Waar staan je vingers?',
+        'fingersHelp' => 'Leg je vingers op de middelste rij letters, de thuisrij. Elke vinger heeft een eigen toets.',
+        'left' => 'Linkerhand',
+        'right' => 'Rechterhand',
+        'pinky' => 'pink',
+        'ring' => 'ringvinger',
+        'middle' => 'middelvinger',
+        'index' => 'wijsvinger',
+        'thumbs' => 'Je duimen rusten allebei op de spatiebalk.',
+        'bump' => 'Voel je de bobbeltjes op de F en de J? Daarmee vind je de thuisrij zonder te kijken.',
+        'tipsTitle' => 'Supertips',
+        'tips' => [
+            'Kijk naar het scherm, niet naar je handen.',
+            'Eerst rustig. De snelheid komt vanzelf.',
+            'Ga na elk woord terug naar de thuisrij.',
+            'Even pauze als je handen moe worden.',
+        ],
+        'badgesTitle' => 'Verzamel je badges',
+        'badgesHelp' => 'Maak een ronde af en zie welke badges je hebt verdiend.',
+        'earned' => 'behaald',
+        'wpm' => 'woorden/min',
+        'badges' => [[10, 'Starter'], [20, 'Ontdekker'], [30, 'Snelle typer'], [40, 'Toetsenbordheld']],
+        'challengeTitle' => 'Daguitdaging',
+        'challenge' => 'Oefen 5 minuten per dag, 5 dagen achter elkaar. Je zult zien hoeveel sneller je wordt!',
+    ];
+
+    // Home row: key, finger class, finger name. F and J carry the tactile bump.
+    $leftKeys = [['A', 'pinky'], ['S', 'ring'], ['D', 'middle'], ['F', 'index']];
+    $rightKeys = [['J', 'index'], ['K', 'middle'], ['L', 'ring'], [';', 'pinky']];
+    $keyHtml = static function (array $keys) use ($k): string {
+        $out = '';
+        foreach ($keys as [$key, $finger]) {
+            $bump = ($key === 'F' || $key === 'J') ? ' kid-key-bump' : '';
+            $out .= '<li class="kid-key kid-' . $finger . $bump . '"><kbd>' . e($key) . '</kbd>'
+                . '<span class="visually-hidden">: ' . e($k[$finger]) . '</span></li>';
+        }
+        return $out;
+    };
+
+    $badgeIcons = [
+        10 => '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',
+        20 => '<circle cx="12" cy="12" r="8"/><path d="M15.5 8.5l-2 5-5 2 2-5z" class="kid-icon-cut"/>',
+        30 => '<path d="M13 2L5 13.5h5.5L9.5 22 19 9.5h-5.8z"/>',
+        40 => '<path d="M4 8l4 3.5L12 5l4 6.5L20 8l-1.6 10H5.6z"/>',
+    ];
+
+    ob_start();
+    ?>
+<aside class="typing-kids" aria-labelledby="kids-title">
+    <div class="kids-head">
+        <svg class="kids-head-icon" viewBox="0 0 48 32" aria-hidden="true" focusable="false"><rect x="1.5" y="1.5" width="45" height="29" rx="5"/><path d="M8 9h4M16 9h4M24 9h4M32 9h4M10 16h4M18 16h4M26 16h4M34 16h4M14 23h20"/></svg>
+        <div>
+            <h2 id="kids-title"><?= e($k['title']) ?></h2>
+            <p><?= e($k['intro']) ?></p>
+        </div>
+    </div>
+
+    <section class="kids-block" aria-labelledby="kids-fingers">
+        <h3 id="kids-fingers"><?= e($k['fingersTitle']) ?></h3>
+        <p><?= e($k['fingersHelp']) ?></p>
+        <div class="kid-hands">
+            <div><p class="kid-hand"><?= e($k['left']) ?></p><ul class="kid-row"><?= $keyHtml($leftKeys) ?></ul></div>
+            <div><p class="kid-hand"><?= e($k['right']) ?></p><ul class="kid-row"><?= $keyHtml($rightKeys) ?></ul></div>
+        </div>
+        <ul class="kid-legend" aria-hidden="true">
+            <li class="kid-pinky"><?= e($k['pinky']) ?></li>
+            <li class="kid-ring"><?= e($k['ring']) ?></li>
+            <li class="kid-middle"><?= e($k['middle']) ?></li>
+            <li class="kid-index"><?= e($k['index']) ?></li>
+        </ul>
+        <p class="kid-note"><?= e($k['thumbs']) ?> <?= e($k['bump']) ?></p>
+    </section>
+
+    <section class="kids-block" aria-labelledby="kids-tips">
+        <h3 id="kids-tips"><?= e($k['tipsTitle']) ?></h3>
+        <ul class="kid-tips">
+            <?php foreach ($k['tips'] as $tip): ?>
+            <li><?= e($tip) ?></li>
+            <?php endforeach; ?>
+        </ul>
+    </section>
+
+    <section class="kids-block" aria-labelledby="kids-badges">
+        <h3 id="kids-badges"><?= e($k['badgesTitle']) ?></h3>
+        <p><?= e($k['badgesHelp']) ?></p>
+        <ul class="kid-badges" id="typing-badges">
+            <?php foreach ($k['badges'] as [$min, $name]): ?>
+            <li class="kid-badge" data-wpm="<?= (int) $min ?>">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><?= $badgeIcons[$min] ?></svg>
+                <span class="kid-badge-name"><?= e($name) ?></span>
+                <span class="kid-badge-goal"><?= (int) $min ?>+ <?= e($k['wpm']) ?><span class="kid-badge-earned" hidden> &middot; <?= e($k['earned']) ?></span></span>
+            </li>
+            <?php endforeach; ?>
+        </ul>
+    </section>
+
+    <section class="kids-block kids-challenge" aria-labelledby="kids-challenge">
+        <h3 id="kids-challenge"><?= e($k['challengeTitle']) ?></h3>
+        <p><?= e($k['challenge']) ?></p>
+    </section>
+</aside>
     <?php
     return (string) ob_get_clean();
 }

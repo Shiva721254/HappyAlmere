@@ -88,6 +88,15 @@ async function audit(page, label) {
         else fail(`Typing practice highlight/score wrong: ${JSON.stringify(stats)}`);
         if (Number(stats.time) < 60) pass('Typing practice timer starts on the first key'); else fail(`Typing timer did not start (${stats.time})`);
       }
+      if (visible) {
+        await tpage.evaluate(() => { document.querySelector('input[name="duration"][value="30"]').click(); });
+        const text = await tpage.evaluate(() => document.getElementById('typing-text').textContent);
+        await tpage.click('#typing-input');
+        await tpage.keyboard.type(text.slice(0, 60), { delay: 20 });
+        await tpage.waitForTimeout(31000);
+        const earned = await tpage.$$eval('#typing-badges .is-earned', (a) => a.length);
+        if (earned >= 1) pass(`Kids corner marks earned speed badges after a round (${earned})`); else fail('Kids corner did not mark any badge after a fast round');
+      }
       if (cspErrors.length === 0) pass('No CSP violations on /typen'); else fail(`CSP violations on /typen: ${cspErrors.join(' | ')}`);
       await tctx.close();
     }

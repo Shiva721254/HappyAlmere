@@ -1264,8 +1264,27 @@ nav a.nav-lang:hover {
     border: 0;
 }
 
-.typing-page {
-    max-width: 900px;
+.typing-page .lead {
+    max-width: 70ch;
+}
+
+/* Practice area left, kids corner right; stacked below 960px */
+.typing-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
+    gap: 1.5rem;
+    align-items: start;
+    margin-bottom: 1.5rem;
+}
+
+.typing-layout .typing-app {
+    margin-bottom: 0;
+}
+
+@media (max-width: 960px) {
+    .typing-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 .typing-page h1 {
@@ -1550,4 +1569,245 @@ nav a.nav-lang:hover {
 /* The result heading receives focus from the script so screen readers land on it; it is not a control. */
 .typing-result h2:focus {
     outline: none;
+}
+
+/* Kids corner (right column on /typen): HappyAlmere yellow so it stands out, ink text for contrast */
+.typing-kids {
+    --pinky: #d6336c;
+    --ring: #2f6fb3;
+    --middle: #12664f;
+    --index: #c25e00;
+    background: var(--yellow);
+    color: var(--ink);
+    border-radius: 1.1rem;
+    padding: 1.2rem 1.2rem 1.3rem;
+    box-shadow: var(--shadow-md);
+    border: 2px solid #ebc04f;
+}
+
+.typing-kids h2 {
+    margin: 0;
+    font-size: 1.35rem;
+    line-height: 1.2;
+}
+
+.typing-kids h3 {
+    margin: 0 0 0.35rem;
+    font-size: 1.02rem;
+}
+
+.typing-kids p {
+    margin: 0 0 0.5rem;
+    font-size: 0.93rem;
+}
+
+.kids-head {
+    display: flex;
+    gap: 0.8rem;
+    align-items: center;
+    margin-bottom: 0.9rem;
+}
+
+.kids-head p {
+    margin: 0.15rem 0 0;
+    font-weight: 650;
+}
+
+.kids-head-icon {
+    flex: none;
+    width: 3.2rem;
+    height: auto;
+    fill: var(--surface);
+    stroke: var(--ink);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+}
+
+.kids-block {
+    background: rgba(255, 255, 255, 0.72);
+    border-radius: 0.85rem;
+    padding: 0.85rem 0.9rem;
+    margin-top: 0.75rem;
+}
+
+.kid-hands {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+    margin: 0.5rem 0 0.6rem;
+}
+
+.typing-kids .kid-hand {
+    margin: 0 0 0.25rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--muted);
+}
+
+.kid-row {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    gap: 0.25rem;
+}
+
+.kid-key {
+    flex: 1 1 0;
+}
+
+.kid-key kbd {
+    display: block;
+    position: relative;
+    text-align: center;
+    font: 800 1rem/2.1 ui-monospace, Menlo, Consolas, monospace;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-bottom: 5px solid var(--finger, var(--line));
+    border-radius: 0.4rem;
+}
+
+.kid-key-bump kbd::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 0.2rem;
+    width: 0.7rem;
+    height: 2px;
+    margin-left: -0.35rem;
+    background: var(--ink);
+    border-radius: 2px;
+}
+
+.kid-pinky { --finger: var(--pinky); }
+.kid-ring { --finger: var(--ring); }
+.kid-middle { --finger: var(--middle); }
+.kid-index { --finger: var(--index); }
+
+.kid-legend {
+    list-style: none;
+    margin: 0 0 0.5rem;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    font-size: 0.82rem;
+    font-weight: 650;
+}
+
+.kid-legend li::before {
+    content: "";
+    display: inline-block;
+    width: 0.7rem;
+    height: 0.7rem;
+    margin-right: 0.3rem;
+    border-radius: 50%;
+    background: var(--finger);
+    vertical-align: -0.05rem;
+}
+
+.typing-kids .kid-note {
+    margin: 0;
+    font-size: 0.86rem;
+}
+
+.kid-tips {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.4rem;
+    font-size: 0.93rem;
+}
+
+.kid-tips li {
+    position: relative;
+    padding-left: 1.6rem;
+}
+
+.kid-tips li::before {
+    content: "";
+    position: absolute;
+    left: 0.15rem;
+    top: 0.3rem;
+    width: 0.55rem;
+    height: 0.9rem;
+    border: solid var(--green);
+    border-width: 0 3px 3px 0;
+    transform: rotate(45deg);
+}
+
+.kid-badges {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+    gap: 0.45rem;
+}
+
+.kid-badge {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 0.45rem;
+    align-items: center;
+    background: var(--surface);
+    border: 1px dashed #c9b26a;
+    border-radius: 0.7rem;
+    padding: 0.45rem 0.55rem;
+}
+
+.kid-badge svg {
+    grid-row: span 2;
+    width: 1.6rem;
+    height: 1.6rem;
+    fill: var(--line);
+}
+
+.kid-badge .kid-icon-cut {
+    fill: var(--surface);
+}
+
+.kid-badge-name {
+    font-weight: 800;
+    font-size: 0.88rem;
+    line-height: 1.2;
+}
+
+.kid-badge-goal,
+.kid-badge-earned {
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+.kid-badge.is-earned {
+    background: var(--ink);
+    border: 1px solid var(--ink);
+    color: var(--surface);
+}
+
+.kid-badge.is-earned svg {
+    fill: var(--yellow);
+}
+
+.kid-badge.is-earned .kid-icon-cut {
+    fill: var(--ink);
+}
+
+.kid-badge.is-earned .kid-badge-goal,
+.kid-badge.is-earned .kid-badge-earned {
+    color: #e4efe9;
+}
+
+.kid-badge-earned {
+    font-weight: 700;
+}
+
+.kids-challenge {
+    background: var(--ink);
+    color: var(--surface);
+}
+
+.typing-kids .kids-challenge p {
+    margin: 0;
 }
