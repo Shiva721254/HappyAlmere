@@ -44,6 +44,19 @@ try {
 if ($LASTEXITCODE -ne 0) {
     throw "SSH backup command failed with exit code $LASTEXITCODE"
 }
+# STRATO's shell php is php-cgi, which prints HTTP headers (X-Powered-By, Content-type) before the
+# script output. Keep only the dump itself, so the saved file restores cleanly.
+$sqlContent = @($sqlContent)
+$dumpStart = -1
+for ($i = 0; $i -lt $sqlContent.Count; $i++) {
+    if ($sqlContent[$i] -match '^-- HappyAlmere database backup') { $dumpStart = $i; break }
+}
+if ($dumpStart -lt 0) {
+    throw "Backup stream has no dump header. Nothing was saved; run the backup again."
+}
+if ($dumpStart -gt 0) {
+    $sqlContent = $sqlContent[$dumpStart..($sqlContent.Count - 1)]
+}
 $lastLine = @($sqlContent)[-1]
 if ($lastLine -notmatch '^-- HappyAlmere backup complete: (\d+) tables, (\d+) rows$') {
     throw "Backup stream is incomplete (no completion marker). Nothing was saved; run the backup again."

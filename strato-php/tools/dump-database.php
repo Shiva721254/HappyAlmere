@@ -11,7 +11,9 @@
  */
 declare(strict_types=1);
 
-if (PHP_SAPI !== 'cli') {
+// STRATO's shell `php` is the cgi-fcgi SAPI, not cli, so the SAPI name alone cannot tell a shell
+// run from a web request. A web request always carries REQUEST_METHOD; a shell run never does.
+if (PHP_SAPI !== 'cli' && isset($_SERVER['REQUEST_METHOD'])) {
     http_response_code(404);
     exit;
 }
