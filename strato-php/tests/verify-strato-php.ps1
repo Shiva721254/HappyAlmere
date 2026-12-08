@@ -210,6 +210,10 @@ Assert-True ($jsRaw -match '(?im)^Content-Type:\s*(text|application)/javascript'
 $homeCsp = (& $Curl -sS -I "$BaseUrl/") -join "`n"
 Assert-True (-not ($homeCsp -match 'script-src')) "Other pages keep the zero-JS CSP (no script-src on /)"
 Assert-True ($homeHtml -match 'href="/typen"') "Footer links to typing practice"
+Assert-True ($homeHtml -match '<aside class="home-typing-card" aria-labelledby="home-typing-title">') "Home hero shows the yellow typing practice card"
+Assert-True ($homeHtml -match 'class="home-typing-cta" href="/typen"') "Home typing card links to /typen"
+$homeEnHtml = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/") -join "`n"
+Assert-True ($homeEnHtml -match 'class="home-typing-cta" href="/typing"') "English home typing card links to /typing"
 Assert-True ($sitemap -match '<loc>http://localhost:8089/typen</loc>') "sitemap.xml lists /typen"
 
 # 3b. Unified Bilingual Multi-Host (happyalmere.nl [NL] + happyalmere.com [EN]) & hreflang

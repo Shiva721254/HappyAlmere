@@ -180,7 +180,8 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
     ob_start();
     ?>
 <section class="hero">
-    <div class="wrap hero-inner">
+    <div class="wrap hero-inner hero-grid">
+    <div class="hero-main">
         <p class="eyebrow"><?= e(t('hero_eyebrow')) ?></p>
         <h1><?= e(t('hero_h1_line1')) ?><br><?= e(t('hero_h1_line2')) ?></h1>
         <p class="hero-lead"><?= e(t('hero_lead')) ?></p>
@@ -205,6 +206,8 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
                 <a href="/?q=<?= rawurlencode($term) ?>"><?= e($term) ?></a>
             <?php endforeach; ?>
         </div>
+    </div>
+<?= view_home_typing_card() ?>
     </div>
 </section>
 

@@ -413,3 +413,40 @@ function view_typing_kids_corner(bool $isEn): string
     <?php
     return (string) ob_get_clean();
 }
+
+/**
+ * Yellow promo card on the right of the homepage hero: makes the typing practice easy to find.
+ * Plain link, no script; stacks below the search on small screens.
+ */
+function view_home_typing_card(): string
+{
+    $isEn = happy_is_en();
+    $c = $isEn ? [
+        'label' => 'New for kids',
+        'title' => 'Typing practice',
+        'text' => 'Learn to type faster with fun texts about Almere. See your speed live and collect badges. Free, no account needed.',
+        'cta' => 'Start typing',
+    ] : [
+        'label' => 'Nieuw voor kids',
+        'title' => 'Typen oefenen',
+        'text' => 'Leer sneller typen met leuke teksten over Almere. Zie direct je snelheid en verzamel badges. Gratis en zonder account.',
+        'cta' => 'Begin met typen',
+    ];
+    $keys = [['A', 'pinky'], ['S', 'ring'], ['D', 'middle'], ['F', 'index'], ['J', 'index'], ['K', 'middle'], ['L', 'ring'], [';', 'pinky']];
+
+    ob_start();
+    ?>
+<aside class="home-typing-card" aria-labelledby="home-typing-title">
+    <p class="home-typing-label"><?= e($c['label']) ?></p>
+    <h2 id="home-typing-title"><?= e($c['title']) ?></h2>
+    <ul class="home-typing-keys" aria-hidden="true">
+        <?php foreach ($keys as [$key, $finger]): ?>
+        <li class="kid-<?= e($finger) ?>"><?= e($key) ?></li>
+        <?php endforeach; ?>
+    </ul>
+    <p><?= e($c['text']) ?></p>
+    <a class="home-typing-cta" href="<?= e(happy_route_path('typing')) ?>"><?= e($c['cta']) ?> <span aria-hidden="true">&rarr;</span></a>
+</aside>
+    <?php
+    return (string) ob_get_clean();
+}

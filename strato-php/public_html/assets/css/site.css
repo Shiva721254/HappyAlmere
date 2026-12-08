@@ -1811,3 +1811,90 @@ nav a.nav-lang:hover {
 .typing-kids .kids-challenge p {
     margin: 0;
 }
+
+/* Homepage hero: search left, yellow typing practice card right (stacks below 960px) */
+.hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.75rem;
+    align-items: center;
+}
+
+@media (min-width: 961px) {
+    .hero-grid {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
+        gap: 2.5rem;
+    }
+}
+
+.home-typing-card {
+    --pinky: #d6336c;
+    --ring: #2f6fb3;
+    --middle: #12664f;
+    --index: #c25e00;
+    background: var(--yellow);
+    color: var(--ink);
+    border: 2px solid #ebc04f;
+    border-radius: 1.1rem;
+    padding: 1.25rem 1.3rem 1.35rem;
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.22);
+}
+
+.home-typing-label {
+    display: inline-block;
+    margin: 0 0 0.5rem;
+    padding: 0.15rem 0.6rem;
+    border-radius: 999px;
+    background: var(--ink);
+    color: var(--yellow);
+    font-size: 0.78rem;
+    font-weight: 750;
+}
+
+.home-typing-card h2 {
+    margin: 0 0 0.7rem;
+    font-size: clamp(1.4rem, 3vw, 1.75rem);
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+}
+
+.home-typing-card p {
+    margin: 0 0 1rem;
+    font-size: 0.95rem;
+}
+
+.home-typing-keys {
+    list-style: none;
+    margin: 0 0 0.85rem;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 0.25rem;
+}
+
+.home-typing-keys li {
+    background: var(--surface);
+    border: 1px solid #e3c35f;
+    border-bottom: 4px solid var(--finger);
+    border-radius: 0.35rem;
+    text-align: center;
+    font: 800 0.95rem/2 ui-monospace, Menlo, Consolas, monospace;
+}
+
+.home-typing-keys li:nth-child(4) {
+    margin-right: 0.35rem;
+}
+
+.home-typing-cta {
+    display: inline-block;
+    background: var(--ink);
+    color: var(--surface);
+    font-weight: 750;
+    text-decoration: none;
+    padding: 0.75rem 1.2rem;
+    border-radius: 0.65rem;
+}
+
+.home-typing-cta:hover {
+    background: var(--green);
+}
