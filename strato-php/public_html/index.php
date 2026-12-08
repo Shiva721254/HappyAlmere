@@ -14,6 +14,7 @@ require_once __DIR__ . '/app/presentation.php';
 require_once __DIR__ . '/app/repository.php';
 require_once __DIR__ . '/app/schema.php';
 require_once __DIR__ . '/app/mollie.php';
+require_once __DIR__ . '/app/typing.php';
 require_once __DIR__ . '/app/views.php';
 
 $cfg = happy_load_config();
@@ -156,7 +157,7 @@ try {
             }
             echo "</url>\n";
         };
-        foreach (['home', 'guides', 'events', 'about', 'business', 'privacy'] as $staticKey) {
+        foreach (['home', 'guides', 'events', 'about', 'business', 'privacy', 'typing'] as $staticKey) {
             $emitUrl($staticKey);
         }
         foreach (happy_guide_catalog() as $guide) {
@@ -622,6 +623,20 @@ try {
                 : 'Privacy- en correctiebeleid van HappyAlmere: geen trackingcookies, volledige AVG-transparantie en gratis correcties of verwijdering.',
             'canonical_path' => '/privacy',
             'route_key' => 'privacy',
+        ]);
+        exit;
+    }
+
+    // 6b. Typing practice for young people (the only route that runs a script: first-party, script-src 'self')
+    if (in_array(strtolower($path), happy_typing_paths(), true) && ($method === 'GET' || $method === 'HEAD')) {
+        happy_send_typing_csp();
+        render_layout(t('footer_typing'), view_typing(), [
+            'description' => happy_is_en()
+                ? 'Free typing practice for young people in Almere: type a text, see your words per minute and accuracy live, in English or Dutch. No account, nothing stored.'
+                : 'Gratis typen oefenen voor jongeren in Almere: typ een tekst over en zie direct je woorden per minuut en nauwkeurigheid. In het Nederlands of Engels, zonder account.',
+            'canonical_path' => happy_route_path('typing'),
+            'route_key' => 'typing',
+            'scripts' => ['/assets/js/typing.js'],
         ]);
         exit;
     }

@@ -187,6 +187,28 @@ Assert-True ($sitemap -match '<loc>http://localhost:8089/ontdek/almeerderstrand<
 Assert-True ($sitemap -match 'xmlns:xhtml="http://www\.w3\.org/1999/xhtml"') "sitemap.xml declares xhtml namespace"
 Assert-True ($sitemap -match 'hreflang="en" href="https://happyalmere\.com/ontdek/almeerderstrand"') "sitemap.xml includes EN hreflang alternate"
 
+# 3a. Typing practice (/typen, /typing): the only page with a script, first-party only
+$typingRaw = (& $Curl -sS -i "$BaseUrl/typen") -join "`n"
+Assert-True ($typingRaw -match 'HTTP/1\.[01] 200') "/typen returns 200"
+$typingCsp = @([regex]::Matches($typingRaw, '(?im)^Content-Security-Policy:.*$'))
+Assert-True ($typingCsp.Count -eq 1) "/typen sends exactly one CSP header (the .htaccess copy is skipped for this route)"
+Assert-True ($typingCsp[0].Value -match "script-src 'self';") "/typen CSP allows first-party scripts only (script-src 'self')"
+Assert-True (-not ($typingCsp[0].Value -match 'unsafe-inline|unsafe-eval|https?:')) "/typen CSP has no unsafe-inline, unsafe-eval or external hosts"
+Assert-True (-not ($typingRaw -match '(?im)^Set-Cookie:')) "/typen sets zero cookies"
+Assert-True ($typingRaw -match '<script src="/assets/js/typing\.js\?v=\d+" defer></script>') "/typen loads /assets/js/typing.js"
+Assert-True ($typingRaw -match '<script type="application/json" id="typing-data">') "/typen embeds practice texts as a JSON data block"
+Assert-True (([regex]::Matches($typingRaw, '<script(?![^>]*(src="/assets/js/|type="application/json"))')).Count -eq 0) "/typen has no inline executable script"
+Assert-True ($typingRaw -match 'Typen oefenen') "/typen renders the Dutch title"
+$typingEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/typing") -join "`n"
+Assert-True ($typingEn -match 'Typing practice') "/typing renders the English title on happyalmere.com"
+$jsRaw = (& $Curl -sS -i "$BaseUrl/assets/js/typing.js") -join "`n"
+Assert-True ($jsRaw -match 'HTTP/1\.[01] 200') "/assets/js/typing.js is served"
+Assert-True ($jsRaw -match '(?im)^Content-Type:\s*(text|application)/javascript') "/assets/js/typing.js has a JavaScript MIME type (nosniff)"
+$homeCsp = (& $Curl -sS -I "$BaseUrl/") -join "`n"
+Assert-True (-not ($homeCsp -match 'script-src')) "Other pages keep the zero-JS CSP (no script-src on /)"
+Assert-True ($homeHtml -match 'href="/typen"') "Footer links to typing practice"
+Assert-True ($sitemap -match '<loc>http://localhost:8089/typen</loc>') "sitemap.xml lists /typen"
+
 # 3b. Unified Bilingual Multi-Host (happyalmere.nl [NL] + happyalmere.com [EN]) & hreflang
 $nlHostHtml = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/") -join "`n"
 Assert-True ($nlHostHtml -match '<html lang="nl">') "happyalmere.nl renders lang=nl"
