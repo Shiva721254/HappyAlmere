@@ -413,9 +413,37 @@ try {
         ];
 
         $districts = repo_list_districts($pdo);
-        $items = repo_search_entries($pdo, $category, $district, $query, $flags);
+        $hasNarrowingFilter = ($category !== null) || ($district !== null) || in_array(true, $flags, true);
+        // With a filter active, try the exact search first and leave the typo-tolerant search for
+        // last: otherwise a loose typo match inside the filter wins over an exact match elsewhere.
+        $items = repo_search_entries($pdo, $category, $district, $query, $flags, !$hasNarrowingFilter);
 
-        render_layout(t('home_title'), view_home($items, $districts, $category, $district, $query, $flags), [
+        // A category, district or practical filter stays active when the visitor types a new
+        // search term (the form carries category/district along as hidden fields). Searching
+        // "bowling" while "Almere Stad" was still selected used to show "0 plekken", although
+        // Almere Buiten has a bowling centre. If the filtered search finds nothing, search the
+        // whole city instead and tell the visitor which filters were dropped.
+        $widenedFrom = null;
+        if (count($items) === 0 && $query !== null && $hasNarrowingFilter) {
+            $cityWide = repo_search_entries($pdo, null, null, $query, [], false);
+            if (count($cityWide) === 0) {
+                // Nothing exact anywhere: fall back to the typo-tolerant search inside the filter,
+                // then city-wide.
+                $items = repo_search_entries($pdo, $category, $district, $query, $flags);
+                if (count($items) === 0) {
+                    $cityWide = repo_search_entries($pdo, null, null, $query, []);
+                }
+            }
+            if (count($items) === 0 && count($cityWide) > 0) {
+                $widenedFrom = ['category' => $category, 'district' => $district, 'flags' => $flags];
+                $items = $cityWide;
+                $category = null;
+                $district = null;
+                $flags = ['free' => false, 'family' => false, 'accessible' => false];
+            }
+        }
+
+        render_layout(t('home_title'), view_home($items, $districts, $category, $district, $query, $flags, $widenedFrom), [
             'canonical_path' => '/',
             'route_key' => 'home',
         ]);

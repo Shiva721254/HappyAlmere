@@ -1,5 +1,11 @@
 # Governance and integration chronology — 19 November 2026
 
+## Search: filters no longer hide results, second bowling venue (10 December 2026)
+
+- Home search: when a category, district or practical filter is still selected and the search term finds nothing inside it, the search widens to the whole city and says which filter it dropped (before: "0 plekken" for "bowling" with "Almere Stad" selected).
+- Typo-tolerant fallback: two-letter edits only from 8 letters, so "bowling" no longer matches "boating" (Havenkom); exact matches elsewhere beat loose typo matches inside a filter.
+- New SQL `13_add_almere_underground.sql`: Almere Underground (Schippergarage 7, bowling, laser game, VR) added to Almere Stad; 7 new search checks in `verify-strato-php.ps1`.
+
 ## Release-gate groundwork G10, G13, G14, G06/G07 (7 December 2026)
 
 - G10: backup dumper moved to `strato-php/tools/dump-database.php`, dumps every table (no fixed list), consistent snapshot, completion marker; CI proves backup -> restore -> identical tables; `scripts/Test-StratoBackup.ps1` restore drill.

@@ -102,7 +102,7 @@ Assert-True ($wwwRaw -match 'HTTP/1\.[01] 301') "www.happyalmere.nl redirects wi
 Assert-True ($wwwRaw -match 'Location:\s*https://happyalmere\.nl/ontdek/kunstlinie-almere') "www 301 preserves path to apex https://happyalmere.nl"
 
 $homeHtml = (& $Curl -sS "$BaseUrl/") -join "`n"
-Assert-True ($homeHtml -match '100 plekken') "Home renders all 100 Almere spots"
+Assert-True ($homeHtml -match '101 plekken') "Home renders all 101 Almere spots"
 Assert-True ($homeHtml -match 'Poppodium De Meester') "Home includes expanded Almere Stad spot (Poppodium De Meester)"
 Assert-True ($homeHtml -match 'Burgerboerderij Oosterwold') "Home includes expanded Almere Oosterwold spot (Burgerboerderij)"
 Assert-True ($homeHtml -match 'Klimbos Fun Forest Almere') "Home includes 100-spot expansion venue (Klimbos Fun Forest)"
@@ -165,6 +165,24 @@ $searchHtml = (& $Curl -sS "$BaseUrl/?q=wandelen") -join "`n"
 Assert-True ($searchHtml -match 'Stadslandgoed De Kemphaan') "Search ?q=wandelen finds Kemphaan"
 Assert-True ($searchHtml -match '<link rel="canonical" href="http://localhost:8089/">') "Filtered search canonicalizes to / (prevents duplicate crawl traps)"
 
+# Search must not be silently narrowed by a filter that is still selected (10 Dec 2026 bug:
+# "bowling" with "Almere Haven" still selected showed 0 spots, although Almere has two bowling venues).
+$bowlingHtml = (& $Curl -sS "$BaseUrl/?q=bowling") -join "`n"
+Assert-True ($bowlingHtml -match 'Bowling Almere' -and $bowlingHtml -match 'Almere Underground') "Search ?q=bowling finds Bowling Almere and Almere Underground"
+Assert-True (-not ($bowlingHtml -match 'href="/ontdek/havenkom-almere-haven"')) "Typo tolerance does not turn 'bowling' into 'boating' (Havenkom marina)"
+$bowlenHtml = (& $Curl -sS "$BaseUrl/?q=bowlen") -join "`n"
+Assert-True ($bowlenHtml -match 'Bowling Almere' -and $bowlenHtml -match 'Almere Underground') "Dutch verb ?q=bowlen finds both bowling venues"
+$widenHtml = (& $Curl -sS "$BaseUrl/?district=Almere+Haven&q=bowling") -join "`n"
+Assert-True ($widenHtml -match 'search-widened' -and $widenHtml -match 'Bowling Almere') "Search with a district that has no match widens to the whole city and says so"
+$widenCatHtml = (& $Curl -sS "$BaseUrl/?category=eten&free=1&q=bowling") -join "`n"
+Assert-True ($widenCatHtml -match 'search-widened' -and $widenCatHtml -match 'Almere Underground') "Search with category + practical filter that has no match widens to the whole city"
+$narrowHtml = (& $Curl -sS "$BaseUrl/?district=Almere+Buiten&q=bowling") -join "`n"
+Assert-True ($narrowHtml -match 'Bowling Almere' -and -not ($narrowHtml -match 'search-widened') -and -not ($narrowHtml -match 'Almere Underground')) "Search with a district that has a match stays inside that district"
+$noneHtml = (& $Curl -sS "$BaseUrl/?district=Almere+Haven&q=qqzzxxyy") -join "`n"
+Assert-True (-not ($noneHtml -match 'search-widened') -and $noneHtml -match 'empty-state') "Search with no city-wide match still shows the empty state"
+$enWidenHtml = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/?district=Almere+Haven&q=bowling") -join "`n"
+Assert-True ($enWidenHtml -match 'showing results from all of Almere') "English widened search explains it in English"
+
 $loginHtml = (& $Curl -sS "$BaseUrl/account/login") -join "`n"
 Assert-True (-not ($loginHtml -match '<link rel="canonical"')) "Private /account/login omits public canonical tag"
 
@@ -201,7 +219,7 @@ Assert-True ($enHealth -match '"locale":"en"') "happyalmere.com /healthz reports
 $enHostHtml = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/") -join "`n"
 Assert-True ($enHostHtml -match '<html lang="en">') "happyalmere.com renders lang=en"
 Assert-True ($enHostHtml -match 'Get more out of') "happyalmere.com renders English hero copy"
-Assert-True ($enHostHtml -match '100 spots') "happyalmere.com renders 100 English spots"
+Assert-True ($enHostHtml -match '101 spots') "happyalmere.com renders 101 English spots"
 Assert-True ($enHostHtml -match 'International School Almere') "happyalmere.com includes International School Almere"
 Assert-True ($enHostHtml -match '<link rel="canonical" href="https://happyalmere\.com/">') "happyalmere.com canonical points to .com"
 Assert-True ($enHostHtml -match '<link rel="alternate" hreflang="nl" href="https://happyalmere\.nl/">') "happyalmere.com declares NL hreflang"
@@ -302,7 +320,7 @@ Assert-True ($apiMetaRaw -match 'HTTP/1\.[01] 200') "/api/v1/meta returns 200"
 Assert-True ($apiMetaRaw -match 'Access-Control-Allow-Origin:\s*\*') "/api/v1/meta sends public CORS header"
 Assert-True (-not ($apiMetaRaw -match '(?im)^Set-Cookie:')) "/api/v1/meta sets ZERO cookies"
 Assert-True ($apiMetaRaw -match '"slug":"almere"') "/api/v1/meta exposes multi-city slug=almere"
-Assert-True ($apiMetaRaw -match '"spots":100') "/api/v1/meta reports 100 spots"
+Assert-True ($apiMetaRaw -match '"spots":101') "/api/v1/meta reports 101 spots"
 
 $apiSpotsEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/api/v1/spots?free=1&district=Almere+Poort") -join "`n"
 Assert-True ($apiSpotsEn -match 'Almeerderstrand City Beach') "/api/v1/spots filters cleanly in English"
@@ -704,7 +722,7 @@ try {
 
     # 9. Schema version ledger and safe re-run of every SQL script (upgrade path on populated data)
     $sysHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join "`n"
-    Assert-True ($sysHtml -match 'Alle 12 databasescripts zijn toegepast') "/admin/systeem reports all 12 SQL scripts applied"
+    Assert-True ($sysHtml -match 'Alle 13 databasescripts zijn toegepast') "/admin/systeem reports all 13 SQL scripts applied"
     $sysUserCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/systeem"
     Assert-True ($sysUserCode -eq '403' -or $sysUserCode -eq '302') "Non-admin cannot open /admin/systeem"
     $spotsBefore = Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries"
@@ -713,7 +731,7 @@ try {
     & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb `
         sh -c 'for f in /docker-entrypoint-initdb.d/*.sql; do mariadb -uroot happyalmere < "$f" || exit 1; done'
     Assert-True ($LASTEXITCODE -eq 0) "All SQL scripts re-run cleanly on the populated database"
-    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '12') "schema_migrations holds exactly 12 versions after re-run"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '13') "schema_migrations holds exactly 13 versions after re-run"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries").Trim() -eq $spotsBefore.Trim()) "Re-run keeps every listing (no duplicates, no loss)"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM users").Trim() -eq $usersBefore.Trim()) "Re-run keeps every user account"
 

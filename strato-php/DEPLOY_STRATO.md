@@ -65,6 +65,8 @@ Connect to `sftp://ssh.strato.de` (port `22`) with FileZilla/WinSCP (enable **Fo
 ## Step 5a — Check the Database Version (`/admin/systeem`)
 Every script in `strato-php/sql/` records itself in the table `schema_migrations` when it runs. After each deploy, sign in as admin and open `https://happyalmere.nl/admin/systeem`: it lists which scripts are applied and which are missing. On a database created before 7 December 2026 the table does not exist yet: re-run all scripts once in phpMyAdmin, in number order (they are all safe to re-run and keep existing data). Online Mollie payments stay switched off until `12_mollie_partner_payments.sql` is recorded.
 
+`13_add_almere_underground.sql` (10 December 2026) only adds one listing, the bowling and entertainment centre Almere Underground, so that a search for "bowling" finds both bowling venues in Almere. Run it in phpMyAdmin after the deploy; it is safe to re-run.
+
 ## Step 5b — Optional: Online Partner Payments via Mollie (R4)
 1. In STRATO phpMyAdmin, run `strato-php/sql/12_mollie_partner_payments.sql` (safe to re-run).
 2. In the Mollie dashboard (my.mollie.com), enable iDEAL and copy the **test** API key (`test_...`).

@@ -147,8 +147,22 @@ function render_card_html(array $item): string
     return (string) ob_get_clean();
 }
 
-function view_home(array $items, array $districts, ?string $category, ?string $district, ?string $query, array $flags = []): string
+function view_home(array $items, array $districts, ?string $category, ?string $district, ?string $query, array $flags = [], ?array $widenedFrom = null): string
 {
+    $widenedLabels = [];
+    if ($widenedFrom !== null) {
+        if (!empty($widenedFrom['category'])) {
+            $widenedLabels[] = happy_category_display_name((string) $widenedFrom['category']);
+        }
+        if (!empty($widenedFrom['district'])) {
+            $widenedLabels[] = happy_district_display_name((string) $widenedFrom['district']);
+        }
+        foreach (['free' => 'badge_free', 'family' => 'badge_family', 'accessible' => 'badge_accessible'] as $flag => $labelKey) {
+            if (!empty($widenedFrom['flags'][$flag])) {
+                $widenedLabels[] = t($labelKey);
+            }
+        }
+    }
     $isFree = !empty($flags['free']);
     $isFamily = !empty($flags['family']);
     $isAcc = !empty($flags['accessible']);
@@ -244,6 +258,11 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
         <span class="tag"><?= $count ?> <?= e($count === 1 ? t('spot_singular') : t('spot_plural')) ?></span>
     </div>
     <p class="muted provenance"><?= e(t('provenance')) ?></p>
+    <?php if ($widenedFrom !== null): ?>
+        <div class="active-filter search-widened" role="status">
+            <p><?= e(t('search_widened', ['q' => (string) $query, 'filters' => implode(', ', $widenedLabels)])) ?></p>
+        </div>
+    <?php endif; ?>
     <?php if (($category !== null && $category !== '') || ($district !== null && $district !== '')): ?>
         <div class="active-filter">
             <p>
