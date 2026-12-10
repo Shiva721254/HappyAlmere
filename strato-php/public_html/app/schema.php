@@ -24,6 +24,7 @@ function happy_expected_schema_versions(): array
         '10_editorial_guides_and_tags',
         '11_multicity_core',
         '12_mollie_partner_payments',
+        '13_add_almere_underground',
     ];
 }
 

@@ -12,7 +12,7 @@ function repo_list_districts(PDO $pdo): array
     return array_column($stmt->fetchAll(), 'district');
 }
 
-function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?string $query, array $flags = []): array
+function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?string $query, array $flags = [], bool $allowFuzzy = true): array
 {
     $where = ['city_slug = ?', 'is_published = 1'];
     $params = [happy_city_slug()];
@@ -94,7 +94,7 @@ function repo_search_entries(PDO $pdo, ?string $category, ?string $district, ?st
     $stmt->execute($params);
     $rows = $stmt->fetchAll();
 
-    if (count($rows) > 0 || $query === null || trim($query) === '') {
+    if (count($rows) > 0 || $query === null || trim($query) === '' || !$allowFuzzy) {
         return $rows;
     }
 
@@ -156,7 +156,10 @@ function repo_fuzzy_search_entries(PDO $pdo, ?string $category, ?string $distric
         $allMatched = true;
         foreach ($tokens as $tok) {
             $tokLen = strlen($tok);
-            $maxDist = $tokLen >= 7 ? 2 : 1;
+            // Two edits only from 8 letters: at 7 letters two edits turn one word into another
+            // ("bowling" -> "boating" matched the Havenkom marina). Typos like "ratoplan" (8)
+            // or "almre" (5) need one edit and still match.
+            $maxDist = $tokLen >= 8 ? 2 : 1;
             $best = 99;
 
             // An exact substring counts as a match, like the SQL LIKE search does. Dutch compounds
