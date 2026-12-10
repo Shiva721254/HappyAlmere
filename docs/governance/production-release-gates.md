@@ -11,8 +11,8 @@ PROD-A09; canonical [Issue20](https://github.com/Shiva721254/HappyAlmere/issues/
 | G03 Functional | Actual complete released workflows and disabled-future checks | PENDING production scope; synthetic regression only / engineering |
 | G04 Database | Integrity/migration/roles/real protected recovery | Development evidence bounded; production PENDING / database coordinator |
 | G05 Identity | Applicable auth/authz/lifecycle | Persistence only; private capability blocked DEF01/02 / identity owner |
-| G06 Security | Independent assessment and resolved blockers | PENDING qualified testing / security lead |
-| G07 Privacy | Lawful basis/rights/retention/provider evidence | PENDING actual mechanisms/contracts / privacy lead |
+| G06 Security | Independent assessment and resolved blockers | PENDING: engineering final 11 Dec 2026 (S2-S4 fixed and tested); owner decisions D1-D3 and independent test S5 open ([self-check](../security/strato-php-security-self-check.md)) |
+| G07 Privacy | Lawful basis/rights/retention/provider evidence | PENDING: engineering final 11 Dec 2026 (P1, P3, P6 fixed, P2 built); owner decisions D1-D7 open ([privacy record](../privacy/strato-php-privacy-draft.md)) |
 | G08 Infrastructure | Actual host/network/secrets/TLS | PENDING DEF03/04/08 / authorized operator |
 | G09 Performance | Representative sustained/concurrent workload | PENDING DEF07; no SLA from synthetic p95 / engineering+operations |
 | G10 Recovery | Independent protected copies/measured restore | PENDING DEF05/06 / independent recovery owner |

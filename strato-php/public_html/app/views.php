@@ -477,7 +477,8 @@ function view_detail(array $item, array $related, bool $isFavorite, ?string $tip
                         </div>
                         <div class="form-field">
                             <label for="tipMessage"><?= e(t('tip_msg_label')) ?></label>
-                            <textarea id="tipMessage" name="tipMessage" required minlength="10" maxlength="600"></textarea>
+                            <textarea id="tipMessage" name="tipMessage" required minlength="10" maxlength="600" aria-describedby="tipMessage-hint"></textarea>
+                            <span class="field-hint" id="tipMessage-hint"><?= e(t('tip_privacy_hint')) ?></span>
                         </div>
                         <button type="submit" class="button-secondary"><?= e(t('tip_submit_btn')) ?></button>
                     </form>
@@ -717,35 +718,83 @@ HTML;
 HTML;
 }
 
+/**
+ * Privacy notice (AVG art. 13). P2 (G07): names the controller, purposes, legal bases, retention
+ * periods, processors and the right to complain to the Autoriteit Persoonsgegevens. Controller
+ * details come from config (controller_name, controller_address, controller_kvk); an empty value
+ * is left out rather than shown as a placeholder.
+ */
 function view_privacy(): string
 {
-    if (happy_is_en()) {
-        return <<<'HTML'
+    $cfg = happy_load_config();
+    $isEn = happy_is_en();
+    $name = trim((string) ($cfg['controller_name'] ?? '')) ?: 'HappyAlmere';
+    $controller = '<strong>' . e($name) . '</strong>';
+    $address = trim((string) ($cfg['controller_address'] ?? ''));
+    if ($address !== '') {
+        $controller .= '<br>' . e($address);
+    }
+    $kvk = trim((string) ($cfg['controller_kvk'] ?? ''));
+    if ($kvk !== '') {
+        $controller .= '<br>' . ($isEn ? 'Chamber of Commerce (KvK) no. ' : 'KvK-nummer ') . e($kvk);
+    }
+    $auditMonths = max(1, (int) ($cfg['audit_retention_months'] ?? 12));
+    $tipMonths = max(1, (int) ($cfg['tip_retention_months'] ?? 12));
+
+    if ($isEn) {
+        $rows = [
+            ['Account (e-mail address, hashed password, role, last sign-in)', 'Your account, favourites and business portal', 'Contract (Art. 6(1)(b) GDPR)', 'Until you delete your account'],
+            ['Favourites, business submissions and claims', 'The features you use', 'Contract', 'Deleted together with your account'],
+            ['Partner orders and invoices (e-mail address, amount, invoice reference, Mollie payment id)', 'Partner packages and bookkeeping', 'Contract and legal obligation (Art. 6(1)(b) and (c))', '7 years (Dutch tax law); kept after account deletion'],
+            ['Anonymous correction tips', 'Keeping listings accurate', 'Legitimate interest (Art. 6(1)(f))', $tipMonths . ' months after they are handled'],
+            ['Security log (which account did what, without e-mail addresses)', 'Security and accountability', 'Legitimate interest', $auditMonths . ' months'],
+            ['Abuse protection (an irreversible code, a keyed hash, of your IP address)', 'Stopping password guessing and spam', 'Legitimate interest', '24 hours'],
+            ['Session cookie (only after you sign in)', 'Keeping you signed in', 'Strictly necessary', 'Until you sign out, after 30 minutes of inactivity, or after 12 hours'],
+            ['Web server logs at our host (IP address, page, browser)', 'Hosting security', 'Legitimate interest', 'As set by our hosting provider STRATO'],
+        ];
+        $tableRows = '';
+        foreach ($rows as $r) {
+            $tableRows .= '<tr><td>' . e($r[0]) . '</td><td>' . e($r[1]) . '</td><td>' . e($r[2]) . '</td><td>' . e($r[3]) . '</td></tr>';
+        }
+        return <<<HTML
 <section class="wrap section prose">
     <p class="eyebrow page-eyebrow">Privacy &amp; transparency</p>
     <h1>Privacy and data protection</h1>
     <p class="lead">HappyAlmere is built on data minimization: we collect as little data as possible, set zero tracking cookies, and never sell personal data.</p>
+    <h2>Who is responsible</h2>
+    <p>The controller for the personal data on this website is:<br>{$controller}<br>E-mail: <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a></p>
     <div class="info-grid">
         <article class="info-card">
             <h2>No tracking or ads</h2>
-            <p>This website uses zero advertising cookies, third-party analytics trackers, or external scripts. Only when you sign in do we set a strictly necessary session cookie.</p>
+            <p>This website uses zero advertising cookies, third-party analytics trackers, or external scripts. Our security policy technically blocks all scripts. Only when you sign in do we set a strictly necessary session cookie.</p>
         </article>
         <article class="info-card">
             <h2>Searching on HappyAlmere</h2>
-            <p>Search terms, categories, and districts are processed on the server to display matching spots. Please do not enter personal data into the search field.</p>
+            <p>Search terms, categories, and districts are processed on the server to display matching spots and are not stored with your name. Please do not enter personal data into the search field.</p>
         </article>
         <article class="info-card">
             <h2>Security &amp; your account</h2>
             <p>Passwords are stored securely hashed. You can permanently delete your account and all saved favorites anytime from My Account.</p>
         </article>
     </div>
+    <h2>What we process, why, and for how long</h2>
+    <table class="data-table">
+        <thead><tr><th scope="col">Data</th><th scope="col">Purpose</th><th scope="col">Legal basis</th><th scope="col">Retention</th></tr></thead>
+        <tbody>{$tableRows}</tbody>
+    </table>
+    <h2>Who else processes your data</h2>
+    <p><strong>STRATO AG</strong> (Germany) hosts this website, its database and e-mail on our behalf, under a data processing agreement. When you pay for a partner package online, <strong>Mollie B.V.</strong> (Amsterdam) handles the payment; Mollie receives your payment details and is itself responsible for them. STRATO stores the data in data centres in Germany. We do not sell or share personal data for marketing.</p>
     <h2>Your GDPR rights</h2>
-    <p>Under the General Data Protection Regulation (GDPR / AVG), you have the right to access, rectify, object to, and erase personal data relating to you or your organization. Contact <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a> for privacy questions.</p>
+    <p>Under the General Data Protection Regulation (GDPR / AVG), you have the right to access, rectify, erase, restrict and object to the processing of your personal data, and to receive it in a usable format. Contact <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>; we respond within one month. You can delete your account yourself under My Account; invoices that tax law requires us to keep are then kept without a link to your account.</p>
+    <p>If you are not satisfied with how we handle your data, you have the right to lodge a complaint with the Dutch Data Protection Authority, the <a href="https://autoriteitpersoonsgegevens.nl/" rel="noopener noreferrer">Autoriteit Persoonsgegevens</a>.</p>
+    <h2>Reporting a security problem</h2>
+    <p>Found a vulnerability? Please report it to the contact in our <a href="/.well-known/security.txt">security.txt</a> file.</p>
     <section id="correctie" class="correction-box">
         <h2>Request a correction or removal</h2>
         <p>Are you the owner or representative of a listed place in Almere, is a description outdated, or would you like a listing removed? Email <a href="mailto:info@happyalmere.nl">info@happyalmere.nl</a> with the name or URL of the listing.</p>
         <p class="muted">We process corrections and removal requests free of charge, typically within 5 business days.</p>
     </section>
+    <p class="muted">Last updated: December 2026.</p>
     <div class="page-actions">
         <a class="button" href="/">Back to overview</a>
         <a class="reset-link" href="/about">About HappyAlmere</a>
@@ -754,32 +803,59 @@ function view_privacy(): string
 HTML;
     }
 
-    return <<<'HTML'
+    $rows = [
+        ['Account (e-mailadres, versleuteld wachtwoord, rol, laatste inlog)', 'Je account, favorieten en ondernemersportaal', 'Overeenkomst (art. 6 lid 1 sub b AVG)', 'Tot je je account verwijdert'],
+        ['Favorieten, aanmeldingen en claims van plekken', 'De functies die je gebruikt', 'Overeenkomst', 'Samen met je account verwijderd'],
+        ['Partnerbestellingen en facturen (e-mailadres, bedrag, factuurnummer, Mollie-betaalkenmerk)', 'Partnerpakketten en boekhouding', 'Overeenkomst en wettelijke plicht (art. 6 lid 1 sub b en c)', '7 jaar (fiscale bewaarplicht); blijft bewaard na verwijderen van je account'],
+        ['Anonieme correctietips', 'Vermeldingen actueel houden', 'Gerechtvaardigd belang (art. 6 lid 1 sub f)', $tipMonths . ' maanden na verwerking'],
+        ['Beveiligingslogboek (welk account wat deed, zonder e-mailadressen)', 'Beveiliging en verantwoording', 'Gerechtvaardigd belang', $auditMonths . ' maanden'],
+        ['Misbruikbescherming (onomkeerbare code, een hash met geheime sleutel, van je IP-adres)', 'Wachtwoordraden en spam tegengaan', 'Gerechtvaardigd belang', '24 uur'],
+        ['Sessiecookie (alleen na inloggen)', 'Ingelogd blijven', 'Strikt noodzakelijk', 'Tot je uitlogt, na 30 minuten inactiviteit of na 12 uur'],
+        ['Webserverlogs bij onze hostingpartij (IP-adres, pagina, browser)', 'Beveiliging van de hosting', 'Gerechtvaardigd belang', 'Zoals ingesteld door onze hostingpartij STRATO'],
+    ];
+    $tableRows = '';
+    foreach ($rows as $r) {
+        $tableRows .= '<tr><td>' . e($r[0]) . '</td><td>' . e($r[1]) . '</td><td>' . e($r[2]) . '</td><td>' . e($r[3]) . '</td></tr>';
+    }
+    return <<<HTML
 <section class="wrap section prose">
     <p class="eyebrow page-eyebrow">Privacy &amp; transparantie</p>
     <h1>Privacy en gegevensbescherming</h1>
     <p class="lead">HappyAlmere is gebouwd volgens het principe van dataminimalisatie: we verzamelen zo min mogelijk gegevens, plaatsen geen trackingcookies en verkopen nooit data.</p>
+    <h2>Wie is verantwoordelijk</h2>
+    <p>Verwerkingsverantwoordelijke voor de persoonsgegevens op deze website is:<br>{$controller}<br>E-mail: <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a></p>
     <div class="info-grid">
         <article class="info-card">
             <h2>Geen tracking of advertenties</h2>
-            <p>Deze website gebruikt geen advertentiecookies, analytische trackers van derden of externe scripts. Alleen wanneer je zelf inlogt plaatsen we een strikt noodzakelijke sessiecookie.</p>
+            <p>Deze website gebruikt geen advertentiecookies, analytische trackers van derden of externe scripts. Ons beveiligingsbeleid blokkeert scripts zelfs technisch. Alleen wanneer je zelf inlogt plaatsen we een strikt noodzakelijke sessiecookie.</p>
         </article>
         <article class="info-card">
             <h2>Zoeken op HappyAlmere</h2>
-            <p>Zoektermen, categorieën en stadsdelen worden op de server gebruikt om passende resultaten te tonen. Voer geen persoonsgegevens in het zoekveld in.</p>
+            <p>Zoektermen, categorieën en stadsdelen worden op de server gebruikt om passende resultaten te tonen en worden niet aan jouw naam gekoppeld opgeslagen. Voer geen persoonsgegevens in het zoekveld in.</p>
         </article>
         <article class="info-card">
             <h2>Beveiliging &amp; eigen account</h2>
             <p>Wachtwoorden worden veilig versleuteld opgeslagen. Je kunt je account en opgeslagen favorieten op elk moment direct verwijderen via Mijn account.</p>
         </article>
     </div>
+    <h2>Welke gegevens, waarom en hoe lang</h2>
+    <table class="data-table">
+        <thead><tr><th scope="col">Gegevens</th><th scope="col">Doel</th><th scope="col">Grondslag</th><th scope="col">Bewaartermijn</th></tr></thead>
+        <tbody>{$tableRows}</tbody>
+    </table>
+    <h2>Wie verwerkt je gegevens nog meer</h2>
+    <p><strong>STRATO AG</strong> (Duitsland) host deze website, de database en e-mail in onze opdracht, op basis van een verwerkersovereenkomst. Betaal je een partnerpakket online, dan verwerkt <strong>Mollie B.V.</strong> (Amsterdam) de betaling; Mollie ontvangt je betaalgegevens en is daar zelf verantwoordelijk voor. STRATO slaat de gegevens op in datacenters in Duitsland. We verkopen of delen geen persoonsgegevens voor marketing.</p>
     <h2>Jouw rechten onder de AVG (GDPR)</h2>
-    <p>Onder de Algemene Verordening Gegevensbescherming (AVG) heb je recht op inzage, rectificatie, bezwaar en verwijdering van eventuele gegevens die op jou of jouw organisatie betrekking hebben. Voor privacyvragen kun je contact opnemen via <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>.</p>
+    <p>Onder de Algemene Verordening Gegevensbescherming (AVG) heb je recht op inzage, rectificatie, verwijdering, beperking van en bezwaar tegen de verwerking van je persoonsgegevens, en op ontvangst van je gegevens in een bruikbaar formaat. Neem contact op via <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>; we reageren binnen een maand. Je account verwijder je zelf via Mijn account; facturen die we volgens de belastingwet moeten bewaren, blijven dan bewaard zonder koppeling aan je account.</p>
+    <p>Ben je niet tevreden over hoe we met je gegevens omgaan, dan heb je het recht een klacht in te dienen bij de <a href="https://autoriteitpersoonsgegevens.nl/" rel="noopener noreferrer">Autoriteit Persoonsgegevens</a>.</p>
+    <h2>Beveiligingsprobleem melden</h2>
+    <p>Heb je een kwetsbaarheid gevonden? Meld die bij het contact in ons <a href="/.well-known/security.txt">security.txt</a>-bestand.</p>
     <section id="correctie" class="correction-box">
         <h2>Correctie of verwijdering aanvragen</h2>
         <p>Ben je eigenaar of vertegenwoordiger van een vermelde plek in Almere, klopt een beschrijving niet meer of wil je een vermelding laten verwijderen? Stuur een e-mail naar <a href="mailto:info@happyalmere.nl">info@happyalmere.nl</a> met de naam of webadres (URL) van de vermelding.</p>
         <p class="muted">Wij verwerken correcties en verwijderingsverzoeken kosteloos en doorgaans binnen 5 werkdagen.</p>
     </section>
+    <p class="muted">Laatst bijgewerkt: december 2026.</p>
     <div class="page-actions">
         <a class="button" href="/">Terug naar overzicht</a>
         <a class="reset-link" href="/over">Over HappyAlmere</a>
@@ -1220,8 +1296,8 @@ function view_portal_submit(array $input, ?string $error): string
             </div>
             <div class="form-field">
                 <label for="description">Korte feitelijke beschrijving</label>
-                <textarea id="description" name="description" required minlength="20" maxlength="600"><?= e($input['description'] ?? '') ?></textarea>
-                <span class="field-hint">Beschrijf wat bezoekers hier vinden (min. 20 tekens, geen reclamekreet).</span>
+                <textarea id="description" name="description" required minlength="20" maxlength="600" aria-describedby="description-hint"><?= e($input['description'] ?? '') ?></textarea>
+                <span class="field-hint" id="description-hint">Beschrijf wat bezoekers hier vinden (min. 20 tekens, geen reclamekreet). Noem geen namen, telefoonnummers of andere persoonsgegevens.</span>
             </div>
             <div class="form-field">
                 <label for="officialDomain">Officiële website (optioneel, alleen domeinnaam)</label>
@@ -1229,7 +1305,8 @@ function view_portal_submit(array $input, ?string $error): string
             </div>
             <div class="form-field">
                 <label for="contactNote">Opmerking voor de redactie (optioneel, niet publiek)</label>
-                <input id="contactNote" name="contactNote" type="text" maxlength="300" value="<?= e($input['contactNote'] ?? '') ?>">
+                <input id="contactNote" name="contactNote" type="text" maxlength="300" aria-describedby="contactNote-hint" value="<?= e($input['contactNote'] ?? '') ?>">
+                <span class="field-hint" id="contactNote-hint">Vul geen persoonsgegevens van anderen in. Wij nemen contact op via het e-mailadres van je account.</span>
             </div>
             <div class="page-actions">
                 <button type="submit" class="button">Aanmelding indienen</button>
@@ -1261,7 +1338,8 @@ function view_portal_claim(array $entry, array $input, ?string $error): string
             </div>
             <div class="form-field">
                 <label for="proposedChanges">Gewenste wijziging of toelichting</label>
-                <textarea id="proposedChanges" name="proposedChanges" required minlength="15" maxlength="800"><?= e($input['proposedChanges'] ?? '') ?></textarea>
+                <textarea id="proposedChanges" name="proposedChanges" required minlength="15" maxlength="800" aria-describedby="proposedChanges-hint"><?= e($input['proposedChanges'] ?? '') ?></textarea>
+                <span class="field-hint" id="proposedChanges-hint">Noem geen persoonsgegevens van anderen, zoals namen of telefoonnummers.</span>
             </div>
             <div class="page-actions">
                 <button type="submit" class="button">Verzoek indienen</button>
@@ -2314,7 +2392,7 @@ function view_admin_partners(array $orders, ?string $status): string
                             <span class="status-pill status-<?= e($ord['status'] === 'paid' ? 'approved' : ($ord['status'] === 'cancelled' ? 'rejected' : 'pending')) ?>"><?= e(happy_partner_status_label((string) $ord['status'])) ?></span>
                         </div>
                         <h3><a href="/ontdek/<?= rawurlencode((string) $ord['entry_slug']) ?>"><?= e((string) $ord['entry_title']) ?></a></h3>
-                        <p class="muted">Account: <?= e((string) $ord['user_email']) ?><?= !empty($ord['activated_until']) ? ' · Actief t/m ' . e((string) $ord['activated_until']) : '' ?></p>
+                        <p class="muted">Account: <?= e((string) $ord['user_email']) ?><?= $ord['user_id'] === null ? ' (account verwijderd, factuurgegevens bewaard)' : '' ?><?= !empty($ord['activated_until']) ? ' · Actief t/m ' . e((string) $ord['activated_until']) : '' ?></p>
                         <?php if (!empty($ord['notes'])): ?>
                             <p><?= e((string) $ord['notes']) ?></p>
                         <?php endif; ?>

@@ -40,4 +40,16 @@ return [
     'mollie_api_key' => '',
     // Catalogue prices are excl. VAT; Mollie charges the amount incl. this VAT rate.
     'vat_rate_percent' => 21,
+    // Privacy page (AVG art. 13): who is responsible for the personal data. Empty lines are left out.
+    'controller_name' => '',
+    'controller_address' => '',
+    'controller_kvk' => '',
+    // Contact in /.well-known/security.txt for people who report a vulnerability.
+    'security_contact' => 'mailto:privacy@happyalmere.nl',
+    // Sign out after this many idle minutes, and in any case this many hours after sign-in.
+    'session_idle_minutes' => 30,
+    'session_absolute_hours' => 12,
+    // Automatic clean-up (storage limitation): audit log and handled correction tips.
+    'audit_retention_months' => 12,
+    'tip_retention_months' => 12,
 ];

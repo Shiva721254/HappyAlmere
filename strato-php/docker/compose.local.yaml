@@ -47,6 +47,7 @@ services:
       - ../sql/11_multicity_core.sql:/docker-entrypoint-initdb.d/11_multicity_core.sql:ro
       - ../sql/12_mollie_partner_payments.sql:/docker-entrypoint-initdb.d/12_mollie_partner_payments.sql:ro
       - ../sql/13_add_almere_underground.sql:/docker-entrypoint-initdb.d/13_add_almere_underground.sql:ro
+      - ../sql/14_privacy_retention.sql:/docker-entrypoint-initdb.d/14_privacy_retention.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "healthcheck.sh --connect --innodb_initialized"]
       interval: 5s

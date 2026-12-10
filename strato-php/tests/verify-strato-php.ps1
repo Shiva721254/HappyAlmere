@@ -72,6 +72,20 @@ function New-PortalSession([string]$Jar, [string]$Email, [string]$Phrase, [switc
     if ($code -ne '302') { throw "Could not sign in $Email (HTTP $code)" }
 }
 
+function Invoice-Count([string]$Email) {
+    return (Invoke-PreviewSql "SELECT COUNT(*) FROM partner_orders WHERE user_id IS NULL AND customer_email = '$Email'").Trim()
+}
+
+# Rewrites one value in a PHP session file inside the web container (test setup only).
+function Set-SessionValue([string]$Jar, [string]$Key, [int]$Value) {
+    $line = Get-Content $Jar | Where-Object { $_ -match 'HappyAlmereSession\s+(\S+)$' } | Select-Object -Last 1
+    if (-not $line) { throw "No session cookie in $Jar" }
+    $sid = ($line -split '\s+')[-1]
+    & docker compose --env-file $EnvFile -f $ComposeFile exec -T web `
+        sed -i -E "s/$Key\|i:[0-9]+;/$Key|i:$Value;/" "/tmp/sess_$sid"
+    if ($LASTEXITCODE -ne 0) { throw "Could not edit session $sid" }
+}
+
 function Extract-Csrf([string]$Html) {
     $m = [regex]::Match($Html, 'name="_csrf"\s+value="([^"]+)"')
     if (-not $m.Success) { throw "CSRF token not found in HTML" }
@@ -95,6 +109,23 @@ $appCode = & $Curl -sS -o $NullDevice -w '%{http_code}' "$BaseUrl/app/bootstrap.
 $cfgCode = & $Curl -sS -o $NullDevice -w '%{http_code}' "$BaseUrl/app/config.example.php"
 Assert-True ($appCode -eq '403') "/app/bootstrap.php blocked (403)"
 Assert-True ($cfgCode -eq '403') "/app/config.example.php blocked (403)"
+
+# 2b. G06 S4: RFC 9116 security.txt is served; every other dot-path stays blocked
+$secTxtRaw = (& $Curl -sS -i "$BaseUrl/.well-known/security.txt") -join "`n"
+Assert-True ($secTxtRaw -match 'HTTP/1\.[01] 200') "/.well-known/security.txt returns 200"
+Assert-True ($secTxtRaw -match '(?m)^Contact: mailto:\S+@\S+') "security.txt names a Contact (RFC 9116)"
+$expMatch = [regex]::Match($secTxtRaw, '(?m)^Expires: (\S+)')
+Assert-True ($expMatch.Success -and [DateTimeOffset]::Parse($expMatch.Groups[1].Value) -gt [DateTimeOffset]::UtcNow.AddDays(30)) "security.txt has an Expires date in the future"
+$dotCode = & $Curl -sS -o $NullDevice -w '%{http_code}' "$BaseUrl/.well-known/other.txt"
+$gitCode = & $Curl -sS -o $NullDevice -w '%{http_code}' "$BaseUrl/.git/config"
+Assert-True ($dotCode -eq '403' -and $gitCode -eq '403') "Other dot-paths (/.well-known/other.txt, /.git/config) stay blocked (403)"
+
+# 2c. G07 P2: the privacy notice gives the AVG art. 13 information
+$privNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/privacy") -join "`n"
+Assert-True ($privNl -match 'Verwerkingsverantwoordelijke' -and $privNl -match 'Autoriteit Persoonsgegevens') "NL privacy page names the controller and the right to complain to the AP"
+Assert-True ($privNl -match 'STRATO AG' -and $privNl -match 'Mollie B\.V\.' -and $privNl -match '7 jaar') "NL privacy page lists processors and retention periods"
+$privEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/privacy") -join "`n"
+Assert-True ($privEn -match 'Dutch Data Protection Authority' -and $privEn -match 'Legal basis') "EN privacy page has legal bases and the complaint right"
 
 # 3. R1 Public routes, 34 spots, SVG icons, 3-way filters, detail official link, SEO canonical/Microdata, www 301, 404, robots, sitemap
 $wwwRaw = (& $Curl -sS -i -H "Host: www.happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
@@ -135,6 +166,7 @@ Assert-True (-not ($freeFilterHtml -match 'Kinepolis Almere')) "Practical filter
 # Anonymous quick correction tip (zero cookies, zero login)
 $tipTokMatch = [regex]::Match($detailHtml, 'name="_tip_token"\s+value="([^"]+)"')
 Assert-True $tipTokMatch.Success "Public detail page includes stateless HMAC _tip_token"
+Assert-True ($detailHtml -match 'id="tipMessage-hint"' -and $detailHtml -match 'aria-describedby="tipMessage-hint"') "Tip form warns not to enter personal data (G07 P6)"
 $tipTok = $tipTokMatch.Groups[1].Value
 $tipText = "Controleer openingstijden zomerprogramma " + [guid]::NewGuid().ToString('N').Substring(0, 6)
 $tipPostCode = & $Curl -sS -o $NullDevice -w '%{http_code}' -X POST `
@@ -676,6 +708,14 @@ try {
     Assert-True ($postDelDetail -match 'Kunstlinie') "Public listing stays live after owner GDPR account deletion"
     Assert-True (-not ($postDelDetail -match 'Geverifieerde lokale eigenaar')) "Verified owner badge cleanly removed upon GDPR account deletion"
 
+    # 6b. G07 P1: invoice records outlive account deletion (7-year fiscal retention), unlinked from the account
+    $keptOrders = Invoice-Count $testEmail
+    Assert-True ($keptOrders -eq '1') "Partner order of the deleted account is kept, unlinked, with its invoice e-mail (P1)"
+    $admPartnersDel = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/partners") -join "`n"
+    Assert-True ($admPartnersDel -match 'account verwijderd, factuurgegevens bewaard') "/admin/partners marks the order of a deleted account"
+    $adminLastLogin = Invoke-PreviewSql "SELECT last_login_at IS NOT NULL FROM users WHERE email = 'admin@happyalmere.local'"
+    Assert-True ($adminLastLogin.Trim() -eq '1') "Successful sign-in records users.last_login_at (P4 groundwork)"
+
     # 7. F1 session revalidation: role, deletion and password changes apply to existing sessions
     $f1Phrase = "AlmereMaan2026Test!"
     $f1NewPhrase = "AlmereSter2026Test!"
@@ -720,9 +760,23 @@ try {
     $bAfterDel = & $Curl -sS -b $sessionBJar -c $sessionBJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account"
     Assert-True ($bAfterDel -eq '302') "Session B of the deleted account is signed out (302 to login)"
 
+    # 7d. G06 S2: idle (30 min) and absolute (12 h) session time-outs, enforced by the application
+    $toEmail = "timeout-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + "@almere.test"
+    New-PortalSession $sessionAJar $toEmail $f1Phrase -Register
+    New-PortalSession $sessionBJar $toEmail $f1Phrase
+    $toFresh = & $Curl -sS -b $sessionAJar -c $sessionAJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account"
+    Assert-True ($toFresh -eq '200') "Fresh session is signed in (200)"
+    $nowUnix = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    Set-SessionValue $sessionAJar 'seen_at' ($nowUnix - 31 * 60)
+    $toIdle = & $Curl -sS -b $sessionAJar -c $sessionAJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account"
+    Assert-True ($toIdle -eq '302') "Session idle for 31 minutes is signed out (302 to login)"
+    Set-SessionValue $sessionBJar 'auth_at' ($nowUnix - 13 * 3600)
+    $toAbs = & $Curl -sS -b $sessionBJar -c $sessionBJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account"
+    Assert-True ($toAbs -eq '302') "Active session older than 12 hours is signed out (302 to login)"
+
     # 9. Schema version ledger and safe re-run of every SQL script (upgrade path on populated data)
     $sysHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join "`n"
-    Assert-True ($sysHtml -match 'Alle 13 databasescripts zijn toegepast') "/admin/systeem reports all 13 SQL scripts applied"
+    Assert-True ($sysHtml -match 'Alle 14 databasescripts zijn toegepast') "/admin/systeem reports all 14 SQL scripts applied"
     $sysUserCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/systeem"
     Assert-True ($sysUserCode -eq '403' -or $sysUserCode -eq '302') "Non-admin cannot open /admin/systeem"
     $spotsBefore = Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries"
@@ -731,7 +785,7 @@ try {
     & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb `
         sh -c 'for f in /docker-entrypoint-initdb.d/*.sql; do mariadb -uroot happyalmere < "$f" || exit 1; done'
     Assert-True ($LASTEXITCODE -eq 0) "All SQL scripts re-run cleanly on the populated database"
-    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '13') "schema_migrations holds exactly 13 versions after re-run"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '14') "schema_migrations holds exactly 14 versions after re-run"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries").Trim() -eq $spotsBefore.Trim()) "Re-run keeps every listing (no duplicates, no loss)"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM users").Trim() -eq $usersBefore.Trim()) "Re-run keeps every user account"
 
@@ -764,6 +818,20 @@ try {
     Assert-True ($liveUsers -eq $restoredUsers -and $accentLive -eq $accentRestored -and [int]$accentLive -gt 0) "Restore keeps user accounts and Dutch accented text ($accentRestored listings with accents)"
     Invoke-PreviewSql "DROP DATABASE happyalmere_restore" | Out-Null
     Remove-Item -Force -ErrorAction SilentlyContinue $dumpFile
+
+    Assert-True ((Invoice-Count $testEmail) -eq '1') "Re-running SQL 14 keeps the unlinked invoice record"
+
+    # 8d. G06 S3 / G07 P3: keyed IP hash and automatic clean-up of old rows
+    $hashCheck = & docker compose --env-file $EnvFile -f $ComposeFile exec -T web php -r `
+        'require "/var/www/html/app/bootstrap.php"; $b = happy_rate_limit_bucket("x", "203.0.113.7"); echo ($b !== hash("sha256", "x|203.0.113.7") && $b === hash_hmac("sha256", "x|203.0.113.7", getenv("HAPPY_APP_SECRET") . "|happy-rate-limit-v1")) ? "keyed" : "plain";'
+    Assert-True (($hashCheck -join '').Trim() -eq 'keyed') "Rate-limit key is an HMAC with app_secret, not a reversible plain SHA-256 of the IP (S3)"
+    Invoke-PreviewSql "INSERT INTO portal_rate_limits (bucket_key, window_start, hit_count) VALUES ('old-test-bucket', 1000, 1) ON DUPLICATE KEY UPDATE window_start = 1000" | Out-Null
+    Invoke-PreviewSql "INSERT INTO portal_audit_events (action, summary, created_at) VALUES ('test.old', 'Oude testregel', NOW() - INTERVAL 13 MONTH), ('test.recent', 'Recente testregel', NOW() - INTERVAL 11 MONTH)" | Out-Null
+    Invoke-PreviewSql "INSERT INTO listing_correction_tips (entry_slug, tip_type, message, status, created_at, reviewed_at) VALUES ('kunstlinie-almere', 'hours', 'Oude verwerkte testtip', 'resolved', NOW() - INTERVAL 14 MONTH, NOW() - INTERVAL 13 MONTH)" | Out-Null
+    Invoke-PreviewSql "INSERT INTO portal_rate_limits (bucket_key, window_start, hit_count) VALUES ('~housekeeping', 0, 1) ON DUPLICATE KEY UPDATE window_start = 0" | Out-Null
+    & $Curl -sS -o $NullDevice "$BaseUrl/api/v1/meta" | Out-Null
+    $hk = Invoke-PreviewSql "SELECT (SELECT COUNT(*) FROM portal_rate_limits WHERE bucket_key = 'old-test-bucket'), (SELECT COUNT(*) FROM portal_audit_events WHERE action = 'test.old'), (SELECT COUNT(*) FROM portal_audit_events WHERE action = 'test.recent'), (SELECT COUNT(*) FROM listing_correction_tips WHERE message = 'Oude verwerkte testtip')"
+    Assert-True (($hk.Trim() -split '\s+') -join ',' -eq '0,0,1,0') "Housekeeping deletes old rate-limit rows, audit events > 12 months and handled tips > 12 months, keeps recent ones (P3)"
 
     # 8. Low-risk hardening from the 7 Dec 2026 review (F6, F7, F8)
     # 8a. F6: a client-sent X-Forwarded-Proto header must not switch on HTTPS-only behaviour
