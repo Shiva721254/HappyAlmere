@@ -135,6 +135,23 @@ try {
         exit;
     }
 
+    // 2b. S4 (G06): RFC 9116 security.txt, so a researcher who finds a vulnerability knows whom to tell.
+    // Expires is always 180 days ahead: the file is generated, so it cannot go stale by itself.
+    if (($path === '/.well-known/security.txt' || $path === '/security.txt') && ($method === 'GET' || $method === 'HEAD')) {
+        $contact = trim((string) ($cfg['security_contact'] ?? ''));
+        if ($contact === '' || !preg_match('#^(mailto:[^\s@]+@[^\s@]+|https://\S+)$#', $contact)) {
+            send_404();
+        }
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: public, max-age=86400');
+        $expires = gmdate('Y-m-d\TH:i:s\Z', time() + 180 * 86400);
+        echo "Contact: {$contact}\n"
+            . "Expires: {$expires}\n"
+            . "Preferred-Languages: nl, en\n"
+            . "Canonical: {$cfg['site_url']}/.well-known/security.txt\n";
+        exit;
+    }
+
     // 3. sitemap.xml (with xhtml:link bilingual hreflang alternates)
     if ($path === '/sitemap.xml' && ($method === 'GET' || $method === 'HEAD')) {
         $pdo = happy_pdo();
@@ -694,6 +711,10 @@ try {
 
             if ($u && password_verify($pass, (string) $u['pass_hash'])) {
                 $pdo->prepare('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?')->execute([$u['id']]);
+                if (happy_schema_has($pdo, '14_privacy_retention')) {
+                    // P4 (G07): basis for a later clean-up of inactive accounts.
+                    $pdo->prepare('UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([$u['id']]);
+                }
                 happy_sign_in((int) $u['id'], (string) $u['pass_hash']);
                 happy_redirect($returnUrl);
             }

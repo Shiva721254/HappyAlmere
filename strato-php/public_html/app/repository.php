@@ -995,6 +995,11 @@ function repo_create_partner_order(
     );
     $stmt->execute([$userId, $slug, $tier, $months, $amountCents, $ref, $combinedNotes]);
     $orderId = (int) $pdo->lastInsertId();
+    if (happy_schema_has($pdo, '14_privacy_retention')) {
+        // P1 (G07): keep the invoice e-mail on the order itself, so the record survives account deletion.
+        $pdo->prepare('UPDATE partner_orders SET customer_email = (SELECT email FROM users WHERE id = ?) WHERE id = ?')
+            ->execute([$userId, $orderId]);
+    }
 
     // Store requested tagline/CTA preview on entry only if currently empty (remains inactive until partner_tier is activated)
     if ($taglineNl || $taglineEn || $ctaLabel) {
@@ -1025,10 +1030,14 @@ function repo_user_partner_orders(PDO $pdo, int $userId): array
 
 function repo_admin_list_partner_orders(PDO $pdo): array
 {
+    // P1 (G07): an order outlives a deleted account; then the e-mail kept on the order is shown.
+    $emailExpr = happy_schema_has($pdo, '14_privacy_retention')
+        ? 'COALESCE(u.email, o.customer_email, \'\')'
+        : 'COALESCE(u.email, \'\')';
     $stmt = $pdo->query(
         'SELECT o.id, o.user_id, o.entry_slug, o.tier, o.billing_months, o.amount_cents, o.currency, o.status, '
         . 'o.provider, o.provider_payment_id, o.invoice_reference, o.notes, o.created_at, o.paid_at, o.activated_until, '
-        . 'COALESCE(d.title, o.entry_slug) AS entry_title, COALESCE(u.email, \'\') AS user_email '
+        . 'COALESCE(d.title, o.entry_slug) AS entry_title, ' . $emailExpr . ' AS user_email '
         . 'FROM partner_orders o '
         . 'LEFT JOIN discovery_entries d ON d.slug = o.entry_slug '
         . 'LEFT JOIN users u ON u.id = o.user_id '

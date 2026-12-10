@@ -1,5 +1,15 @@
 # Governance and integration chronology — 19 November 2026
 
+## G06 security and G07 privacy: engineering final (11 December 2026)
+
+- S2: sessions end after 30 minutes idle and 12 hours after sign-in (application-enforced); existing sessions sign in once more after deploy.
+- S3/P3: rate-limit key is an HMAC of scope + IP with `app_secret`; hourly housekeeping deletes rate-limit rows after 1 day, audit events and handled tips after 12 months (configurable).
+- S4: `/.well-known/security.txt` (RFC 9116); other dot-paths stay blocked.
+- P1: new SQL `14_privacy_retention.sql`: partner orders survive account deletion (FK `ON DELETE SET NULL`, `customer_email` kept for the 7-year fiscal retention); adds `users.last_login_at` (P4 groundwork).
+- P2: privacy page (NL/EN) names the controller (from config), data/purpose/basis/retention table, STRATO and Mollie, all AVG rights and the complaint right at the Autoriteit Persoonsgegevens.
+- P6: "no personal data" hints on tip, submission and claim fields.
+- 17 new harness checks (256 total). Self-check and privacy record rewritten as engineering finals with owner decisions D1-D3 (G06) and D1-D7 (G07).
+
 ## Search: filters no longer hide results, second bowling venue (10 December 2026)
 
 - Home search: when a category, district or practical filter is still selected and the search term finds nothing inside it, the search widens to the whole city and says which filter it dropped (before: "0 plekken" for "bowling" with "Almere Stad" selected).

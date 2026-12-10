@@ -9,8 +9,8 @@ Groundwork only: no production gate passes from this. Each gate still needs the 
 | G10 Recovery | Full-table backup with completion marker; backup -> restore -> checksum compare in CI; monthly restore drill script | Owner runs the first real backup and restore drill, records time in the runbook |
 | G13 Accessibility | axe-core WCAG 2.2 A/AA on 23 pages + keyboard checks in CI (all pass); label fix | Manual keyboard / screen-reader checks M1-M9 (`docs/compliance/strato-php-accessibility-check.md`) |
 | G14 Operations | Runbook with monitoring, restore and incident playbooks (`docs/operations/RUNBOOK-STRATO-PHP.md`) | Named responders, uptime monitor switched on, one rehearsal |
-| G06 Security | Self-check with proof and open items S1-S5 (`docs/security/strato-php-security-self-check.md`) | Owner decisions S1-S4; independent penetration test |
-| G07 Privacy | Draft data register, retention proposals, findings P1-P6 (`docs/privacy/strato-php-privacy-draft.md`) | Owner facts + privacy adviser review |
+| G06 Security | Engineering final 11 Dec 2026: S2 session time-outs, S3 keyed IP hash, S4 security.txt fixed and tested (`docs/security/strato-php-security-self-check.md`) | Owner decisions D1 (admin MFA), D2, D3; independent penetration test S5 |
+| G07 Privacy | Engineering final 11 Dec 2026: P1 invoices kept, P3 automatic clean-up, P6 hints fixed; P2 privacy page built (`docs/privacy/strato-php-privacy-draft.md`) | Owner decisions D1-D7 (controller details, processing agreements, inactive accounts, STRATO log retention) |
 
 ## Acceptance remediation of `main` @ `f9077d1` (7 December 2026)
 

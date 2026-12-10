@@ -67,6 +67,15 @@ Every script in `strato-php/sql/` records itself in the table `schema_migrations
 
 `13_add_almere_underground.sql` (10 December 2026) only adds one listing, the bowling and entertainment centre Almere Underground, so that a search for "bowling" finds both bowling venues in Almere. Run it in phpMyAdmin after the deploy; it is safe to re-run.
 
+`14_privacy_retention.sql` (11 December 2026, G07 P1/P4) keeps partner orders and their invoice e-mail when an account is deleted (7-year fiscal retention; the foreign key becomes `ON DELETE SET NULL`) and adds `users.last_login_at`. **Make a backup first** (`Backup-StratoDb.ps1`), because it changes a foreign key; then run it in phpMyAdmin. It is safe to re-run. The code works before and after the script, so deploying the files first is fine.
+
+## Step 5c — Privacy and security settings (G06/G07, 11 December 2026)
+Add to `config.local.php` (all optional; defaults in brackets):
+- `'controller_name'`, `'controller_address'`, `'controller_kvk'`: who is responsible, shown on `/privacy` (empty lines are left out).
+- `'security_contact'` (`mailto:privacy@happyalmere.nl`): shown in `https://happyalmere.nl/.well-known/security.txt`.
+- `'session_idle_minutes'` (30) and `'session_absolute_hours'` (12): sign-out after inactivity / after sign-in. After this deploy every signed-in user has to sign in once more.
+- `'audit_retention_months'` (12) and `'tip_retention_months'` (12): automatic clean-up, runs at most once an hour.
+
 ## Step 5b — Optional: Online Partner Payments via Mollie (R4)
 1. In STRATO phpMyAdmin, run `strato-php/sql/12_mollie_partner_payments.sql` (safe to re-run).
 2. In the Mollie dashboard (my.mollie.com), enable iDEAL and copy the **test** API key (`test_...`).

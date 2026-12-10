@@ -42,6 +42,19 @@ function happy_load_config(): array
         // Extra checkout host allowed besides mollie.com (only for the local test double).
         'mollie_checkout_host' => getenv('HAPPY_MOLLIE_CHECKOUT_HOST') ?: '',
         'vat_rate_percent' => (int) (getenv('HAPPY_VAT_RATE_PERCENT') ?: 21),
+        // S2 (G06): a signed-in session ends after this much inactivity, and in any case this long after sign-in.
+        'session_idle_minutes' => (int) (getenv('HAPPY_SESSION_IDLE_MINUTES') ?: 30),
+        'session_absolute_hours' => (int) (getenv('HAPPY_SESSION_ABSOLUTE_HOURS') ?: 12),
+        // P3 (G07): storage limitation. Audit events and handled correction tips are deleted after
+        // this many months; rate-limit rows after one day. Clean-up runs at most once an hour.
+        'audit_retention_months' => (int) (getenv('HAPPY_AUDIT_RETENTION_MONTHS') ?: 12),
+        'tip_retention_months' => (int) (getenv('HAPPY_TIP_RETENTION_MONTHS') ?: 12),
+        // S4 (G06): contact published in /.well-known/security.txt (a mailto: or https: URI).
+        'security_contact' => getenv('HAPPY_SECURITY_CONTACT') ?: 'mailto:privacy@happyalmere.nl',
+        // P2 (G07): the controller named on the privacy page. Empty lines are left out.
+        'controller_name' => getenv('HAPPY_CONTROLLER_NAME') ?: '',
+        'controller_address' => getenv('HAPPY_CONTROLLER_ADDRESS') ?: '',
+        'controller_kvk' => getenv('HAPPY_CONTROLLER_KVK') ?: '',
     ];
 
     $localFile = __DIR__ . '/config.local.php';
@@ -178,6 +191,13 @@ function happy_current_user(): ?array
         return null;
     }
 
+    // S2 (G06): idle and absolute time-outs, enforced by the application itself because PHP's
+    // session garbage collection on shared hosting gives no guarantee when an old session goes.
+    if (!happy_session_within_time_limits($cfg, time())) {
+        happy_end_session();
+        return null;
+    }
+
     // Revalidate the session against the users table on every request (F1).
     // The session only proves *who* signed in; the current role and the
     // existence of the account always come from the database, so a demotion,
@@ -211,6 +231,26 @@ function happy_current_user(): ?array
 }
 
 /**
+ * True while the signed-in session is inside its idle and absolute limits; also records activity.
+ * A session without timestamps (created before this check existed) counts as expired.
+ */
+function happy_session_within_time_limits(array $cfg, int $now): bool
+{
+    $authAt = $_SESSION['auth_at'] ?? null;
+    $seenAt = $_SESSION['seen_at'] ?? null;
+    if (!is_int($authAt) || !is_int($seenAt)) {
+        return false;
+    }
+    $idle = max(1, (int) ($cfg['session_idle_minutes'] ?? 30)) * 60;
+    $absolute = max(1, (int) ($cfg['session_absolute_hours'] ?? 12)) * 3600;
+    if ($now - $seenAt > $idle || $now - $authAt > $absolute) {
+        return false;
+    }
+    $_SESSION['seen_at'] = $now;
+    return true;
+}
+
+/**
  * Binds a session to the password hash it was created with. When the password
  * changes, every other session's fingerprint stops matching and is signed out.
  */
@@ -226,6 +266,8 @@ function happy_sign_in(int $userId, string $passHash): void
     session_regenerate_id(true);
     $_SESSION['uid'] = $userId;
     $_SESSION['auth_fp'] = happy_session_fingerprint($passHash);
+    $_SESSION['auth_at'] = time();
+    $_SESSION['seen_at'] = time();
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 
@@ -378,10 +420,26 @@ function happy_validate_passphrase(string $plain): ?string
     return null;
 }
 
+/**
+ * S3 (G06) / P3 (G07): the rate-limit key is a keyed hash (HMAC with app_secret) of scope + IP
+ * address. A plain SHA-256 of an IPv4 address can be reversed by trying all 4 billion addresses;
+ * without the secret that is not possible. Without a usable app_secret it falls back to the
+ * unkeyed hash, so rate limiting itself never switches off.
+ */
+function happy_rate_limit_bucket(string $scope, string $ip): string
+{
+    $secret = (string) (happy_load_config()['app_secret'] ?? '');
+    if (strlen($secret) >= 32) {
+        return hash_hmac('sha256', $scope . '|' . $ip, $secret . '|happy-rate-limit-v1');
+    }
+    return hash('sha256', $scope . '|' . $ip);
+}
+
 function happy_rate_limit_allow(PDO $pdo, string $scope, int $maxHits, int $windowSeconds): bool
 {
+    happy_housekeeping($pdo);
     $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
-    $bucket = hash('sha256', $scope . '|' . $ip);
+    $bucket = happy_rate_limit_bucket($scope, $ip);
     $now = time();
 
     $stmt = $pdo->prepare('SELECT window_start, hit_count FROM portal_rate_limits WHERE bucket_key = ?');
@@ -404,6 +462,47 @@ function happy_rate_limit_allow(PDO $pdo, string $scope, int $maxHits, int $wind
     $upd = $pdo->prepare('UPDATE portal_rate_limits SET hit_count = hit_count + 1 WHERE bucket_key = ?');
     $upd->execute([$bucket]);
     return true;
+}
+
+/**
+ * P3 (G07) storage limitation without a cron job: piggy-backs on the first rate-limited request
+ * after an hour has passed. The time of the last run is kept in a marker row in portal_rate_limits.
+ * Deletes rate-limit rows older than one day, audit events older than audit_retention_months and
+ * handled correction tips older than tip_retention_months. A failure is logged, never shown.
+ */
+function happy_housekeeping(PDO $pdo): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+    $marker = '~housekeeping';
+    $now = time();
+    try {
+        $stmt = $pdo->prepare('SELECT window_start FROM portal_rate_limits WHERE bucket_key = ?');
+        $stmt->execute([$marker]);
+        $last = $stmt->fetchColumn();
+        if ($last !== false && ($now - (int) $last) < 3600) {
+            return;
+        }
+        $pdo->prepare(
+            'INSERT INTO portal_rate_limits (bucket_key, window_start, hit_count) VALUES (?, ?, 1) '
+            . 'ON DUPLICATE KEY UPDATE window_start = VALUES(window_start)'
+        )->execute([$marker, $now]);
+
+        $cfg = happy_load_config();
+        $auditMonths = max(1, (int) ($cfg['audit_retention_months'] ?? 12));
+        $tipMonths = max(1, (int) ($cfg['tip_retention_months'] ?? 12));
+        $pdo->prepare('DELETE FROM portal_rate_limits WHERE bucket_key <> ? AND window_start < ?')
+            ->execute([$marker, $now - 86400]);
+        $pdo->prepare('DELETE FROM portal_audit_events WHERE created_at < (NOW() - INTERVAL ? MONTH)')
+            ->execute([$auditMonths]);
+        $pdo->prepare("DELETE FROM listing_correction_tips WHERE status <> 'pending' AND reviewed_at IS NOT NULL AND reviewed_at < (NOW() - INTERVAL ? MONTH)")
+            ->execute([$tipMonths]);
+    } catch (Throwable $e) {
+        error_log('[happyalmere] housekeeping skipped: ' . get_class($e) . ': ' . $e->getMessage());
+    }
 }
 
 function happy_ensure_bootstrap_admin(PDO $pdo): void

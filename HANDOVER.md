@@ -1,5 +1,14 @@
 # HappyAlmere implementation handover
 
+## G06/G07 security and privacy handover (11 December 2026)
+
+- **Base:** `main` @ `c04feb7`. **Branch:** `fix/g06-g07-security-privacy`, pull request into `main`. Not merged, not deployed.
+- **Changes:** `app/bootstrap.php` (S2 session time-outs, S3 HMAC rate-limit key, P3 `happy_housekeeping()`, new config keys), `index.php` (security.txt route, `last_login_at`), `.htaccess` (dot-path exception for security.txt only), `app/repository.php` (P1 `customer_email`, admin list), `app/views.php` (P2 privacy page, P6 hints), `app/i18n.php`, `app/schema.php`, new `sql/14_privacy_retention.sql`, `config.example.php`, `compose.local.yaml`, harness sections 2b, 2c, 6b, 7d, 8d.
+- **Results (local, Linux, Docker preview):** harness 256/256, Mollie billing 28/28, axe-core accessibility 27/27, `php -l` clean. CI result is recorded on the pull request.
+- **Design:** the code checks `schema_migrations` for SQL 14 before using the new columns, so files and SQL can be deployed in either order. Sessions created before the deploy have no timestamps and are signed out once.
+- **Open (owner):** G06 D1 admin MFA, D2 security contact, D3 independent test; G07 D1-D7 (controller details, retention, adviser, STRATO AVV + Mollie terms, inactive accounts, STRATO log retention, DPIA screening). See the two G06/G07 documents.
+- **Deploy needs:** backup first, then files, then SQL 14 in phpMyAdmin, then controller details in `config.local.php`.
+
 ## R4 Mollie partner billing handover (7 December 2026)
 
 - **Branch:** `feature/mollie-partner-billing` (pull request into `main`). Owner asked for this on 7 Dec 2026; acceptance of PHP-R4-03 stays with the owner.
