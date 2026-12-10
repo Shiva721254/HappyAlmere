@@ -79,3 +79,4 @@ It restores into a throwaway MariaDB container and compares the row count of eve
 | Date | What was rehearsed | Who | Time taken | Problems found |
 |---|---|---|---|---|
 | 2026-12-07 | Backup → restore → compare (automated, CI and local) | Claude (engineering) | < 1 min | None. Not a substitute for a human rehearsal on the real backup. |
+| 2026-12-10 | First live backup (`Backup-StratoDb.ps1`, main @ ea93d12) + restore drill (`Test-StratoBackup.ps1`) on the real backup `happyalmere-20261210-222331.sql.gz` | Owner (ran backup over SSH), Claude (file checks + drill) | ~15 min | None. 13 tables / 702 rows; header, completion marker, per-table counts and DROP/CREATE/INSERT counts consistent; no php-cgi header lines (PR #88 fix confirmed on STRATO); restore PASS 13/13. Note: PowerShell 7 installs as a Store app, so call `pwsh`, not `C:\Program Files\PowerShell\7\pwsh.exe`. Sections 4 and 5 still to rehearse. |
