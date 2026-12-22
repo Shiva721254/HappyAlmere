@@ -14,6 +14,7 @@ require_once __DIR__ . '/app/presentation.php';
 require_once __DIR__ . '/app/repository.php';
 require_once __DIR__ . '/app/schema.php';
 require_once __DIR__ . '/app/mollie.php';
+require_once __DIR__ . '/app/mail.php';
 require_once __DIR__ . '/app/views.php';
 
 $cfg = happy_load_config();
@@ -682,7 +683,7 @@ try {
             if (happy_current_user() !== null) {
                 happy_redirect($returnUrl);
             }
-            render_layout('Inloggen', view_login(null, happy_flash_get('status'), '', $returnUrl), ['noindex' => true]);
+            render_layout('Inloggen', view_login(null, happy_flash_get('status'), '', $returnUrl, happy_password_reset_available($pdo)), ['noindex' => true]);
             exit;
         }
         if ($method === 'POST') {
@@ -692,7 +693,7 @@ try {
 
             if (!happy_rate_limit_allow($pdo, 'auth_login', 15, 300)) {
                 http_response_code(429);
-                render_layout('Inloggen', view_login('Te veel inlogpogingen. Probeer het over enkele minuten opnieuw.', null, $email, $returnUrl), ['noindex' => true]);
+                render_layout('Inloggen', view_login('Te veel inlogpogingen. Probeer het over enkele minuten opnieuw.', null, $email, $returnUrl, happy_password_reset_available($pdo)), ['noindex' => true]);
                 exit;
             }
 
@@ -704,7 +705,7 @@ try {
             if ($u && !empty($u['locked_until'])) {
                 $lockedUntil = new DateTimeImmutable((string) $u['locked_until'], new DateTimeZone('UTC'));
                 if ($lockedUntil > $nowUtc) {
-                    render_layout('Inloggen', view_login('Dit account is tijdelijk vergrendeld na te veel mislukte pogingen. Probeer het over 15 minuten opnieuw.', null, $email, $returnUrl), ['noindex' => true]);
+                    render_layout('Inloggen', view_login('Dit account is tijdelijk vergrendeld na te veel mislukte pogingen. Probeer het over 15 minuten opnieuw.', null, $email, $returnUrl, happy_password_reset_available($pdo)), ['noindex' => true]);
                     exit;
                 }
             }
@@ -729,7 +730,7 @@ try {
                 }
             }
 
-            render_layout('Inloggen', view_login('Onjuist e-mailadres of wachtwoord.', null, $email, $returnUrl), ['noindex' => true]);
+            render_layout('Inloggen', view_login('Onjuist e-mailadres of wachtwoord.', null, $email, $returnUrl, happy_password_reset_available($pdo)), ['noindex' => true]);
             exit;
         }
     }
@@ -788,6 +789,65 @@ try {
             happy_flash_set('status', 'Welkom bij HappyAlmere! Je account is aangemaakt.');
             happy_redirect($returnUrl);
         }
+    }
+
+    // 8b. Forgotten password: request a link by e-mail, then choose a new password
+    if ($path === '/account/wachtwoord-vergeten' && ($method === 'GET' || $method === 'POST')) {
+        require_portal_enabled($cfg);
+        if (!happy_password_reset_available($pdo)) {
+            send_404();
+        }
+        $email = '';
+        $err = $method === 'GET' ? happy_flash_get('error') : null;
+        $sent = false;
+        if ($method === 'POST') {
+            require_csrf_or_400();
+            $email = strtolower(trim((string) ($_POST['email'] ?? '')));
+            if (!happy_rate_limit_allow($pdo, 'auth_reset_request', 5, 900)) {
+                http_response_code(429);
+                $err = t('forgot_limited');
+            } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) {
+                $err = t('forgot_invalid');
+            } else {
+                happy_password_reset_request($pdo, $email);
+                $sent = true;
+            }
+        }
+        render_layout(t('forgot_title'), view_forgot_password($err, $sent, $email), ['noindex' => true]);
+        exit;
+    }
+
+    if ($path === '/account/wachtwoord-herstellen' && ($method === 'GET' || $method === 'POST')) {
+        require_portal_enabled($cfg);
+        if (!happy_password_reset_available($pdo)) {
+            send_404();
+        }
+        $rawToken = $method === 'POST' ? ($_POST['token'] ?? '') : ($_GET['token'] ?? '');
+        $token = is_string($rawToken) ? $rawToken : '';
+        $err = null;
+        if ($method === 'POST') {
+            require_csrf_or_400();
+        }
+        if (!happy_password_reset_valid($pdo, $token)) {
+            happy_flash_set('error', t('reset_expired'));
+            happy_redirect('/account/wachtwoord-vergeten');
+        }
+        if ($method === 'POST') {
+            $new = (string) ($_POST['newPassphrase'] ?? '');
+            $err = $new !== (string) ($_POST['confirmPassphrase'] ?? '')
+                ? t('reset_mismatch')
+                : happy_validate_passphrase($new);
+            if ($err === null) {
+                if (!happy_password_reset_complete($pdo, $token, $new)) {
+                    happy_flash_set('error', t('reset_expired'));
+                    happy_redirect('/account/wachtwoord-vergeten');
+                }
+                happy_flash_set('status', t('reset_done'));
+                happy_redirect('/account/login');
+            }
+        }
+        render_layout(t('reset_title'), view_reset_password($err, $token), ['noindex' => true]);
+        exit;
     }
 
     // 9. R2 Accounts: Dashboard & actions
@@ -851,6 +911,7 @@ try {
         // Keep this session signed in; every other session of this account is
         // signed out on its next request because its fingerprint no longer matches.
         happy_sign_in((int) $user['id'], $newHash);
+        happy_mail_password_changed((string) $user['email']);
         happy_flash_set('status', 'Je wachtwoord is bijgewerkt.');
         happy_redirect('/account');
     }
@@ -1190,6 +1251,7 @@ try {
             $note = mb_substr(trim((string) ($_POST['moderatorNote'] ?? '')), 0, 400, 'UTF-8');
             $slug = repo_approve_submission($pdo, (int) $m[1], (int) $user['id'], $note);
             if ($slug !== null) {
+                happy_mail_decision($pdo, 'submission', (int) $m[1], true);
                 happy_flash_set('status', 'Aanmelding goedgekeurd en direct gepubliceerd op /ontdek/' . $slug);
             }
             happy_redirect('/admin/moderatie');
@@ -1199,6 +1261,7 @@ try {
             require_csrf_or_400();
             $note = mb_substr(trim((string) ($_POST['moderatorNote'] ?? '')), 0, 400, 'UTF-8');
             if (repo_reject_submission($pdo, (int) $m[1], (int) $user['id'], $note)) {
+                happy_mail_decision($pdo, 'submission', (int) $m[1], false);
                 happy_flash_set('status', 'Aanmelding afgewezen.');
             }
             happy_redirect('/admin/moderatie');
@@ -1209,6 +1272,7 @@ try {
             $note = mb_substr(trim((string) ($_POST['moderatorNote'] ?? '')), 0, 400, 'UTF-8');
             $decision = $m[2] === 'goedkeuren' ? 'approved' : 'rejected';
             if (repo_decide_claim($pdo, (int) $m[1], (int) $user['id'], $decision, $note)) {
+                happy_mail_decision($pdo, 'claim', (int) $m[1], $decision === 'approved');
                 happy_flash_set('status', $decision === 'approved' ? 'Claim goedgekeurd.' : 'Claim afgewezen.');
             }
             happy_redirect('/admin/moderatie');
@@ -1534,6 +1598,9 @@ try {
             require_csrf_or_400();
             $newStatus = strtolower(trim((string) ($_POST['newStatus'] ?? '')));
             if (repo_admin_set_event_status($pdo, (int) $user['id'], (int) $m[1], $newStatus)) {
+                if ($newStatus !== 'hidden') {
+                    happy_mail_decision($pdo, 'event', (int) $m[1], $newStatus === 'approved');
+                }
                 happy_flash_set('status', 'Status bijgewerkt naar: ' . happy_status_label($newStatus));
             }
             happy_redirect('/admin/agenda');
@@ -1547,8 +1614,23 @@ try {
         if ($user['role'] !== 'admin') {
             send_403();
         }
-        render_layout('Systeemstatus', view_admin_system(happy_expected_schema_versions(), repo_applied_schema_versions($pdo)), ['noindex' => true]);
+        render_layout('Systeemstatus', view_admin_system(happy_expected_schema_versions(), repo_applied_schema_versions($pdo), happy_mail_enabled(), happy_flash_get('status'), happy_flash_get('error')), ['noindex' => true]);
         exit;
+    }
+
+    if ($path === '/admin/systeem/testmail' && $method === 'POST') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/admin/systeem');
+        if ($user['role'] !== 'admin') {
+            send_403();
+        }
+        require_csrf_or_400();
+        if (happy_mail_send((string) $user['email'], 'Testmail van HappyAlmere', "Hallo,\n\nDit is een testmail. De e-mailinstellingen van HappyAlmere werken.\n")) {
+            happy_flash_set('status', 'De mailserver heeft de testmail geaccepteerd. Controleer je inbox en de map met ongewenste e-mail.');
+        } else {
+            happy_flash_set('error', 'De testmail kon niet worden verstuurd. De reden staat in het PHP-foutenlogboek, op de regel met "mail not sent".');
+        }
+        happy_redirect('/admin/systeem');
     }
 
     // 14. Admin Privacy-First Cookieless Insights (/admin/statistieken — strictly Admin role)

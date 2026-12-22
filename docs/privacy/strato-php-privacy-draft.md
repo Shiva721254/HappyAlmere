@@ -11,6 +11,7 @@
 | Table | Personal data | Purpose | Legal basis (AVG art. 6) | Retention (as built) |
 |---|---|---|---|---|
 | `users` | e-mail, password hash, role, failed-login counter, lock time, created date, last sign-in (`last_login_at`, new in SQL 14) | User and business accounts | Contract (6.1.b) | Until the user deletes the account. Inactive accounts: **owner decision D5** |
+| `password_reset_tokens` (new in SQL 15) | link to the account, SHA-256 hash of the reset link, created and expiry time | Password reset | Contract (6.1.b) | Valid 60 minutes; deleted after use, with the account, or by housekeeping one day after expiry |
 | `user_favorites` | which places a user saved | Favourites feature | Contract | Deleted with the account (cascade) |
 | `business_submissions`, `business_claims` | free text, contact note, claimant role, linked user | Add or claim a business listing | Contract | Deleted with the account (cascade) |
 | `partner_orders` | linked user (nullable), `customer_email` (new in SQL 14), amounts, invoice reference, notes, Mollie payment id | Paid partner placements | Contract + legal obligation (6.1.c, art. 52 AWR) | **7 years**; kept after account deletion, unlinked from the account (P1 fixed) |

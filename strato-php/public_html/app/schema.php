@@ -26,6 +26,7 @@ function happy_expected_schema_versions(): array
         '12_mollie_partner_payments',
         '13_add_almere_underground',
         '14_privacy_retention',
+        '15_password_reset',
     ];
 }
 

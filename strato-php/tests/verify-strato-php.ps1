@@ -86,6 +86,26 @@ function Set-SessionValue([string]$Jar, [string]$Key, [int]$Value) {
     if ($LASTEXITCODE -ne 0) { throw "Could not edit session $sid" }
 }
 
+# Decoded text of the newest message for an address in the test mailbox ('' when there is none).
+function Get-LastMail([string]$To) {
+    $php = '$n = 0; $hit = ""; foreach (glob("/tmp/mail/*.eml") as $f) { $m = file_get_contents($f); if (stripos($m, "To: <" . $argv[1] . ">") !== false && (int) basename($f) > $n) { $n = (int) basename($f); $hit = $m; } } if ($hit !== "") { [$h, $b] = explode("\r\n\r\n", $hit, 2); echo iconv_mime_decode_headers($h, 0, "UTF-8")["Subject"], "\n", base64_decode($b); }'
+    return ((& docker compose --env-file $EnvFile -f $ComposeFile exec -T mail-sink php -r $php $To) -join "`n")
+}
+function Get-MailCount([string]$To) {
+    $php = '$n = 0; foreach (glob("/tmp/mail/*.eml") as $f) { $n += (int) (stripos(file_get_contents($f), "To: <" . $argv[1] . ">") !== false); } echo $n;'
+    return [int]((& docker compose --env-file $EnvFile -f $ComposeFile exec -T mail-sink php -r $php $To) -join '')
+}
+function Request-Reset([string]$Jar, [string]$Email) {
+    $form = (& $Curl -sS -b $Jar -c $Jar "$BaseUrl/account/wachtwoord-vergeten") -join "`n"
+    return (& $Curl -sS -b $Jar -c $Jar -X POST --data-urlencode "_csrf=$(Extract-Csrf $form)" --data-urlencode "email=$Email" `
+        "$BaseUrl/account/wachtwoord-vergeten") -join "`n"
+}
+function Submit-Reset([string]$Jar, [string]$Token, [string]$Phrase, [string]$Csrf) {
+    return (& $Curl -sS -i -b $Jar -c $Jar -X POST --data-urlencode "_csrf=$Csrf" --data-urlencode "token=$Token" `
+        --data-urlencode "newPassphrase=$Phrase" --data-urlencode "confirmPassphrase=$Phrase" `
+        "$BaseUrl/account/wachtwoord-herstellen") -join "`n"
+}
+
 function Extract-Csrf([string]$Html) {
     $m = [regex]::Match($Html, 'name="_csrf"\s+value="([^"]+)"')
     if (-not $m.Success) { throw "CSRF token not found in HTML" }
@@ -774,9 +794,78 @@ try {
     $toAbs = & $Curl -sS -b $sessionBJar -c $sessionBJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account"
     Assert-True ($toAbs -eq '302') "Active session older than 12 hours is signed out (302 to login)"
 
+    # 7e. Service e-mail: decisions, password reset, transport security
+    $mailEvent = Get-LastMail $testEmail
+    Assert-True ($mailEvent -match 'Goedgekeurd: Kunstlinie' -and $mailEvent -match 'Eigenaar geverifieerd!' -and $mailEvent -match 'has been approved') "Claim decision is mailed to the claimant in Dutch and English, with the editor's note"
+    Assert-True ((Get-MailCount $testEmail) -eq 3) "Submission, event and claim decisions each sent one message"
+
+    $rsEmail = "herstel-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + "@almere.test"
+    $rsNew = "AlmereWolk2026Test!"
+    New-PortalSession $sessionAJar $rsEmail $f1Phrase -Register
+    $loginHtml = (& $Curl -sS -c $sessionBJar "$BaseUrl/account/login") -join "`n"
+    Assert-True ($loginHtml -match 'href="/account/wachtwoord-vergeten"') "Login page links to the forgotten-password page"
+    $unknownHtml = Request-Reset $sessionBJar 'bestaat-niet@almere.test'
+    $knownHtml = Request-Reset $sessionBJar $rsEmail
+    $strip = { param($h) $h -replace 'value="[^"]*"', '' }
+    Assert-True ($knownHtml -match 'Als er een account' -and (& $strip $knownHtml) -eq (& $strip $unknownHtml)) "Known and unknown addresses get the same answer"
+    Assert-True ((Get-MailCount 'bestaat-niet@almere.test') -eq 0) "No mail goes to an address without an account"
+    $rsMail = Get-LastMail $rsEmail
+    $tokenMatch = [regex]::Match($rsMail, 'http://localhost:8089/account/wachtwoord-herstellen\?token=([a-f0-9]{64})')
+    Assert-True $tokenMatch.Success "Reset mail contains a link on the configured site address"
+    $token = $tokenMatch.Groups[1].Value
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM password_reset_tokens WHERE token_hash = '$token'").Trim() -eq '0' -and (Invoke-PreviewSql "SELECT COUNT(*) FROM password_reset_tokens WHERE token_hash = SHA2('$token', 256)").Trim() -eq '1') "Only a hash of the reset token is stored"
+
+    $rsForm = (& $Curl -sS -b $sessionBJar -c $sessionBJar "$BaseUrl/account/wachtwoord-herstellen?token=$token") -join "`n"
+    $rsCsrf = Extract-Csrf $rsForm
+    Assert-True ((Submit-Reset $sessionBJar $token 'tekort' $rsCsrf) -match 'minimaal 12') "A weak new password is refused and the link stays usable"
+    Invoke-PreviewSql "UPDATE users SET failed_attempts = 5, locked_until = UTC_TIMESTAMP() + INTERVAL 15 MINUTE WHERE email = '$rsEmail'" | Out-Null
+    Assert-True ((Submit-Reset $sessionBJar $token $rsNew $rsCsrf) -match 'Location: /account/login') "Reset link sets the new password (302 to login)"
+    $oldSess = & $Curl -sS -b $sessionAJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account"
+    Assert-True ($oldSess -eq '302') "Existing sessions are signed out after a reset"
+    Assert-True ((Submit-Reset $sessionBJar $token 'AlmereAnders2026Test!' $rsCsrf) -match 'Location: /account/wachtwoord-vergeten') "A used reset link does not work again"
+    New-PortalSession $sessionAJar $rsEmail $rsNew
+    Assert-True $true "Sign-in works with the new password, also on an account that was locked"
+    Assert-True ((Get-LastMail $rsEmail) -match 'wachtwoord is gewijzigd') "The owner is told by mail that the password changed"
+
+    # curl only sends jar cookies to the matching host, so pass the session cookie by hand.
+    $sidB = ((Get-Content $sessionBJar | Where-Object { $_ -match 'HappyAlmereSession' } | Select-Object -Last 1) -split '\s+')[-1]
+    & $Curl -sS -o $NullDevice -H "Host: evil.example" -H "Cookie: HappyAlmereSession=$sidB" -X POST --data-urlencode "_csrf=$rsCsrf" --data-urlencode "email=$rsEmail" "$BaseUrl/account/wachtwoord-vergeten"
+    $evilMail = Get-LastMail $rsEmail
+    Assert-True ($evilMail -match 'token=' -and -not ($evilMail -match 'evil\.example')) "A forged Host header does not end up in the reset link"
+    $expToken = [regex]::Match($evilMail, 'token=([a-f0-9]{64})').Groups[1].Value
+    Invoke-PreviewSql "UPDATE password_reset_tokens SET expires_at = UTC_TIMESTAMP() - INTERVAL 1 MINUTE WHERE token_hash = SHA2('$expToken', 256)" | Out-Null
+    Assert-True ((Submit-Reset $sessionBJar $expToken $rsNew $rsCsrf) -match 'Location: /account/wachtwoord-vergeten') "An expired reset link is refused"
+    Invoke-PreviewSql "DELETE FROM portal_rate_limits WHERE bucket_key <> '~housekeeping'" | Out-Null
+    $before = Get-MailCount $rsEmail
+    1..4 | ForEach-Object { Request-Reset $sessionBJar $rsEmail | Out-Null }
+    Assert-True ((Get-MailCount $rsEmail) - $before -eq 2) "At most 3 reset mails an hour per account"
+    Request-Reset $sessionBJar $rsEmail | Out-Null
+    Assert-True ((Request-Reset $sessionBJar $rsEmail) -match 'Te veel aanvragen') "Reset requests are rate limited per IP address"
+
+    $sysForMail = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join "`n"
+    & $Curl -sS -o $NullDevice -b $adminJar -c $adminJar -X POST --data-urlencode "_csrf=$(Extract-Csrf $sysForMail)" "$BaseUrl/admin/systeem/testmail"
+    Assert-True ((Get-LastMail 'admin@happyalmere.local') -match 'Testmail van HappyAlmere') "Admin can send a test mail from /admin/systeem"
+
+    $certFile = Join-Path $TempDir "ha-sink-$PID.pem"
+    & docker compose --env-file $EnvFile -f $ComposeFile cp mail-sink:/tmp/cert.pem $certFile 2>&1 | Out-Null
+    & docker compose --env-file $EnvFile -f $ComposeFile cp $certFile web:/tmp/sink-cert.pem 2>&1 | Out-Null
+    Remove-Item -Force $certFile
+    function Test-Smtp([string[]]$Env2, [string]$To) {
+        $php = 'chdir("/var/www/html"); foreach (["bootstrap","i18n","mail"] as $f) { require "app/$f.php"; } echo happy_mail_send($argv[1], "Tls\r\nBcc: x@evil.example", "Proef €") ? "sent" : "refused";'
+        $envArgs = @($Env2 | ForEach-Object { '-e'; $_ })
+        return ((& docker compose --env-file $EnvFile -f $ComposeFile exec -T @envArgs web php -d error_log=/dev/null -r $php $To) -join '')
+    }
+    $tls = @('HAPPY_SMTP_SECURITY=ssl', 'HAPPY_SMTP_PORT=4650', 'HAPPY_SMTP_USER=tester')
+    Assert-True ((Test-Smtp ($tls + 'HAPPY_SMTP_PASSWORD=sink-password' + 'SSL_CERT_FILE=/tmp/sink-cert.pem') 'tls@almere.test') -eq 'sent') "Mail is sent over TLS with a sign-in"
+    Assert-True (-not ((Get-LastMail 'tls@almere.test') -match '(?m)^Bcc:') -and (Get-LastMail 'tls@almere.test') -match 'Proef €') "Line breaks in a subject cannot add mail headers"
+    Assert-True ((Test-Smtp ($tls + 'HAPPY_SMTP_PASSWORD=sink-password') 'tls2@almere.test') -eq 'refused') "An untrusted mail server certificate is refused"
+    Assert-True ((Test-Smtp ($tls + 'HAPPY_SMTP_PASSWORD=wrong' + 'SSL_CERT_FILE=/tmp/sink-cert.pem') 'tls2@almere.test') -eq 'refused') "A wrong mailbox password is reported as not sent"
+    Assert-True ((Test-Smtp @('HAPPY_SMTP_USER=tester', 'HAPPY_SMTP_PASSWORD=sink-password') 'tls2@almere.test') -eq 'refused') "Mailbox credentials are never sent without TLS"
+    Assert-True ((Test-Smtp @('HAPPY_SMTP_HOST=') 'tls2@almere.test') -eq 'refused') "Without smtp_host, e-mail is off"
+
     # 9. Schema version ledger and safe re-run of every SQL script (upgrade path on populated data)
     $sysHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join "`n"
-    Assert-True ($sysHtml -match 'Alle 14 databasescripts zijn toegepast') "/admin/systeem reports all 14 SQL scripts applied"
+    Assert-True ($sysHtml -match 'Alle 15 databasescripts zijn toegepast') "/admin/systeem reports all 15 SQL scripts applied"
     $sysUserCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/systeem"
     Assert-True ($sysUserCode -eq '403' -or $sysUserCode -eq '302') "Non-admin cannot open /admin/systeem"
     $spotsBefore = Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries"
@@ -785,7 +874,7 @@ try {
     & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb `
         sh -c 'for f in /docker-entrypoint-initdb.d/*.sql; do mariadb -uroot happyalmere < "$f" || exit 1; done'
     Assert-True ($LASTEXITCODE -eq 0) "All SQL scripts re-run cleanly on the populated database"
-    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '14') "schema_migrations holds exactly 14 versions after re-run"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '15') "schema_migrations holds exactly 15 versions after re-run"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries").Trim() -eq $spotsBefore.Trim()) "Re-run keeps every listing (no duplicates, no loss)"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM users").Trim() -eq $usersBefore.Trim()) "Re-run keeps every user account"
 

@@ -76,6 +76,14 @@ Add to `config.local.php` (all optional; defaults in brackets):
 - `'session_idle_minutes'` (30) and `'session_absolute_hours'` (12): sign-out after inactivity / after sign-in. After this deploy every signed-in user has to sign in once more.
 - `'audit_retention_months'` (12) and `'tip_retention_months'` (12): automatic clean-up, runs at most once an hour.
 
+## Step 5d — Service e-mail and password reset (22 December 2026)
+1. Run `strato-php/sql/15_password_reset.sql` in phpMyAdmin (safe to re-run; only adds a table).
+2. In the STRATO customer login, create or choose a mailbox, for example `noreply@happyalmere.nl`.
+3. Add to `config.local.php`: `'smtp_host' => 'smtp.strato.de'`, `'smtp_port' => 465`, `'smtp_user'` (the full mailbox address), `'smtp_password'` and `'mail_from'` (the same address). Never put the password in Git or in a chat.
+4. Sign in as admin, open `/admin/systeem` and press "Stuur testmail". If it fails, the reason is in the PHP error log on the line with "mail not sent".
+
+Without these settings the site works as before: the "Wachtwoord vergeten?" link stays hidden and no e-mail is sent.
+
 ## Step 5b — Optional: Online Partner Payments via Mollie (R4)
 1. In STRATO phpMyAdmin, run `strato-php/sql/12_mollie_partner_payments.sql` (safe to re-run).
 2. In the Mollie dashboard (my.mollie.com), enable iDEAL and copy the **test** API key (`test_...`).

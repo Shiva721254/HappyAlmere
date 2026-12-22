@@ -744,6 +744,7 @@ function view_privacy(): string
     if ($isEn) {
         $rows = [
             ['Account (e-mail address, hashed password, role, last sign-in)', 'Your account, favourites and business portal', 'Contract (Art. 6(1)(b) GDPR)', 'Until you delete your account'],
+            ['Password reset link (only an irreversible code of the link)', 'Letting you choose a new password', 'Contract', 'Valid for 60 minutes, deleted after use or within about a day'],
             ['Favourites, business submissions and claims', 'The features you use', 'Contract', 'Deleted together with your account'],
             ['Partner orders and invoices (e-mail address, amount, invoice reference, Mollie payment id)', 'Partner packages and bookkeeping', 'Contract and legal obligation (Art. 6(1)(b) and (c))', '7 years (Dutch tax law); kept after account deletion'],
             ['Anonymous correction tips', 'Keeping listings accurate', 'Legitimate interest (Art. 6(1)(f))', $tipMonths . ' months after they are handled'],
@@ -805,6 +806,7 @@ HTML;
 
     $rows = [
         ['Account (e-mailadres, versleuteld wachtwoord, rol, laatste inlog)', 'Je account, favorieten en ondernemersportaal', 'Overeenkomst (art. 6 lid 1 sub b AVG)', 'Tot je je account verwijdert'],
+        ['Herstellink voor je wachtwoord (alleen een onomkeerbare code van de link)', 'Je een nieuw wachtwoord laten kiezen', 'Overeenkomst', '60 minuten geldig, na gebruik of binnen ongeveer een dag verwijderd'],
         ['Favorieten, aanmeldingen en claims van plekken', 'De functies die je gebruikt', 'Overeenkomst', 'Samen met je account verwijderd'],
         ['Partnerbestellingen en facturen (e-mailadres, bedrag, factuurnummer, Mollie-betaalkenmerk)', 'Partnerpakketten en boekhouding', 'Overeenkomst en wettelijke plicht (art. 6 lid 1 sub b en c)', '7 jaar (fiscale bewaarplicht); blijft bewaard na verwijderen van je account'],
         ['Anonieme correctietips', 'Vermeldingen actueel houden', 'Gerechtvaardigd belang (art. 6 lid 1 sub f)', $tipMonths . ' maanden na verwerking'],
@@ -911,7 +913,7 @@ function view_access_denied(): string
 HTML;
 }
 
-function view_login(?string $error, ?string $status, string $email, string $returnUrl): string
+function view_login(?string $error, ?string $status, string $email, string $returnUrl, bool $canReset = false): string
 {
     $csrf = happy_csrf_token();
     ob_start();
@@ -937,8 +939,72 @@ function view_login(?string $error, ?string $status, string $email, string $retu
             <button type="submit" class="button"><?= e(t('login_title')) ?></button>
         </form>
         <div class="page-actions">
+            <?php if ($canReset): ?><a class="reset-link" href="/account/wachtwoord-vergeten"><?= e(t('login_forgot_link')) ?></a><?php endif; ?>
             <a class="reset-link" href="/account/register?returnUrl=<?= rawurlencode($returnUrl) ?>"><?= e(t('login_register_link')) ?></a>
         </div>
+    </div>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_forgot_password(?string $error, bool $sent, string $email): string
+{
+    $csrf = happy_csrf_token();
+    ob_start();
+    ?>
+<section class="wrap section">
+    <div class="auth-card">
+        <p class="eyebrow page-eyebrow"><?= e(t('login_eyebrow')) ?></p>
+        <h1><?= e(t('forgot_title')) ?></h1>
+        <?php if ($sent): ?>
+            <div class="alert-success" role="status"><?= e(t('forgot_sent')) ?></div>
+        <?php else: ?>
+            <p class="muted"><?= e(t('forgot_lead')) ?></p>
+            <?php if ($error): ?><div class="alert-error" role="alert"><?= e($error) ?></div><?php endif; ?>
+            <form method="post" action="/account/wachtwoord-vergeten" class="stack-form">
+                <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+                <div class="form-field">
+                    <label for="email"><?= e(t('field_email')) ?></label>
+                    <input id="email" name="email" type="email" required autocomplete="email" maxlength="190" value="<?= e($email) ?>">
+                </div>
+                <button type="submit" class="button"><?= e(t('forgot_btn')) ?></button>
+            </form>
+        <?php endif; ?>
+        <div class="page-actions">
+            <a class="reset-link" href="/account/login"><?= e(t('forgot_back')) ?></a>
+        </div>
+    </div>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_reset_password(?string $error, string $token): string
+{
+    $csrf = happy_csrf_token();
+    ob_start();
+    ?>
+<section class="wrap section">
+    <div class="auth-card">
+        <p class="eyebrow page-eyebrow"><?= e(t('login_eyebrow')) ?></p>
+        <h1><?= e(t('reset_title')) ?></h1>
+        <p class="muted"><?= e(t('reset_lead')) ?></p>
+        <?php if ($error): ?><div class="alert-error" role="alert"><?= e($error) ?></div><?php endif; ?>
+        <form method="post" action="/account/wachtwoord-herstellen" class="stack-form">
+            <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+            <input type="hidden" name="token" value="<?= e($token) ?>">
+            <div class="form-field">
+                <label for="new-pass"><?= e(t('account_pw_new')) ?></label>
+                <input id="new-pass" name="newPassphrase" type="password" required autocomplete="new-password" minlength="12" maxlength="128" aria-describedby="new-pass-hint">
+                <span class="field-hint" id="new-pass-hint"><?= e(t('password_hint')) ?></span>
+            </div>
+            <div class="form-field">
+                <label for="cnf-pass"><?= e(t('account_pw_cnf')) ?></label>
+                <input id="cnf-pass" name="confirmPassphrase" type="password" required autocomplete="new-password" minlength="12" maxlength="128">
+            </div>
+            <button type="submit" class="button"><?= e(t('reset_btn')) ?></button>
+        </form>
     </div>
 </section>
     <?php
@@ -2547,7 +2613,7 @@ function view_guide_detail(array $guide, array $items, array $districts, ?string
     return (string) ob_get_clean();
 }
 
-function view_admin_system(array $expected, ?array $applied): string
+function view_admin_system(array $expected, ?array $applied, bool $mailEnabled, ?string $status = null, ?string $error = null): string
 {
     $missing = $applied === null ? $expected : array_values(array_diff($expected, array_keys($applied)));
     ob_start();
@@ -2555,6 +2621,8 @@ function view_admin_system(array $expected, ?array $applied): string
 <section class="wrap section">
     <p class="eyebrow page-eyebrow">Beheer · Systeem</p>
     <h1>Systeemstatus</h1>
+    <?php if ($status): ?><p class="alert-success" role="status"><?= e($status) ?></p><?php endif; ?>
+    <?php if ($error): ?><p class="alert-error" role="alert"><?= e($error) ?></p><?php endif; ?>
     <?php if ($applied === null): ?>
         <p class="alert-error" role="alert">De tabel <code>schema_migrations</code> bestaat nog niet. Voer alle scripts uit <code>strato-php/sql/</code> opnieuw uit in phpMyAdmin (ze zijn veilig om opnieuw te draaien).</p>
     <?php elseif ($missing === []): ?>
@@ -2575,6 +2643,16 @@ function view_admin_system(array $expected, ?array $applied): string
         <?php endforeach; ?>
         </tbody>
     </table>
+    <h2>E-mail</h2>
+    <?php if ($mailEnabled): ?>
+        <p class="muted">E-mail is ingesteld. Stuur een testmail naar je eigen adres om te controleren of de mailserver de gegevens accepteert.</p>
+        <form method="post" action="/admin/systeem/testmail" class="page-actions">
+            <input type="hidden" name="_csrf" value="<?= e(happy_csrf_token()) ?>">
+            <button type="submit" class="button-secondary">Stuur testmail</button>
+        </form>
+    <?php else: ?>
+        <p class="muted">E-mail staat uit: vul <code>smtp_host</code>, <code>smtp_user</code>, <code>smtp_password</code> en <code>mail_from</code> in <code>app/config.local.php</code> in. Tot die tijd is "Wachtwoord vergeten?" verborgen en krijgen indieners geen bericht over een beslissing.</p>
+    <?php endif; ?>
 </section>
     <?php
     return (string) ob_get_clean();

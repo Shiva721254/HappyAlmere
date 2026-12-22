@@ -41,6 +41,13 @@ function happy_load_config(): array
         'mollie_api_base' => getenv('HAPPY_MOLLIE_API_BASE') ?: 'https://api.mollie.com/v2',
         // Extra checkout host allowed besides mollie.com (only for the local test double).
         'mollie_checkout_host' => getenv('HAPPY_MOLLIE_CHECKOUT_HOST') ?: '',
+        // Service e-mail over SMTP (password reset, moderation decisions). Empty host = no e-mail.
+        'smtp_host' => getenv('HAPPY_SMTP_HOST') ?: '',
+        'smtp_port' => (int) (getenv('HAPPY_SMTP_PORT') ?: 465),
+        'smtp_security' => getenv('HAPPY_SMTP_SECURITY') ?: 'ssl',
+        'smtp_user' => getenv('HAPPY_SMTP_USER') ?: '',
+        'smtp_password' => getenv('HAPPY_SMTP_PASSWORD') ?: '',
+        'mail_from' => getenv('HAPPY_MAIL_FROM') ?: '',
         'vat_rate_percent' => (int) (getenv('HAPPY_VAT_RATE_PERCENT') ?: 21),
         // S2 (G06): a signed-in session ends after this much inactivity, and in any case this long after sign-in.
         'session_idle_minutes' => (int) (getenv('HAPPY_SESSION_IDLE_MINUTES') ?: 30),
@@ -500,6 +507,10 @@ function happy_housekeeping(PDO $pdo): void
             ->execute([$auditMonths]);
         $pdo->prepare("DELETE FROM listing_correction_tips WHERE status <> 'pending' AND reviewed_at IS NOT NULL AND reviewed_at < (NOW() - INTERVAL ? MONTH)")
             ->execute([$tipMonths]);
+        if (happy_schema_has($pdo, '15_password_reset')) {
+            // One day after expiry; the hourly request limit only looks back one hour.
+            $pdo->exec('DELETE FROM password_reset_tokens WHERE expires_at < (UTC_TIMESTAMP() - INTERVAL 1 DAY)');
+        }
     } catch (Throwable $e) {
         error_log('[happyalmere] housekeeping skipped: ' . get_class($e) . ': ' . $e->getMessage());
     }
