@@ -50,7 +50,7 @@ No tracking cookies, no analytics, no third-party scripts: the CSP forbids all s
 
 | Right | How | Status |
 |---|---|---|
-| Access (art. 15) / portability (art. 20) | E-mail to privacy@happyalmere.nl; admin exports the user's rows by hand | Manual, works. Respond within 1 month. |
+| Access (art. 15) / portability (art. 20) | "Mijn gegevens downloaden" on `/account` (JSON, password required; `app/data_export.php`), or e-mail to privacy@happyalmere.nl | Self-service. Respond to e-mails within 1 month. **A new table with personal data must be added to the export.** |
 | Erasure (art. 17) | Self-service: My account -> delete | Built and tested. Invoices stay (legal obligation, art. 17.3.b) |
 | Rectification (art. 16) | Change password in account; e-mail for anything else | Works |
 | Objection / restriction (art. 18, 21) | E-mail | Manual |

@@ -843,6 +843,28 @@ try {
     $postCancelDetail = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
     Assert-True (-not ($postCancelDetail -match '★ Lokale partner')) "Cancelled partner badge is immediately removed"
 
+    # 5h. AVG/GDPR art. 15/20: download my data
+    $exWrong = Send-Form $userJar '/account' '/account/gegevens' @('exportPassphrase=NietMijnWachtwoord1!')
+    Assert-True ($exWrong -match '(?m)^HTTP/\S+ 302' -and -not ($exWrong -match 'Content-Disposition')) "Data download is refused with a wrong password"
+    Assert-True ((& $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account/gegevens") -ne '200') "Data download does not work as a plain link"
+    $exRaw = Send-Form $userJar '/account' '/account/gegevens' @("exportPassphrase=$testPhrase")
+    Assert-True ($exRaw -match 'Content-Disposition: attachment; filename="happyalmere-mijn-gegevens-' -and $exRaw -match '(?i)Cache-Control:[^\n]*no-store') "Data download is a file that is not cached"
+    $exData = $exRaw.Substring($exRaw.IndexOf('{')) | ConvertFrom-Json
+    Assert-True ($exData.account.email -eq $testEmail) "The download holds the user's own account"
+    $exUid = Invoke-PreviewSql "SELECT id FROM users WHERE email = '$testEmail'"
+    foreach ($pair in @(@('favourites', 'user_favorites', 'user_id'), @('owned_listings', 'discovery_entries', 'owner_user_id'), @('submitted_places', 'business_submissions', 'user_id'), @('claims', 'business_claims', 'user_id'), @('listing_changes', 'listing_edits', 'user_id'), @('submitted_events', 'local_events', 'submitted_by_user_id'), @('partner_orders', 'partner_orders', 'user_id'))) {
+        $exCount = [int](Invoke-PreviewSql "SELECT COUNT(*) FROM $($pair[1]) WHERE $($pair[2]) = $exUid")
+        Assert-True (@($exData.($pair[0])).Count -eq $exCount) "The download holds all $exCount rows of $($pair[0])"
+    }
+    Assert-True (@($exData.invoices).Count -eq 2 -and $exData.invoices[0].data.buyer.street -eq 'Voorbeeldlaan 12') "The download holds the invoices with their contents"
+    $exHash = Invoke-PreviewSql "SELECT pass_hash FROM users WHERE id = $exUid"
+    Assert-True (-not $exRaw.Contains($exHash) -and -not ($exRaw -match 'pass_hash|totp_secret|admin@happyalmere\.local')) "The download has no password hash, two-step key or other account"
+
+    # A new table with a link to users must be added to the download (or listed here with a reason).
+    $exTables = Invoke-PreviewSql "SELECT GROUP_CONCAT(DISTINCT TABLE_NAME ORDER BY TABLE_NAME) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'happyalmere' AND COLUMN_NAME LIKE '%user_id'"
+    # password_reset_tokens and user_recovery_codes only hold hashes of security keys.
+    Assert-True ($exTables -eq 'business_claims,business_submissions,discovery_entries,listing_edits,local_events,partner_orders,password_reset_tokens,portal_audit_events,user_favorites,user_recovery_codes') "Every table linked to a user is covered by the download"
+
     # 6. AVG/GDPR Self-Service Account Deletion (also cleanly unlinks owner_user_id without deleting public spot)
     $acctForDel = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"
     $delCsrf = Extract-Csrf $acctForDel
