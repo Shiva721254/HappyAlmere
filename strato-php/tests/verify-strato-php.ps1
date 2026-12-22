@@ -95,6 +95,33 @@ function Get-MailCount([string]$To) {
     $php = '$n = 0; foreach (glob("/tmp/mail/*.eml") as $f) { $n += (int) (stripos(file_get_contents($f), "To: <" . $argv[1] . ">") !== false); } echo $n;'
     return [int]((& docker compose --env-file $EnvFile -f $ComposeFile exec -T mail-sink php -r $php $To) -join '')
 }
+# Current authenticator code, computed independently of the PHP code under test (RFC 6238).
+function Get-Totp([string]$Secret, [int]$Offset = 0) {
+    $bits = -join ($Secret.ToCharArray() | ForEach-Object { [Convert]::ToString('ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.IndexOf($_), 2).PadLeft(5, '0') })
+    $key = [byte[]]@(for ($i = 0; $i + 8 -le $bits.Length; $i += 8) { [Convert]::ToByte($bits.Substring($i, 8), 2) })
+    $msg = [BitConverter]::GetBytes([long]([math]::Floor([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() / 30) + $Offset))
+    [Array]::Reverse($msg)
+    $h = [System.Security.Cryptography.HMACSHA1]::new($key).ComputeHash($msg)
+    $o = $h[19] -band 15
+    $n = (([long]($h[$o] -band 127)) -shl 24) -bor (([long]$h[$o + 1]) -shl 16) -bor (([long]$h[$o + 2]) -shl 8) -bor $h[$o + 3]
+    return ($n % 1000000).ToString('D6')
+}
+function Send-Form([string]$Jar, [string]$FormPath, [string]$PostPath, [string[]]$Fields) {
+    $form = (& $Curl -sS -b $Jar -c $Jar "$BaseUrl$FormPath") -join "`n"
+    $data = @("_csrf=$(Extract-Csrf $form)") + $Fields | ForEach-Object { '--data-urlencode'; $_ }
+    return (& $Curl -sS -i -b $Jar -c $Jar -X POST @data "$BaseUrl$PostPath") -join "`n"
+}
+# Sets up two-step login for a signed-in admin; returns the secret and the recovery codes.
+function Enable-TwoFactor([string]$Jar, [string]$Phrase) {
+    $html = (& $Curl -sS -b $Jar -c $Jar "$BaseUrl/account/tweestaps") -join "`n"
+    $secret = [regex]::Match($html, '<code>([A-Z2-7 ]{39})</code>').Groups[1].Value -replace ' ', ''
+    if (-not $secret) { throw 'No two-step secret on the set-up page' }
+    $done = Send-Form $Jar '/account/tweestaps' '/account/tweestaps' @("currentPassphrase=$Phrase", "code=$(Get-Totp $secret)")
+    $codes = @([regex]::Matches($done, '<code>([a-f0-9]{4}(?:-[a-f0-9]{4}){3})</code>') | ForEach-Object { $_.Groups[1].Value })
+    if ($codes.Count -ne 8) { throw "Two-step set-up failed" }
+    return @{ Secret = $secret; Codes = $codes; Html = $html }
+}
+
 function Request-Reset([string]$Jar, [string]$Email) {
     $form = (& $Curl -sS -b $Jar -c $Jar "$BaseUrl/account/wachtwoord-vergeten") -join "`n"
     return (& $Curl -sS -b $Jar -c $Jar -X POST --data-urlencode "_csrf=$(Extract-Csrf $form)" --data-urlencode "email=$Email" `
@@ -449,6 +476,8 @@ try {
     Assert-True ($subCode -eq '302') "Business submission created via /portal/aanmelden (302)"
 
     # 5. Admin Login + Approve & Publish Live!
+    # The accessibility run may have set up two-step login for this admin already; start clean.
+    Invoke-PreviewSql "UPDATE users SET totp_secret = NULL, totp_last_step = NULL WHERE email = 'admin@happyalmere.local'" | Out-Null
     $adminSecret = Get-AdminSecret $EnvFile
     $admGet = (& $Curl -sS -c $adminJar "$BaseUrl/account/login") -join "`n"
     $admCsrf = Extract-Csrf $admGet
@@ -458,6 +487,11 @@ try {
         --data-urlencode "passphrase=$adminSecret" `
         "$BaseUrl/account/login"
     Assert-True ($admLoginCode -eq '302') "Admin login succeeds (302)"
+    $noTotp = (& $Curl -sS -i -b $adminJar -c $adminJar "$BaseUrl/admin/moderatie") -join "`n"
+    Assert-True ($noTotp -match 'Location: /account/tweestaps') "Admin without two-step login is sent to the set-up page"
+    $admin2fa = Enable-TwoFactor $adminJar $adminSecret
+    Assert-True ($admin2fa.Html -match '<svg class="qr-code"') "Set-up page shows a QR code"
+    Assert-True $true "Admin switches on two-step login and gets 8 recovery codes"
 
     $modHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/moderatie") -join "`n"
     Assert-True ($modHtml -match [regex]::Escape($spotTitle)) "Admin moderation queue shows pending submission"
@@ -744,6 +778,7 @@ try {
     $modEmail = "moderator-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + "@almere.test"
     New-PortalSession $modJar $modEmail $f1Phrase -Register
     Invoke-PreviewSql "UPDATE users SET role = 'admin' WHERE email = '$modEmail'" | Out-Null
+    Enable-TwoFactor $modJar $f1Phrase | Out-Null
     $modBefore = & $Curl -sS -b $modJar -c $modJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/moderatie"
     Assert-True ($modBefore -eq '200') "Promoted moderator's existing session opens /admin/moderatie (200)"
     Invoke-PreviewSql "UPDATE users SET role = 'user' WHERE email = '$modEmail'" | Out-Null
@@ -863,9 +898,55 @@ try {
     Assert-True ((Test-Smtp @('HAPPY_SMTP_USER=tester', 'HAPPY_SMTP_PASSWORD=sink-password') 'tls2@almere.test') -eq 'refused') "Mailbox credentials are never sent without TLS"
     Assert-True ((Test-Smtp @('HAPPY_SMTP_HOST=') 'tls2@almere.test') -eq 'refused') "Without smtp_host, e-mail is off"
 
+    # 7f. G06 S1: two-step login
+    Invoke-PreviewSql "DELETE FROM portal_rate_limits WHERE bucket_key <> '~housekeeping'" | Out-Null
+    $tfEmail = "beheer-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + "@almere.test"
+    New-PortalSession $sessionAJar $tfEmail $f1Phrase -Register
+    $tfUser404 = & $Curl -sS -b $sessionAJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account/tweestaps"
+    Assert-True ($tfUser404 -eq '404') "Ordinary accounts do not get the two-step set-up page"
+    New-PortalSession $sessionBJar $tfEmail $f1Phrase
+    Invoke-PreviewSql "UPDATE users SET role = 'admin' WHERE email = '$tfEmail'" | Out-Null
+    $tfBad = Send-Form $sessionAJar '/account/tweestaps' '/account/tweestaps' @("currentPassphrase=fout", "code=000000")
+    Assert-True ($tfBad -match 'huidige wachtwoord klopt niet') "Set-up asks for the current password"
+    $tf = Enable-TwoFactor $sessionAJar $f1Phrase
+    $tfStored = Invoke-PreviewSql "SELECT totp_secret FROM users WHERE email = '$tfEmail'"
+    Assert-True ($tfStored -match '^v1:' -and -not $tfStored.Contains($tf.Secret)) "The two-step secret is stored encrypted"
+    $tfOther = & $Curl -sS -b $sessionBJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account"
+    Assert-True ($tfOther -eq '302') "Switching on two-step login signs out other sessions"
+    New-PortalSession $sessionBJar $tfEmail $f1Phrase
+    $tfHalf = & $Curl -sS -b $sessionBJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/moderatie"
+    $tfHalfAcct = & $Curl -sS -b $sessionBJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account"
+    Assert-True ($tfHalf -eq '302' -and $tfHalfAcct -eq '302') "The password alone does not sign in"
+    Assert-True ((Send-Form $sessionBJar '/account/login/code' '/account/login/code' @("code=$(Get-Totp $tf.Secret -5)")) -match 'klopt niet') "An old code is refused"
+    $tfCode = Get-Totp $tf.Secret 1
+    Assert-True ((Send-Form $sessionBJar '/account/login/code' '/account/login/code' @("code=$tfCode")) -match 'HTTP/1.1 302') "Password plus app code signs in"
+    $tfIn = & $Curl -sS -b $sessionBJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/moderatie"
+    Assert-True ($tfIn -eq '200') "Admin pages open after both steps"
+    New-PortalSession $sessionBJar $tfEmail $f1Phrase
+    Assert-True ((Send-Form $sessionBJar '/account/login/code' '/account/login/code' @("code=$tfCode")) -match 'al gebruikt') "The same app code does not work twice"
+    Assert-True ((Send-Form $sessionBJar '/account/login/code' '/account/login/code' @("code=$($tf.Codes[0].ToUpper())")) -match 'HTTP/1.1 302') "A recovery code signs in"
+    New-PortalSession $sessionBJar $tfEmail $f1Phrase
+    Assert-True ((Send-Form $sessionBJar '/account/login/code' '/account/login/code' @("code=$($tf.Codes[0])")) -match 'al gebruikt') "A recovery code works only once"
+    Invoke-PreviewSql "DELETE FROM portal_rate_limits WHERE bucket_key <> '~housekeeping'" | Out-Null
+    1..4 | ForEach-Object {
+        New-PortalSession $sessionBJar $tfEmail $f1Phrase
+        Send-Form $sessionBJar '/account/login/code' '/account/login/code' @('code=000000') | Out-Null
+    }
+    Assert-True ((Send-Form $sessionBJar '/account/login/code' '/account/login/code' @("code=$($tf.Codes[1])")) -match 'vergrendeld') "Five wrong codes lock the account, also when the password is repeated in between"
+    Invoke-PreviewSql "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE email = '$tfEmail'" | Out-Null
+    Invoke-PreviewSql "DELETE FROM portal_rate_limits WHERE bucket_key <> '~housekeeping'" | Out-Null
+    $tfOff = Send-Form $sessionBJar '/account/login/code' '/account/login/code' @("code=$($tf.Codes[2])")
+    $tfRenew = Send-Form $sessionBJar '/account/tweestaps' '/account/tweestaps' @("currentPassphrase=$f1Phrase", "code=$($tf.Codes[3])", 'action=codes')
+    $tfNew = [regex]::Match($tfRenew, '<code>([a-f0-9-]{19})</code>').Groups[1].Value
+    Assert-True ((Send-Form $sessionBJar '/account/tweestaps' '/account/tweestaps' @("currentPassphrase=$f1Phrase", "code=$($tf.Codes[4])", 'action=off')) -match 'klopt niet') "New recovery codes replace the old ones"
+    Assert-True ((Send-Form $sessionBJar '/account/tweestaps' '/account/tweestaps' @("currentPassphrase=$f1Phrase", "code=$tfNew", 'action=off')) -match 'Location: /account\s') "Two-step login can be switched off with password and code"
+    Assert-True ((Get-LastMail $tfEmail) -match 'uitgeschakeld') "Switching it off is reported by mail"
+    $tfGate = (& $Curl -sS -i -b $sessionBJar "$BaseUrl/admin/plekken") -join "`n"
+    Assert-True ($tfGate -match 'Location: /account/tweestaps') "Without two-step login the admin pages are closed again"
+
     # 9. Schema version ledger and safe re-run of every SQL script (upgrade path on populated data)
     $sysHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join "`n"
-    Assert-True ($sysHtml -match 'Alle 15 databasescripts zijn toegepast') "/admin/systeem reports all 15 SQL scripts applied"
+    Assert-True ($sysHtml -match 'Alle 16 databasescripts zijn toegepast') "/admin/systeem reports all 16 SQL scripts applied"
     $sysUserCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/systeem"
     Assert-True ($sysUserCode -eq '403' -or $sysUserCode -eq '302') "Non-admin cannot open /admin/systeem"
     $spotsBefore = Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries"
@@ -874,7 +955,7 @@ try {
     & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb `
         sh -c 'for f in /docker-entrypoint-initdb.d/*.sql; do mariadb -uroot happyalmere < "$f" || exit 1; done'
     Assert-True ($LASTEXITCODE -eq 0) "All SQL scripts re-run cleanly on the populated database"
-    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '15') "schema_migrations holds exactly 15 versions after re-run"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '16') "schema_migrations holds exactly 16 versions after re-run"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries").Trim() -eq $spotsBefore.Trim()) "Re-run keeps every listing (no duplicates, no loss)"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM users").Trim() -eq $usersBefore.Trim()) "Re-run keeps every user account"
 

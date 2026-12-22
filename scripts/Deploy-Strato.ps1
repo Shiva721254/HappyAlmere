@@ -36,6 +36,8 @@ $appFiles = @(
     (Join-Path $PublicDir 'app\repository.php'),
     (Join-Path $PublicDir 'app\mollie.php'),
     (Join-Path $PublicDir 'app\mail.php'),
+    (Join-Path $PublicDir 'app\qr.php'),
+    (Join-Path $PublicDir 'app\twofactor.php'),
     (Join-Path $PublicDir 'app\schema.php'),
     (Join-Path $PublicDir 'app\views.php')
 )

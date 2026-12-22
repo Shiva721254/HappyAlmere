@@ -15,6 +15,8 @@ require_once __DIR__ . '/app/repository.php';
 require_once __DIR__ . '/app/schema.php';
 require_once __DIR__ . '/app/mollie.php';
 require_once __DIR__ . '/app/mail.php';
+require_once __DIR__ . '/app/qr.php';
+require_once __DIR__ . '/app/twofactor.php';
 require_once __DIR__ . '/app/views.php';
 
 $cfg = happy_load_config();
@@ -697,42 +699,78 @@ try {
                 exit;
             }
 
-            $stmt = $pdo->prepare('SELECT id, email, pass_hash, role, failed_attempts, locked_until FROM users WHERE email = ? LIMIT 1');
+            $totpColumn = happy_schema_has($pdo, '16_admin_two_factor') ? 'totp_secret' : 'NULL AS totp_secret';
+            $stmt = $pdo->prepare('SELECT id, email, pass_hash, role, locked_until, ' . $totpColumn . ' FROM users WHERE email = ? LIMIT 1');
             $stmt->execute([$email]);
             $u = $stmt->fetch();
 
-            $nowUtc = new DateTimeImmutable('now', new DateTimeZone('UTC'));
-            if ($u && !empty($u['locked_until'])) {
-                $lockedUntil = new DateTimeImmutable((string) $u['locked_until'], new DateTimeZone('UTC'));
-                if ($lockedUntil > $nowUtc) {
-                    render_layout('Inloggen', view_login('Dit account is tijdelijk vergrendeld na te veel mislukte pogingen. Probeer het over 15 minuten opnieuw.', null, $email, $returnUrl, happy_password_reset_available($pdo)), ['noindex' => true]);
-                    exit;
-                }
+            if ($u && happy_login_locked($u['locked_until'])) {
+                render_layout('Inloggen', view_login('Dit account is tijdelijk vergrendeld na te veel mislukte pogingen. Probeer het over 15 minuten opnieuw.', null, $email, $returnUrl, happy_password_reset_available($pdo)), ['noindex' => true]);
+                exit;
             }
 
             if ($u && password_verify($pass, (string) $u['pass_hash'])) {
-                $pdo->prepare('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = ?')->execute([$u['id']]);
-                if (happy_schema_has($pdo, '14_privacy_retention')) {
-                    // P4 (G07): basis for a later clean-up of inactive accounts.
-                    $pdo->prepare('UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([$u['id']]);
+                if ($u['totp_secret'] !== null) {
+                    // Not signed in yet: the session only remembers which account passed step one.
+                    // The failure counter is kept, so a known password gives no extra code guesses.
+                    session_regenerate_id(true);
+                    unset($_SESSION['uid']);
+                    $_SESSION['login_step2'] = [
+                        'uid' => (int) $u['id'],
+                        'fp' => happy_session_fingerprint((string) $u['pass_hash'], $u['totp_secret']),
+                        'at' => time(),
+                        'returnUrl' => $returnUrl,
+                    ];
+                    happy_redirect('/account/login/code');
                 }
-                happy_sign_in((int) $u['id'], (string) $u['pass_hash']);
+                happy_complete_login($pdo, $u);
                 happy_redirect($returnUrl);
             }
 
             if ($u) {
-                $attempts = ((int) $u['failed_attempts']) + 1;
-                if ($attempts >= 5) {
-                    $lock = $nowUtc->modify('+15 minutes')->format('Y-m-d H:i:s');
-                    $pdo->prepare('UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?')->execute([$attempts, $lock, $u['id']]);
-                } else {
-                    $pdo->prepare('UPDATE users SET failed_attempts = ? WHERE id = ?')->execute([$attempts, $u['id']]);
-                }
+                happy_count_failed_login($pdo, (int) $u['id']);
             }
 
             render_layout('Inloggen', view_login('Onjuist e-mailadres of wachtwoord.', null, $email, $returnUrl, happy_password_reset_available($pdo)), ['noindex' => true]);
             exit;
         }
+    }
+
+    // 7b. Second login step: code from the authenticator app, or a recovery code
+    if ($path === '/account/login/code' && ($method === 'GET' || $method === 'POST')) {
+        require_portal_enabled($cfg);
+        happy_start_session();
+        $step2 = $_SESSION['login_step2'] ?? null;
+        if (!is_array($step2) || time() - (int) $step2['at'] > 600) {
+            unset($_SESSION['login_step2']);
+            happy_redirect('/account/login');
+        }
+        $err = null;
+        if ($method === 'POST') {
+            require_csrf_or_400();
+            $stmt = $pdo->prepare('SELECT id, pass_hash, totp_secret, locked_until FROM users WHERE id = ?');
+            $stmt->execute([$step2['uid']]);
+            $u = $stmt->fetch();
+            if (!$u || $u['totp_secret'] === null
+                || !hash_equals(happy_session_fingerprint((string) $u['pass_hash'], $u['totp_secret']), (string) $step2['fp'])) {
+                unset($_SESSION['login_step2']); // password or two-step login changed in the meantime
+                happy_redirect('/account/login');
+            }
+            if (!happy_rate_limit_allow($pdo, 'auth_login', 15, 300)) {
+                http_response_code(429);
+                $err = 'Te veel inlogpogingen. Probeer het over enkele minuten opnieuw.';
+            } elseif (happy_login_locked($u['locked_until'])) {
+                $err = 'Dit account is tijdelijk vergrendeld na te veel mislukte pogingen. Probeer het over 15 minuten opnieuw.';
+            } elseif (happy_two_factor_verify($pdo, (int) $u['id'], (string) $u['totp_secret'], (string) ($_POST['code'] ?? ''))) {
+                happy_complete_login($pdo, $u);
+                happy_redirect((string) $step2['returnUrl']);
+            } else {
+                happy_count_failed_login($pdo, (int) $u['id']);
+                $err = 'Deze code klopt niet of is al gebruikt. Wacht op de volgende code in je app en probeer het opnieuw.';
+            }
+        }
+        render_layout('Code invullen', view_login_code($err), ['noindex' => true]);
+        exit;
     }
 
     // 8. R2 Accounts: Register
@@ -910,10 +948,73 @@ try {
         $pdo->prepare('UPDATE users SET pass_hash = ? WHERE id = ?')->execute([$newHash, $user['id']]);
         // Keep this session signed in; every other session of this account is
         // signed out on its next request because its fingerprint no longer matches.
-        happy_sign_in((int) $user['id'], $newHash);
+        happy_sign_in((int) $user['id'], $newHash, $user['totp_secret']);
         happy_mail_password_changed((string) $user['email']);
         happy_flash_set('status', 'Je wachtwoord is bijgewerkt.');
         happy_redirect('/account');
+    }
+
+    // 9b. Two-step login: set up, new recovery codes, switch off (administrators)
+    if ($path === '/account/tweestaps' && ($method === 'GET' || $method === 'POST')) {
+        require_portal_enabled($cfg);
+        $user = require_auth('/account/tweestaps');
+        $enabled = $user['totp_secret'] !== null;
+        if (!happy_two_factor_available($pdo) || ($user['role'] !== 'admin' && !$enabled)) {
+            send_404();
+        }
+        $err = null;
+        $newCodes = null;
+        if ($method === 'POST') {
+            require_csrf_or_400();
+            $stmt = $pdo->prepare('SELECT pass_hash, locked_until FROM users WHERE id = ?');
+            $stmt->execute([$user['id']]);
+            $row = $stmt->fetch();
+            $hash = (string) $row['pass_hash'];
+            $code = (string) ($_POST['code'] ?? '');
+            $action = (string) ($_POST['action'] ?? '');
+            $passwordOk = password_verify((string) ($_POST['currentPassphrase'] ?? ''), $hash);
+            if (!happy_rate_limit_allow($pdo, 'auth_login', 15, 300) || happy_login_locked($row['locked_until'])) {
+                http_response_code(429);
+                $err = 'Te veel pogingen. Probeer het over 15 minuten opnieuw.';
+            } elseif (!$passwordOk) {
+                happy_count_failed_login($pdo, (int) $user['id']);
+                $err = 'Je huidige wachtwoord klopt niet.';
+            } elseif (!$enabled) {
+                $secret = $_SESSION['totp_setup'] ?? null;
+                $step = is_string($secret) ? happy_totp_matching_step($secret, $code) : null;
+                if ($step === null) {
+                    $err = 'Deze code klopt niet. Controleer of de tijd op je telefoon klopt en vul de nieuwste code in.';
+                } else {
+                    $newCodes = happy_two_factor_enable($pdo, (int) $user['id'], $secret, $step);
+                }
+            } elseif (!happy_two_factor_verify($pdo, (int) $user['id'], (string) $user['totp_secret'], $code)) {
+                happy_count_failed_login($pdo, (int) $user['id']);
+                $err = 'Deze code klopt niet of is al gebruikt. Wacht op de volgende code in je app.';
+            } elseif ($action === 'codes') {
+                $newCodes = happy_recovery_codes_renew($pdo, (int) $user['id']);
+                repo_record_audit($pdo, (int) $user['id'], 'account.recovery_renewed', 'Nieuwe herstelcodes gemaakt.');
+            } elseif ($action === 'off') {
+                happy_two_factor_disable($pdo, (int) $user['id']);
+                happy_sign_in((int) $user['id'], $hash);
+                happy_mail_later((string) $user['email'], 'Tweestapslogin is uitgeschakeld', "Hallo,\n\nTweestapslogin voor je HappyAlmere-account is zojuist uitgeschakeld.\n\nWas jij dit niet? Wijzig dan direct je wachtwoord en stel tweestapslogin opnieuw in.\n\nHappyAlmere\n");
+                happy_flash_set('status', 'Tweestapslogin is uitgeschakeld. Stel het opnieuw in om de beheerpagina\'s te gebruiken.');
+                happy_redirect('/account');
+            }
+            if ($newCodes !== null) {
+                $stmt = $pdo->prepare('SELECT totp_secret FROM users WHERE id = ?');
+                $stmt->execute([$user['id']]);
+                happy_sign_in((int) $user['id'], $hash, (string) $stmt->fetchColumn());
+                render_layout('Herstelcodes', view_recovery_codes($newCodes), ['noindex' => true]);
+                exit;
+            }
+        }
+        if ($enabled) {
+            render_layout('Tweestapslogin', view_two_factor_manage($err, happy_recovery_codes_left($pdo, (int) $user['id'])), ['noindex' => true]);
+            exit;
+        }
+        $_SESSION['totp_setup'] ??= happy_totp_new_secret();
+        render_layout('Tweestapslogin instellen', view_two_factor_setup($err, $_SESSION['totp_setup'], (string) $user['email']), ['noindex' => true]);
+        exit;
     }
 
     if ($path === '/account/verwijderen' && $method === 'POST') {
@@ -1226,6 +1327,14 @@ try {
             );
             happy_flash_set('status', 'Bedankt! Je activiteit staat in de wachtrij voor redactionele goedkeuring.');
             happy_redirect('/portal');
+        }
+    }
+
+    // 10z. S1 (G06): administrators need two-step login before any /admin page opens
+    if (str_starts_with($path, '/admin')) {
+        $adminUser = happy_current_user();
+        if ($adminUser !== null && $adminUser['role'] === 'admin' && $adminUser['totp_secret'] === null && happy_two_factor_available($pdo)) {
+            happy_redirect('/account/tweestaps');
         }
     }
 

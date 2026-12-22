@@ -1,5 +1,11 @@
 # Governance and integration chronology — 19 November 2026
 
+## Two-step login for administrators, G06 S1 (22 December 2026)
+
+- Administrators sign in with their password and a 6-digit code from an authenticator app (TOTP). After SQL `16_admin_two_factor.sql`, the first visit to `/admin` starts the set-up with a QR code made on our own server (`app/qr.php`).
+- 8 single-use recovery codes; codes cannot be replayed; five wrong passwords or codes lock the account for 15 minutes; switching it on or off ends all other sessions.
+- The key is stored encrypted with `app_secret` (AES-256-GCM), recovery codes as hashes. Lost phone: runbook 5f.
+
 ## Service e-mail and password reset (22 December 2026)
 
 - New `app/mail.php`: small SMTP client (TLS with certificate check, no dependencies). Off until `smtp_host` and `mail_from` are set in `config.local.php`; admins can send a test mail from `/admin/systeem`.
