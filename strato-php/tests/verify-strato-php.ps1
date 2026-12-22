@@ -95,6 +95,14 @@ function Get-MailCount([string]$To) {
     $php = '$n = 0; foreach (glob("/tmp/mail/*.eml") as $f) { $n += (int) (stripos(file_get_contents($f), "To: <" . $argv[1] . ">") !== false); } echo $n;'
     return [int]((& docker compose --env-file $EnvFile -f $ComposeFile exec -T mail-sink php -r $php $To) -join '')
 }
+# PDF text is stored uncompressed, one byte per character.
+function Get-Pdf([string]$Jar, [string]$Path) {
+    $tmp = Join-Path $TempDir ("ha_pdf_" + [guid]::NewGuid().ToString('N') + ".pdf")
+    & $Curl -sS -b $Jar -o $tmp "$BaseUrl$Path"
+    $text = [System.Text.Encoding]::GetEncoding(28591).GetString([System.IO.File]::ReadAllBytes($tmp))
+    Remove-Item -Force $tmp
+    return $text
+}
 # Current authenticator code, computed independently of the PHP code under test (RFC 6238).
 function Get-Totp([string]$Secret, [int]$Offset = 0) {
     $bits = -join ($Secret.ToCharArray() | ForEach-Object { [Convert]::ToString('ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.IndexOf($_), 2).PadLeft(5, '0') })
@@ -753,6 +761,10 @@ try {
 
     $pFormHtml = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl/portal/partner?slug=kunstlinie-almere") -join "`n"
     $pCsrf = Extract-Csrf $pFormHtml
+    $noBilling = Send-Form $userJar '/portal/partner' '/portal/partner' @('entrySlug=kunstlinie-almere', 'tier=featured', 'billingMonths=12')
+    Assert-True ($noBilling -match 'de naam van je bedrijf') "Partner order without billing details is refused with a clear message"
+    $badVat = Send-Form $userJar '/portal/partner' '/portal/partner' @('entrySlug=kunstlinie-almere', 'tier=featured', 'billingMonths=12', 'billingName=Test B.V.', 'billingStreet=Laan 1', 'billingCity=1315 AB Almere', 'billingVatId=12345')
+    Assert-True ($badVat -match 'geldig btw-nummer') "Partner order with an invalid VAT number is refused"
     $pPostCode = & $Curl -sS -b $userJar -c $userJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$pCsrf" `
         --data-urlencode "entrySlug=kunstlinie-almere" `
@@ -762,6 +774,10 @@ try {
         --data-urlencode "taglineEn=Arts and live theater right on Weerwater lake" `
         --data-urlencode "ctaLabel=Bekijk programma" `
         --data-urlencode "notes=Factuur naar administratie" `
+        --data-urlencode "billingName=Café 't Test (Almere) B.V." `
+        --data-urlencode "billingStreet=Voorbeeldlaan 12" `
+        --data-urlencode "billingCity=1315 AB Almere" `
+        --data-urlencode "billingVatId=nl 1234.56.789.B01" `
         "$BaseUrl/portal/partner"
     Assert-True ($pPostCode -eq '302') "Business user requests Featured District Partner package via /portal/partner (302)"
 
@@ -773,6 +789,26 @@ try {
     Assert-True $ordIdMatch.Success "Admin /admin/partners shows pending partner order"
     $ordId = $ordIdMatch.Groups[1].Value
     $admPCsrf = Extract-Csrf $admPartnersHtml
+
+    # Invoices: bank transfer first gets an unpaid invoice
+    Assert-True ((Send-Form $adminJar '/admin/partners' "/admin/partners/$ordId/factuur" @()) -match 'Location: /admin/partners') "Admin makes the invoice before a bank transfer"
+    $year = Invoke-PreviewSql "SELECT YEAR(issued_on) FROM partner_invoices WHERE order_id = $ordId"
+    Assert-True ((Invoke-PreviewSql "SELECT CONCAT_WS('|', invoice_number, net_cents, vat_cents) FROM partner_invoices WHERE order_id = $ordId") -eq "F-$year-0001|19900|4179") "First invoice is F-$year-0001: 199.00 + 41.79 VAT"
+    Send-Form $adminJar '/admin/partners' "/admin/partners/$ordId/factuur" @() | Out-Null
+    Assert-True ((Invoke-PreviewSql "SELECT last_number FROM invoice_counters WHERE series = 'F'") -eq '1') "Asking again makes no second invoice and uses no number"
+    $invId = Invoke-PreviewSql "SELECT id FROM partner_invoices WHERE order_id = $ordId"
+    $invPdf = Get-Pdf $userJar "/portal/factuur/$invId.pdf"
+    Assert-True ($invPdf -match '^%PDF-1\.4' -and $invPdf -match '%%EOF\s*$') "Owner downloads the invoice as PDF"
+    foreach ($part in @("F-$year-0001", 'Voorbeeld Handelsnaam', 'Teststraat 1, 1300 AA Almere', 'KvK 00000000', 'NL000000000B00', "'t Test \\\(Almere\\\) B\.V\.", 'Voorbeeldlaan 12', '1315 AB Almere', 'NL123456789B01', 'Btw 21%', '199,00', '41,79', '240,79', 'binnen 14 dagen op NL00 TEST')) {
+        Assert-True ($invPdf -match $part) "Invoice shows $part"
+    }
+    Assert-True ((Get-LastMail $testEmail) -match "Factuur F-$year-0001") "Owner gets an e-mail about the invoice"
+    $strangerJar = Join-Path $TempDir ("ha_inv_" + [guid]::NewGuid().ToString('N') + ".txt")
+    New-PortalSession $strangerJar ("vreemd-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + "@almere.test") 'AlmereFactuur2026Test!' -Register
+    Assert-True ((& $Curl -sS -b $strangerJar -o $NullDevice -w '%{http_code}' "$BaseUrl/portal/factuur/$invId.pdf") -eq '404') "Another user cannot download the invoice (404)"
+    Assert-True ((& $Curl -sS -b $strangerJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/partners/factuur/$invId.pdf") -eq '403') "Non-admin cannot use the admin download (403)"
+    Assert-True ((& $Curl -sS -o $NullDevice -w '%{http_code}' "$BaseUrl/portal/factuur/$invId.pdf") -eq '302') "Visitor has to sign in for an invoice"
+    Remove-Item -Force -ErrorAction SilentlyContinue $strangerJar
 
     $actCode = & $Curl -sS -b $adminJar -c $adminJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$admPCsrf" `
@@ -797,6 +833,12 @@ try {
         --data-urlencode "_csrf=$cancelCsrf" `
         "$BaseUrl/admin/partners/$ordId/annuleren"
     Assert-True ($cancelCode -eq '302') "Admin cancels/deactivates partner package cleanly (302)"
+    $credId = Invoke-PreviewSql "SELECT id FROM partner_invoices WHERE order_id = $ordId AND kind = 'credit' AND invoice_number = 'F-$year-0002' AND net_cents = -19900 AND vat_cents = -4179"
+    Assert-True ($credId -match '^\d+$') "Cancelling an invoiced order makes credit note F-$year-0002 for the full amount"
+    $credPdf = Get-Pdf $adminJar "/admin/partners/factuur/$credId.pdf"
+    Assert-True ($credPdf -match 'CREDITFACTUUR' -and $credPdf -match "Correctie op factuur: F-$year-0001" -and $credPdf -match '-. 240,79') "Credit note refers to the original invoice and is negative"
+    Invoke-PreviewSql "UPDATE partner_orders SET billing_name = 'Andere naam' WHERE id = $ordId" | Out-Null
+    Assert-True ((Get-Pdf $adminJar "/admin/partners/factuur/$invId.pdf") -eq $invPdf) "An issued invoice does not change when the order changes"
 
     $postCancelDetail = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
     Assert-True (-not ($postCancelDetail -match '★ Lokale partner')) "Cancelled partner badge is immediately removed"
@@ -819,6 +861,7 @@ try {
     Assert-True ($keptOrders -eq '1') "Partner order of the deleted account is kept, unlinked, with its invoice e-mail (P1)"
     $admPartnersDel = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/partners") -join "`n"
     Assert-True ($admPartnersDel -match 'account verwijderd, factuurgegevens bewaard') "/admin/partners marks the order of a deleted account"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM partner_invoices WHERE order_id = $ordId") -eq '2') "Invoices stay after account deletion"
     $adminLastLogin = Invoke-PreviewSql "SELECT last_login_at IS NOT NULL FROM users WHERE email = 'admin@happyalmere.local'"
     Assert-True ($adminLastLogin.Trim() -eq '1') "Successful sign-in records users.last_login_at (P4 groundwork)"
 
@@ -997,7 +1040,7 @@ try {
 
     # 9. Schema version ledger and safe re-run of every SQL script (upgrade path on populated data)
     $sysHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join "`n"
-    Assert-True ($sysHtml -match 'Alle 17 databasescripts zijn toegepast') "/admin/systeem reports all 17 SQL scripts applied"
+    Assert-True ($sysHtml -match 'Alle 18 databasescripts zijn toegepast') "/admin/systeem reports all 18 SQL scripts applied"
     $sysUserCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/systeem"
     Assert-True ($sysUserCode -eq '403' -or $sysUserCode -eq '302') "Non-admin cannot open /admin/systeem"
     $spotsBefore = Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries"
@@ -1006,7 +1049,7 @@ try {
     & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb `
         sh -c 'for f in /docker-entrypoint-initdb.d/*.sql; do mariadb -uroot happyalmere < "$f" || exit 1; done'
     Assert-True ($LASTEXITCODE -eq 0) "All SQL scripts re-run cleanly on the populated database"
-    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '17') "schema_migrations holds exactly 17 versions after re-run"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '18') "schema_migrations holds exactly 18 versions after re-run"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries").Trim() -eq $spotsBefore.Trim()) "Re-run keeps every listing (no duplicates, no loss)"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM users").Trim() -eq $usersBefore.Trim()) "Re-run keeps every user account"
 

@@ -52,6 +52,11 @@ return [
     'controller_name' => '',
     'controller_address' => '',
     'controller_kvk' => '',
+
+    // Invoices for partner packages. On when the three controller_* lines and company_vat_id are set.
+    'company_vat_id' => '',       // btw-identificatienummer, for example 'NL123456789B01'
+    'company_iban' => '',         // optional: printed on invoices that are not paid yet
+    'invoice_vat_note' => '',     // optional sentence, for example when vat_rate_percent is 0
     // Contact in /.well-known/security.txt for people who report a vulnerability.
     'security_contact' => 'mailto:privacy@happyalmere.nl',
     // Sign out after this many idle minutes, and in any case this many hours after sign-in.

@@ -23,6 +23,12 @@ services:
       HAPPY_SMTP_PORT: "2525"
       HAPPY_SMTP_SECURITY: "none"
       HAPPY_MAIL_FROM: "noreply@happyalmere.local"
+      # Fictitious seller for the invoice checks.
+      HAPPY_CONTROLLER_NAME: "Voorbeeld Handelsnaam"
+      HAPPY_CONTROLLER_ADDRESS: "Teststraat 1, 1300 AA Almere"
+      HAPPY_CONTROLLER_KVK: "00000000"
+      HAPPY_COMPANY_VAT_ID: "NL000000000B00"
+      HAPPY_COMPANY_IBAN: "NL00 TEST 0000 0000 00"
     depends_on:
       mail-sink:
         condition: service_started
@@ -57,6 +63,7 @@ services:
       - ../sql/15_password_reset.sql:/docker-entrypoint-initdb.d/15_password_reset.sql:ro
       - ../sql/16_admin_two_factor.sql:/docker-entrypoint-initdb.d/16_admin_two_factor.sql:ro
       - ../sql/17_listing_edits.sql:/docker-entrypoint-initdb.d/17_listing_edits.sql:ro
+      - ../sql/18_partner_invoices.sql:/docker-entrypoint-initdb.d/18_partner_invoices.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "healthcheck.sh --connect --innodb_initialized"]
       interval: 5s

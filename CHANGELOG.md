@@ -1,5 +1,13 @@
 # Governance and integration chronology — 19 November 2026
 
+## Invoices for partner packages (22 December 2026)
+
+- A paid partner package gets a PDF invoice with a consecutive number (`F-2026-0001`), after a Mollie payment and after "Markeer betaald & activeer". For a bank transfer an administrator can make the invoice before payment.
+- Cancelling an invoiced order makes a credit note. An issued invoice never changes: its contents are frozen in `partner_invoices` and the PDF is made from that copy (`app/invoices.php`, no dependencies).
+- Payments with a Mollie test key use the separate series `TEST` and are marked "TESTFACTUUR".
+- The order form asks for company name, address and an optional VAT number. Owners download their own invoices in `/portal`, administrators all of them in `/admin/partners`.
+- New SQL `18_partner_invoices.sql`; on once `controller_*` and `company_vat_id` are set in `config.local.php`.
+
 ## Owners edit their own listing (22 December 2026)
 
 - Verified owners change name, description, opening hours, address, website and features of their listing in a form (`/portal/plek/{slug}/bewerken`), in Dutch and English. Nothing is public before approval.
