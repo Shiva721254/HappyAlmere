@@ -54,6 +54,8 @@ function Request-Partner([string]$Jar, [string]$Slug, [string]$Tier, [int]$Month
     return (& $Curl -sS -i -b $Jar -c $Jar -X POST `
         --data-urlencode "_csrf=$(Extract-Csrf $form)" --data-urlencode "entrySlug=$Slug" `
         --data-urlencode "tier=$Tier" --data-urlencode "billingMonths=$Months" `
+        --data-urlencode "billingName=Strandpaviljoen Test" --data-urlencode "billingStreet=Strandweg 1" `
+        --data-urlencode "billingCity=1361 AA Almere" `
         "$BaseUrl/portal/partner") -join "`n"
 }
 function Send-Webhook([string]$PaymentId) {
@@ -113,6 +115,12 @@ try {
     Assert-True ($detail -match 'Lokale partner') "Detail page shows the Local Partner badge"
     Assert-True ((Send-Webhook $paymentId) -eq '200') "Repeated webhook is accepted (idempotent)"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM portal_audit_events WHERE action = 'partner.activated' AND summary LIKE '%$((Invoke-PreviewSql "SELECT invoice_reference FROM partner_orders WHERE id = $orderId"))%'") -eq '1') "Repeated webhook does not activate twice"
+    $year = Invoke-PreviewSql "SELECT YEAR(issued_on) FROM partner_invoices WHERE order_id = $orderId"
+    Assert-True ((Invoke-PreviewSql "SELECT GROUP_CONCAT(CONCAT_WS('|', invoice_number, net_cents, vat_cents)) FROM partner_invoices WHERE order_id = $orderId") -match "^TEST-$year-\d{4}\|19900\|4179$") "Paid order has one invoice, in the TEST series because of the test key"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM invoice_counters WHERE series = 'F'") -eq '0') "A test payment uses no real invoice number"
+    $invId = Invoke-PreviewSql "SELECT id FROM partner_invoices WHERE order_id = $orderId"
+    $invPdf = (& $Curl -sS -b $ownerJar "$BaseUrl/portal/factuur/$invId.pdf") -join "`n"
+    Assert-True ($invPdf -match 'TESTFACTUUR' -and $invPdf -match 'Betaald op \d{2}-\d{2}-\d{4}') "Invoice PDF is marked as a test and shows the payment date"
 
     # 5. Unknown and malformed payment ids
     Assert-True ((Send-Webhook 'tr_unknown123456') -eq '200') "Unknown payment id is ignored (200)"
@@ -143,6 +151,16 @@ try {
     Set-MockPayment $pay3 -Status 'paid'
     Assert-True ((Send-Webhook $pay3) -eq '200') "Webhook for a cancelled order answers 200"
     Assert-True ((Invoke-PreviewSql "SELECT status FROM partner_orders WHERE id = $order2") -eq 'cancelled') "Cancelled order stays cancelled after a paid webhook"
+
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM partner_invoices WHERE order_id = $order2") -eq '0') "Order that was never paid has no invoice"
+
+    # 7b. Without sql/18 a paid order still activates, only without an invoice
+    Invoke-PreviewSql "DELETE FROM schema_migrations WHERE version = '18_partner_invoices'" | Out-Null
+    $req4 = Request-Partner $ownerJar $slug 'supporter' 3
+    $pay4 = ([regex]::Match($req4, '(?im)^Location:\s*\S+/checkout/(tr_[a-f0-9]+)')).Groups[1].Value
+    Set-MockPayment $pay4 -Status 'paid'
+    Assert-True ((Send-Webhook $pay4) -eq '200' -and (Invoke-PreviewSql "SELECT CONCAT(status, (SELECT COUNT(*) FROM partner_invoices i WHERE i.order_id = o.id)) FROM partner_orders o WHERE provider_payment_id = '$pay4'") -eq 'paid0') "Without sql/18 payment works as before, without an invoice"
+    Invoke-PreviewSql "INSERT INTO schema_migrations (version) VALUES ('18_partner_invoices')" | Out-Null
 
     # 8. Without sql/12 applied, online payment stays off even with a key (manual invoices)
     Invoke-PreviewSql "DELETE FROM schema_migrations WHERE version = '12_mollie_partner_payments'" | Out-Null

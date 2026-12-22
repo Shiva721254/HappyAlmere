@@ -746,7 +746,7 @@ function view_privacy(): string
             ['Account (e-mail address, hashed password, role, last sign-in, encrypted two-step login key of administrators)', 'Your account, favourites and business portal', 'Contract (Art. 6(1)(b) GDPR)', 'Until you delete your account'],
             ['Password reset link (only an irreversible code of the link)', 'Letting you choose a new password', 'Contract', 'Valid for 60 minutes, deleted after use or within about a day'],
             ['Favourites, business submissions, claims and listing changes', 'The features you use', 'Contract', 'Deleted together with your account'],
-            ['Partner orders and invoices (e-mail address, amount, invoice reference, Mollie payment id)', 'Partner packages and bookkeeping', 'Contract and legal obligation (Art. 6(1)(b) and (c))', '7 years (Dutch tax law); kept after account deletion'],
+            ['Partner orders and invoices (company name, address, VAT number, e-mail address, amount, invoice number, Mollie payment id)', 'Partner packages and bookkeeping', 'Contract and legal obligation (Art. 6(1)(b) and (c))', '7 years (Dutch tax law); kept after account deletion'],
             ['Anonymous correction tips', 'Keeping listings accurate', 'Legitimate interest (Art. 6(1)(f))', $tipMonths . ' months after they are handled'],
             ['Security log (which account did what, without e-mail addresses)', 'Security and accountability', 'Legitimate interest', $auditMonths . ' months'],
             ['Abuse protection (an irreversible code, a keyed hash, of your IP address)', 'Stopping password guessing and spam', 'Legitimate interest', '24 hours'],
@@ -808,7 +808,7 @@ HTML;
         ['Account (e-mailadres, versleuteld wachtwoord, rol, laatste inlog, versleutelde sleutel voor tweestapslogin van beheerders)', 'Je account, favorieten en ondernemersportaal', 'Overeenkomst (art. 6 lid 1 sub b AVG)', 'Tot je je account verwijdert'],
         ['Herstellink voor je wachtwoord (alleen een onomkeerbare code van de link)', 'Je een nieuw wachtwoord laten kiezen', 'Overeenkomst', '60 minuten geldig, na gebruik of binnen ongeveer een dag verwijderd'],
         ['Favorieten, aanmeldingen, claims en wijzigingen van plekken', 'De functies die je gebruikt', 'Overeenkomst', 'Samen met je account verwijderd'],
-        ['Partnerbestellingen en facturen (e-mailadres, bedrag, factuurnummer, Mollie-betaalkenmerk)', 'Partnerpakketten en boekhouding', 'Overeenkomst en wettelijke plicht (art. 6 lid 1 sub b en c)', '7 jaar (fiscale bewaarplicht); blijft bewaard na verwijderen van je account'],
+        ['Partnerbestellingen en facturen (bedrijfsnaam, adres, btw-nummer, e-mailadres, bedrag, factuurnummer, Mollie-betaalkenmerk)', 'Partnerpakketten en boekhouding', 'Overeenkomst en wettelijke plicht (art. 6 lid 1 sub b en c)', '7 jaar (fiscale bewaarplicht); blijft bewaard na verwijderen van je account'],
         ['Anonieme correctietips', 'Vermeldingen actueel houden', 'Gerechtvaardigd belang (art. 6 lid 1 sub f)', $tipMonths . ' maanden na verwerking'],
         ['Beveiligingslogboek (welk account wat deed, zonder e-mailadressen)', 'Beveiliging en verantwoording', 'Gerechtvaardigd belang', $auditMonths . ' maanden'],
         ['Misbruikbescherming (onomkeerbare code, een hash met geheime sleutel, van je IP-adres)', 'Wachtwoordraden en spam tegengaan', 'Gerechtvaardigd belang', '24 uur'],
@@ -1260,7 +1260,7 @@ function view_account(array $user, array $favorites, ?string $status, ?string $e
     return (string) ob_get_clean();
 }
 
-function view_portal(array $submissions, array $claims, array $ownedListings, array $orders, ?string $status, array $edits = [], bool $canEdit = false): string
+function view_portal(array $submissions, array $claims, array $ownedListings, array $orders, ?string $status, array $edits = [], bool $canEdit = false, array $invoices = []): string
 {
     $csrf = happy_csrf_token();
     $ownedCount = count($ownedListings);
@@ -1426,6 +1426,7 @@ function view_portal(array $submissions, array $claims, array $ownedListings, ar
                         <?php if (!empty($ord['activated_until'])): ?>
                             <p class="muted">Actief t/m <?= e((string) $ord['activated_until']) ?></p>
                         <?php endif; ?>
+                        <?= view_invoice_links($invoices[(int) $ord['id']] ?? [], '/portal/factuur/') ?>
                         <?php if ($ord['status'] === 'requested' && happy_mollie_enabled()): ?>
                             <?php $gross = number_format(happy_partner_gross_cents((int) $ord['amount_cents']) / 100, 2, ',', '.'); ?>
                             <form method="post" action="/portal/partner/<?= (int) $ord['id'] ?>/betalen" class="page-actions">
@@ -2470,7 +2471,7 @@ function view_admin_insights(array $summary): string
     return (string) ob_get_clean();
 }
 
-function view_portal_partner(array $ownedListings, array $input, ?string $error): string
+function view_portal_partner(array $ownedListings, array $input, ?string $error, bool $withInvoice = false): string
 {
     $csrf = happy_csrf_token();
     $selectedSlug = (string) ($input['entrySlug'] ?? '');
@@ -2523,8 +2524,23 @@ function view_portal_partner(array $ownedListings, array $input, ?string $error)
                 <label for="ctaLabel">Optionele website-knoptekst (max. 60 tekens)</label>
                 <input id="ctaLabel" name="ctaLabel" type="text" maxlength="60" placeholder="bijv. Bekijk menukaart of Reserveer online" value="<?= e($input['ctaLabel'] ?? '') ?>">
             </div>
+            <?php if ($withInvoice): ?>
+                <h2>Factuurgegevens</h2>
+                <?php foreach ([
+                    ['billingName', 'Bedrijfsnaam', 'organization', 'Zoals ingeschreven bij de KvK.'],
+                    ['billingStreet', 'Straat en huisnummer', 'street-address', ''],
+                    ['billingCity', 'Postcode en plaats', '', ''],
+                    ['billingVatId', 'Btw-nummer (optioneel)', '', 'Bijvoorbeeld NL123456789B01.'],
+                ] as [$field, $label, $autocomplete, $hint]): ?>
+                    <div class="form-field">
+                        <label for="<?= $field ?>"><?= e($label) ?></label>
+                        <input id="<?= $field ?>" name="<?= $field ?>" type="text" maxlength="120"<?= $field !== 'billingVatId' ? ' required' : '' ?><?= $autocomplete !== '' ? ' autocomplete="' . $autocomplete . '"' : '' ?> value="<?= e((string) ($input[$field] ?? '')) ?>">
+                        <?php if ($hint !== ''): ?><span class="field-hint"><?= e($hint) ?></span><?php endif; ?>
+                    </div>
+                <?php endforeach; ?>
+            <?php endif; ?>
             <div class="form-field">
-                <label for="notes">Factuurgegevens of opmerking (optioneel)</label>
+                <label for="notes"><?= $withInvoice ? 'Opmerking (optioneel)' : 'Factuurgegevens of opmerking (optioneel)' ?></label>
                 <textarea id="notes" name="notes" maxlength="200"><?= e($input['notes'] ?? '') ?></textarea>
             </div>
             <div class="page-actions">
@@ -2538,7 +2554,17 @@ function view_portal_partner(array $ownedListings, array $input, ?string $error)
     return (string) ob_get_clean();
 }
 
-function view_admin_partners(array $orders, ?string $status): string
+/** Download links for the invoice and credit note of one order. */
+function view_invoice_links(array $invoices, string $base): string
+{
+    $links = [];
+    foreach ($invoices as $inv) {
+        $links[] = '<a href="' . $base . (int) $inv['id'] . '.pdf">' . ($inv['kind'] === 'credit' ? 'Creditfactuur ' : 'Factuur ') . e((string) $inv['invoice_number']) . ' (PDF)</a>';
+    }
+    return $links === [] ? '' : '<p>' . implode(' · ', $links) . '</p>';
+}
+
+function view_admin_partners(array $orders, ?string $status, array $invoices = [], bool $withInvoice = false): string
 {
     $csrf = happy_csrf_token();
     $activeCount = count(array_filter($orders, static fn(array $o): bool => ($o['status'] ?? '') === 'paid'));
@@ -2582,7 +2608,33 @@ function view_admin_partners(array $orders, ?string $status): string
                         <?php if (!empty($ord['notes'])): ?>
                             <p><?= e((string) $ord['notes']) ?></p>
                         <?php endif; ?>
+                        <?php
+                        $orderInvoices = $invoices[(int) $ord['id']] ?? [];
+                        $kinds = array_column($orderInvoices, 'kind');
+                        $hasBilling = trim((string) ($ord['billing_name'] ?? '')) !== '';
+                        $offer = null;
+                        if ($withInvoice && $ord['status'] !== 'cancelled' && $hasBilling && !in_array('invoice', $kinds, true)) {
+                            $offer = 'factuur';
+                        } elseif ($withInvoice && $ord['status'] === 'cancelled' && $kinds === ['invoice']) {
+                            $offer = 'creditfactuur';
+                        }
+                        ?>
+                        <?php if ($hasBilling): ?>
+                            <p class="muted">Factuur aan: <?= e(implode(', ', array_filter([(string) $ord['billing_name'], (string) $ord['billing_street'], (string) $ord['billing_city'], (string) $ord['billing_vat_id']]))) ?></p>
+                        <?php elseif ($withInvoice && $ord['status'] !== 'cancelled'): ?>
+                            <p class="muted">Factuurgegevens ontbreken (bestelling van vóór de factuurmodule): maak deze factuur zelf.</p>
+                        <?php endif; ?>
+                        <?= view_invoice_links($orderInvoices, '/admin/partners/factuur/') ?>
+                        <?php if ($withInvoice && $ord['status'] !== 'cancelled' && $kinds === ['invoice']): ?>
+                            <p class="muted">Annuleren maakt een creditfactuur voor het hele bedrag. Betaal zelf terug wat al is betaald.</p>
+                        <?php endif; ?>
                         <div class="page-actions">
+                            <?php if ($offer !== null): ?>
+                                <form method="post" action="/admin/partners/<?= (int) $ord['id'] ?>/<?= $offer ?>" class="inline-form">
+                                    <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+                                    <button type="submit" class="button-secondary"><?= ucfirst($offer) ?> maken</button>
+                                </form>
+                            <?php endif; ?>
                             <?php if ($ord['status'] === 'requested'): ?>
                                 <form method="post" action="/admin/partners/<?= (int) $ord['id'] ?>/activeren" class="inline-form">
                                     <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">

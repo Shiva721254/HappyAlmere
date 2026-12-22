@@ -94,6 +94,14 @@ Lost phone: sign in with a recovery code. No codes left either: runbook 5f.
 ## Step 5f — Owners edit their own listing (22 December 2026)
 Run `strato-php/sql/17_listing_edits.sql` in phpMyAdmin (safe to re-run; only adds a table). Until then the portal shows the old text box for changes.
 
+## Step 5g — Invoices for partner packages (22 December 2026)
+1. Make a backup, then run `strato-php/sql/18_partner_invoices.sql` in phpMyAdmin (safe to re-run; adds columns and two tables).
+2. Add to `config.local.php`: `'company_vat_id'` (your btw-identificatienummer) and, for customers who pay by bank transfer, `'company_iban'`. The three `controller_*` lines of step 5c must be filled in too; until all four are set, no invoices are made and the site works as before.
+3. **Let your bookkeeper check one test invoice and the VAT rate** (`'vat_rate_percent'`) before the first real sale. With a VAT exemption, set the rate to 0 and put the required sentence in `'invoice_vat_note'`. Ask too whether the series `F-<year>-0001` can start next to your existing invoices.
+4. The Mollie **test** key makes invoices in the series `TEST`, marked "TESTFACTUUR", so a test payment does not use a real number.
+
+Never delete or change rows in `partner_invoices` or `invoice_counters`: the numbers must stay consecutive and invoices must be kept for 7 years. Correct a mistake by cancelling the order, which makes a credit note.
+
 ## Step 5b — Optional: Online Partner Payments via Mollie (R4)
 1. In STRATO phpMyAdmin, run `strato-php/sql/12_mollie_partner_payments.sql` (safe to re-run).
 2. In the Mollie dashboard (my.mollie.com), enable iDEAL and copy the **test** API key (`test_...`).

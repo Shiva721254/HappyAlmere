@@ -62,6 +62,10 @@ function happy_load_config(): array
         'controller_name' => getenv('HAPPY_CONTROLLER_NAME') ?: '',
         'controller_address' => getenv('HAPPY_CONTROLLER_ADDRESS') ?: '',
         'controller_kvk' => getenv('HAPPY_CONTROLLER_KVK') ?: '',
+        // Invoices for partner packages (app/invoices.php): on when controller_* and company_vat_id are set.
+        'company_vat_id' => getenv('HAPPY_COMPANY_VAT_ID') ?: '',
+        'company_iban' => getenv('HAPPY_COMPANY_IBAN') ?: '',
+        'invoice_vat_note' => getenv('HAPPY_INVOICE_VAT_NOTE') ?: '',
     ];
 
     $localFile = __DIR__ . '/config.local.php';

@@ -189,6 +189,8 @@ function happy_mollie_handle_webhook(PDO $pdo, string $paymentId): string
         error_log('[happyalmere] Mollie payment ' . $paymentId . ' does not match order ' . (int) $order['id'] . '; not activated');
         return 'mismatch';
     }
-    repo_admin_activate_partner_order($pdo, (int) $order['id'], null, $paymentId);
+    if (repo_admin_activate_partner_order($pdo, (int) $order['id'], null, $paymentId)) {
+        happy_issue_invoice_safely($pdo, (int) $order['id'], 'invoice');
+    }
     return 'activated';
 }

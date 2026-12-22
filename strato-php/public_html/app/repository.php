@@ -1036,6 +1036,7 @@ function repo_admin_list_partner_orders(PDO $pdo): array
         : 'COALESCE(u.email, \'\')';
     $stmt = $pdo->query(
         'SELECT o.id, o.user_id, o.entry_slug, o.tier, o.billing_months, o.amount_cents, o.currency, o.status, '
+        . (happy_schema_has($pdo, '18_partner_invoices') ? 'o.billing_name, o.billing_street, o.billing_city, o.billing_vat_id, ' : '')
         . 'o.provider, o.provider_payment_id, o.invoice_reference, o.notes, o.created_at, o.paid_at, o.activated_until, '
         . 'COALESCE(d.title, o.entry_slug) AS entry_title, ' . $emailExpr . ' AS user_email '
         . 'FROM partner_orders o '
