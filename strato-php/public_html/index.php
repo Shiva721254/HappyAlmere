@@ -18,6 +18,7 @@ require_once __DIR__ . '/app/mail.php';
 require_once __DIR__ . '/app/qr.php';
 require_once __DIR__ . '/app/twofactor.php';
 require_once __DIR__ . '/app/listing_edits.php';
+require_once __DIR__ . '/app/invoices.php';
 require_once __DIR__ . '/app/views.php';
 
 $cfg = happy_load_config();
@@ -1051,8 +1052,19 @@ try {
         if ($portalStatus === null && isset($_GET['betaling'])) {
             $portalStatus = 'Bedankt! Zodra Mollie je betaling bevestigt, wordt je partnerstatus automatisch actief. Dat duurt meestal minder dan een minuut.';
         }
-        render_layout(t('portal_title'), view_portal($subs, $claims, $owned, $orders, $portalStatus, repo_listing_edits($pdo, (int) $user['id']), happy_schema_has($pdo, '17_listing_edits')), ['noindex' => true]);
+        render_layout(t('portal_title'), view_portal($subs, $claims, $owned, $orders, $portalStatus, repo_listing_edits($pdo, (int) $user['id']), happy_schema_has($pdo, '17_listing_edits'), repo_invoices_by_order($pdo, $orders)), ['noindex' => true]);
         exit;
+    }
+
+    // 10a0. Invoice of the signed-in user's own order as PDF (/portal/factuur/{id}.pdf)
+    if (preg_match('#^/portal/factuur/(\d+)\.pdf$#', $path, $m) && $method === 'GET') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/portal');
+        $invoice = repo_invoice_data($pdo, (int) $m[1], (int) $user['id']);
+        if ($invoice === null) {
+            send_404();
+        }
+        happy_send_invoice_pdf($invoice);
     }
 
     // 10a1. R4 Pay an open partner order online via Mollie (/portal/partner/{id}/betalen)
@@ -1077,9 +1089,10 @@ try {
         require_portal_enabled($cfg);
         $user = require_auth('/portal/partner');
         $owned = repo_owner_listings_with_insights($pdo, (int) $user['id'], 30);
+        $withInvoice = happy_invoices_enabled($pdo);
         $preSlug = isset($_REQUEST['slug']) ? strtolower(trim((string) $_REQUEST['slug'])) : '';
         if ($method === 'GET') {
-            render_layout('Word lokale partner', view_portal_partner($owned, ['entrySlug' => $preSlug], null), ['noindex' => true]);
+            render_layout('Word lokale partner', view_portal_partner($owned, ['entrySlug' => $preSlug], null, $withInvoice), ['noindex' => true]);
             exit;
         }
         if ($method === 'POST') {
@@ -1093,6 +1106,8 @@ try {
                 'ctaLabel' => mb_substr(trim((string) ($_POST['ctaLabel'] ?? '')), 0, 60, 'UTF-8'),
                 'notes' => mb_substr(trim((string) ($_POST['notes'] ?? '')), 0, 200, 'UTF-8'),
             ];
+            [$billing, $billingErr] = $withInvoice ? happy_billing_input($_POST) : [[], null];
+            $input += $billing;
             $err = null;
             $targetEntry = $input['entrySlug'] !== '' ? repo_find_entry_by_slug($pdo, $input['entrySlug']) : null;
             $ownsTarget = $targetEntry !== null && repo_user_owns_entry($pdo, (int) $user['id'], $input['entrySlug']);
@@ -1108,9 +1123,11 @@ try {
                 $err = 'Kies een geldig partnerpakket.';
             } elseif (!in_array($input['billingMonths'], [3, 12], true)) {
                 $err = 'Kies een geldige looptijd (3 of 12 maanden).';
+            } elseif ($billingErr !== null) {
+                $err = $billingErr;
             }
             if ($err !== null) {
-                render_layout('Word lokale partner', view_portal_partner($owned, $input, $err), ['noindex' => true]);
+                render_layout('Word lokale partner', view_portal_partner($owned, $input, $err, $withInvoice), ['noindex' => true]);
                 exit;
             }
             $created = repo_create_partner_order(
@@ -1124,6 +1141,9 @@ try {
                 $input['ctaLabel'],
                 $input['notes']
             );
+            if ($withInvoice) {
+                repo_set_order_billing($pdo, (int) $created['id'], $billing);
+            }
             $eur = number_format($created['amount_cents'] / 100, 2, ',', '.');
             if (happy_mollie_enabled()) {
                 $checkout = happy_mollie_start_partner_payment($pdo, $created);
@@ -1824,21 +1844,39 @@ try {
 
         if ($path === '/admin/partners' && $method === 'GET') {
             $orders = repo_admin_list_partner_orders($pdo);
-            render_layout('Beheer lokale partners', view_admin_partners($orders, happy_flash_get('status')), ['noindex' => true]);
+            render_layout('Beheer lokale partners', view_admin_partners($orders, happy_flash_get('status'), repo_invoices_by_order($pdo, $orders), happy_invoices_enabled($pdo)), ['noindex' => true]);
             exit;
         }
 
         if (preg_match('#^/admin/partners/(\d+)/activeren$#', $path, $m) && $method === 'POST') {
             require_csrf_or_400();
             if (repo_admin_activate_partner_order($pdo, (int) $m[1], (int) $user['id'])) {
+                happy_issue_invoice_safely($pdo, (int) $m[1], 'invoice');
                 happy_flash_set('status', 'Partnerpakket gemarkeerd als betaald en direct geactiveerd op HappyAlmere.');
             }
+            happy_redirect('/admin/partners');
+        }
+
+        if (preg_match('#^/admin/partners/factuur/(\d+)\.pdf$#', $path, $m) && $method === 'GET') {
+            $invoice = repo_invoice_data($pdo, (int) $m[1], null);
+            if ($invoice === null) {
+                send_404();
+            }
+            happy_send_invoice_pdf($invoice);
+        }
+
+        // Before payment (bank transfer), or when issuing after payment or cancellation failed.
+        if (preg_match('#^/admin/partners/(\d+)/(factuur|creditfactuur)$#', $path, $m) && $method === 'POST') {
+            require_csrf_or_400();
+            $number = happy_issue_invoice($pdo, (int) $m[1], $m[2] === 'factuur' ? 'invoice' : 'credit');
+            happy_flash_set('status', $number !== null ? 'Klaar: ' . $m[2] . ' ' . $number . '.' : 'Er kon geen ' . $m[2] . ' worden gemaakt voor deze bestelling.');
             happy_redirect('/admin/partners');
         }
 
         if (preg_match('#^/admin/partners/(\d+)/annuleren$#', $path, $m) && $method === 'POST') {
             require_csrf_or_400();
             if (repo_admin_cancel_partner_order($pdo, (int) $m[1], (int) $user['id'])) {
+                happy_issue_invoice_safely($pdo, (int) $m[1], 'credit');
                 happy_flash_set('status', 'Partnerpakket is geannuleerd (en eventuele partnerstatus teruggezet naar gratis).');
             }
             happy_redirect('/admin/partners');

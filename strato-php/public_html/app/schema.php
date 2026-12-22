@@ -29,6 +29,7 @@ function happy_expected_schema_versions(): array
         '15_password_reset',
         '16_admin_two_factor',
         '17_listing_edits',
+        '18_partner_invoices',
     ];
 }
 
