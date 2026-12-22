@@ -28,6 +28,7 @@ function happy_expected_schema_versions(): array
         '14_privacy_retention',
         '15_password_reset',
         '16_admin_two_factor',
+        '17_listing_edits',
     ];
 }
 

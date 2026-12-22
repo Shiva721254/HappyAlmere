@@ -56,6 +56,7 @@ services:
       - ../sql/14_privacy_retention.sql:/docker-entrypoint-initdb.d/14_privacy_retention.sql:ro
       - ../sql/15_password_reset.sql:/docker-entrypoint-initdb.d/15_password_reset.sql:ro
       - ../sql/16_admin_two_factor.sql:/docker-entrypoint-initdb.d/16_admin_two_factor.sql:ro
+      - ../sql/17_listing_edits.sql:/docker-entrypoint-initdb.d/17_listing_edits.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "healthcheck.sh --connect --innodb_initialized"]
       interval: 5s

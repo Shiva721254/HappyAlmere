@@ -91,6 +91,9 @@ Without these settings the site works as before: the "Wachtwoord vergeten?" link
 
 Lost phone: sign in with a recovery code. No codes left either: runbook 5f.
 
+## Step 5f — Owners edit their own listing (22 December 2026)
+Run `strato-php/sql/17_listing_edits.sql` in phpMyAdmin (safe to re-run; only adds a table). Until then the portal shows the old text box for changes.
+
 ## Step 5b — Optional: Online Partner Payments via Mollie (R4)
 1. In STRATO phpMyAdmin, run `strato-php/sql/12_mollie_partner_payments.sql` (safe to re-run).
 2. In the Mollie dashboard (my.mollie.com), enable iDEAL and copy the **test** API key (`test_...`).

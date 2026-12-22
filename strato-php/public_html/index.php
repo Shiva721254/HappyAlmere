@@ -17,6 +17,7 @@ require_once __DIR__ . '/app/mollie.php';
 require_once __DIR__ . '/app/mail.php';
 require_once __DIR__ . '/app/qr.php';
 require_once __DIR__ . '/app/twofactor.php';
+require_once __DIR__ . '/app/listing_edits.php';
 require_once __DIR__ . '/app/views.php';
 
 $cfg = happy_load_config();
@@ -1050,7 +1051,7 @@ try {
         if ($portalStatus === null && isset($_GET['betaling'])) {
             $portalStatus = 'Bedankt! Zodra Mollie je betaling bevestigt, wordt je partnerstatus automatisch actief. Dat duurt meestal minder dan een minuut.';
         }
-        render_layout(t('portal_title'), view_portal($subs, $claims, $owned, $orders, $portalStatus), ['noindex' => true]);
+        render_layout(t('portal_title'), view_portal($subs, $claims, $owned, $orders, $portalStatus, repo_listing_edits($pdo, (int) $user['id']), happy_schema_has($pdo, '17_listing_edits')), ['noindex' => true]);
         exit;
     }
 
@@ -1198,6 +1199,50 @@ try {
             happy_flash_set('status', 'Bedankt! Je aanmelding staat in de wachtrij voor redactionele controle.');
             happy_redirect('/portal');
         }
+    }
+
+    // 10d. Verified owner edits the own listing; an administrator approves
+    if (preg_match('#^/portal/plek/([a-z0-9-]+)/bewerken$#i', $path, $m) && ($method === 'GET' || $method === 'POST')) {
+        require_portal_enabled($cfg);
+        $slug = strtolower($m[1]);
+        $user = require_auth('/portal/plek/' . $slug . '/bewerken');
+        $entry = happy_schema_has($pdo, '17_listing_edits') ? repo_owned_entry($pdo, (int) $user['id'], $slug) : null;
+        if ($entry === null) {
+            send_404();
+        }
+        $current = happy_listing_form_values($entry);
+        $pending = repo_pending_edit_for_owner($pdo, (int) $user['id'], $slug);
+        $values = array_merge($current, $pending['changes'] ?? []);
+        $err = null;
+        if ($method === 'POST') {
+            require_csrf_or_400();
+            $values = happy_listing_posted_values($_POST);
+            $changes = array_filter($values, static fn(mixed $v, string $k): bool => $v !== $current[$k], ARRAY_FILTER_USE_BOTH);
+            if (!happy_rate_limit_allow($pdo, 'portal_listing_edit', 20, 600)) {
+                http_response_code(429);
+                $err = 'Te veel wijzigingen kort achter elkaar. Probeer het later opnieuw.';
+            } else {
+                $err = happy_listing_values_error($values)
+                    ?? ($changes === [] ? 'Je hebt niets gewijzigd ten opzichte van de vermelding op de site.' : null);
+            }
+            if ($err === null) {
+                repo_create_listing_edit($pdo, (int) $user['id'], $slug, $changes);
+                happy_flash_set('status', 'Bedankt! De redactie beoordeelt je wijziging voordat die op de site verschijnt.');
+                happy_redirect('/portal');
+            }
+        }
+        render_layout('Vermelding bewerken', view_listing_edit_form($entry, $values, $err, $pending !== null), ['noindex' => true]);
+        exit;
+    }
+
+    if (preg_match('#^/portal/wijziging/(\d+)/intrekken$#', $path, $m) && $method === 'POST') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/portal');
+        require_csrf_or_400();
+        if (happy_schema_has($pdo, '17_listing_edits') && repo_withdraw_listing_edit($pdo, (int) $m[1], (int) $user['id'])) {
+            happy_flash_set('status', 'Je wijziging is ingetrokken.');
+        }
+        happy_redirect('/portal');
     }
 
     if (preg_match('#^/portal/claim/([a-z0-9-]+)$#i', $path, $m)) {
@@ -1351,7 +1396,7 @@ try {
             $pendingClaims = repo_pending_claims($pdo);
             $pendingTips = repo_pending_correction_tips($pdo);
             $audit = repo_recent_audit_events($pdo, 30);
-            render_layout('Redactionele moderatie', view_admin_moderation($pendingSubs, $pendingClaims, $pendingTips, $audit, happy_flash_get('status')), ['noindex' => true]);
+            render_layout('Redactionele moderatie', view_admin_moderation($pendingSubs, $pendingClaims, $pendingTips, $audit, happy_flash_get('status'), repo_listing_edits($pdo, null)), ['noindex' => true]);
             exit;
         }
 
@@ -1383,6 +1428,19 @@ try {
             if (repo_decide_claim($pdo, (int) $m[1], (int) $user['id'], $decision, $note)) {
                 happy_mail_decision($pdo, 'claim', (int) $m[1], $decision === 'approved');
                 happy_flash_set('status', $decision === 'approved' ? 'Claim goedgekeurd.' : 'Claim afgewezen.');
+            }
+            happy_redirect('/admin/moderatie');
+        }
+
+        if (preg_match('#^/admin/moderatie/wijziging/(\d+)/(goedkeuren|afwijzen)$#', $path, $m) && $method === 'POST') {
+            require_csrf_or_400();
+            $note = mb_substr(trim((string) ($_POST['moderatorNote'] ?? '')), 0, 400, 'UTF-8');
+            $approve = $m[2] === 'goedkeuren';
+            if (happy_schema_has($pdo, '17_listing_edits') && repo_decide_listing_edit($pdo, (int) $m[1], (int) $user['id'], $approve, $note)) {
+                happy_mail_decision($pdo, 'edit', (int) $m[1], $approve);
+                happy_flash_set('status', $approve ? 'Wijziging goedgekeurd en doorgevoerd.' : 'Wijziging afgewezen.');
+            } else {
+                happy_flash_set('status', 'Deze wijziging is ingetrokken, vervangen of al beoordeeld, of de indiener is geen eigenaar meer.');
             }
             happy_redirect('/admin/moderatie');
         }
