@@ -17,6 +17,7 @@ require_once __DIR__ . '/app/mollie.php';
 require_once __DIR__ . '/app/mail.php';
 require_once __DIR__ . '/app/qr.php';
 require_once __DIR__ . '/app/twofactor.php';
+require_once __DIR__ . '/app/data_export.php';
 require_once __DIR__ . '/app/listing_edits.php';
 require_once __DIR__ . '/app/invoices.php';
 require_once __DIR__ . '/app/views.php';
@@ -1017,6 +1018,26 @@ try {
         $_SESSION['totp_setup'] ??= happy_totp_new_secret();
         render_layout('Tweestapslogin instellen', view_two_factor_setup($err, $_SESSION['totp_setup'], (string) $user['email']), ['noindex' => true]);
         exit;
+    }
+
+    // AVG/GDPR art. 15 and 20: the user's own data as a file, after confirming the password.
+    if ($path === '/account/gegevens' && $method === 'POST') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/account');
+        require_csrf_or_400();
+        $stmt = $pdo->prepare('SELECT pass_hash, locked_until FROM users WHERE id = ?');
+        $stmt->execute([$user['id']]);
+        $row = $stmt->fetch();
+        if (!happy_rate_limit_allow($pdo, 'auth_login', 15, 300) || happy_login_locked($row['locked_until'])) {
+            happy_flash_set('error', t('account_export_wait'));
+            happy_redirect('/account');
+        }
+        if (!password_verify((string) ($_POST['exportPassphrase'] ?? ''), (string) $row['pass_hash'])) {
+            happy_count_failed_login($pdo, (int) $user['id']);
+            happy_flash_set('error', t('account_export_wrong'));
+            happy_redirect('/account');
+        }
+        happy_send_data_export($pdo, (int) $user['id']);
     }
 
     if ($path === '/account/verwijderen' && $method === 'POST') {

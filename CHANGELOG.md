@@ -8,6 +8,12 @@
 - The order form asks for company name, address and an optional VAT number. Owners download their own invoices in `/portal`, administrators all of them in `/admin/partners`.
 - New SQL `18_partner_invoices.sql`; on once `controller_*` and `company_vat_id` are set in `config.local.php`.
 
+## Download my data (22 December 2026)
+
+- Account holders download everything stored with their account as a JSON file on `/account` (AVG/GDPR art. 15 and 20), after confirming their password (`app/data_export.php`).
+- Password hash, two-step key and recovery codes are never in the file. Wrong passwords count towards the account lock; each download is in the security log.
+- No new SQL.
+
 ## Owners edit their own listing (22 December 2026)
 
 - Verified owners change name, description, opening hours, address, website and features of their listing in a form (`/portal/plek/{slug}/bewerken`), in Dutch and English. Nothing is public before approval.

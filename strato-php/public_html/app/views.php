@@ -786,7 +786,7 @@ function view_privacy(): string
     <h2>Who else processes your data</h2>
     <p><strong>STRATO AG</strong> (Germany) hosts this website, its database and e-mail on our behalf, under a data processing agreement. When you pay for a partner package online, <strong>Mollie B.V.</strong> (Amsterdam) handles the payment; Mollie receives your payment details and is itself responsible for them. STRATO stores the data in data centres in Germany. We do not sell or share personal data for marketing.</p>
     <h2>Your GDPR rights</h2>
-    <p>Under the General Data Protection Regulation (GDPR / AVG), you have the right to access, rectify, erase, restrict and object to the processing of your personal data, and to receive it in a usable format. Contact <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>; we respond within one month. You can delete your account yourself under My Account; invoices that tax law requires us to keep are then kept without a link to your account.</p>
+    <p>Under the General Data Protection Regulation (GDPR / AVG), you have the right to access, rectify, erase, restrict and object to the processing of your personal data, and to receive it in a usable format. Contact <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>; we respond within one month. Under My Account you can download your data and delete your account yourself; invoices that tax law requires us to keep are then kept without a link to your account.</p>
     <p>If you are not satisfied with how we handle your data, you have the right to lodge a complaint with the Dutch Data Protection Authority, the <a href="https://autoriteitpersoonsgegevens.nl/" rel="noopener noreferrer">Autoriteit Persoonsgegevens</a>.</p>
     <h2>Reporting a security problem</h2>
     <p>Found a vulnerability? Please report it to the contact in our <a href="/.well-known/security.txt">security.txt</a> file.</p>
@@ -848,7 +848,7 @@ HTML;
     <h2>Wie verwerkt je gegevens nog meer</h2>
     <p><strong>STRATO AG</strong> (Duitsland) host deze website, de database en e-mail in onze opdracht, op basis van een verwerkersovereenkomst. Betaal je een partnerpakket online, dan verwerkt <strong>Mollie B.V.</strong> (Amsterdam) de betaling; Mollie ontvangt je betaalgegevens en is daar zelf verantwoordelijk voor. STRATO slaat de gegevens op in datacenters in Duitsland. We verkopen of delen geen persoonsgegevens voor marketing.</p>
     <h2>Jouw rechten onder de AVG (GDPR)</h2>
-    <p>Onder de Algemene Verordening Gegevensbescherming (AVG) heb je recht op inzage, rectificatie, verwijdering, beperking van en bezwaar tegen de verwerking van je persoonsgegevens, en op ontvangst van je gegevens in een bruikbaar formaat. Neem contact op via <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>; we reageren binnen een maand. Je account verwijder je zelf via Mijn account; facturen die we volgens de belastingwet moeten bewaren, blijven dan bewaard zonder koppeling aan je account.</p>
+    <p>Onder de Algemene Verordening Gegevensbescherming (AVG) heb je recht op inzage, rectificatie, verwijdering, beperking van en bezwaar tegen de verwerking van je persoonsgegevens, en op ontvangst van je gegevens in een bruikbaar formaat. Neem contact op via <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>; we reageren binnen een maand. Via Mijn account download je zelf je gegevens en verwijder je zelf je account; facturen die we volgens de belastingwet moeten bewaren, blijven dan bewaard zonder koppeling aan je account.</p>
     <p>Ben je niet tevreden over hoe we met je gegevens omgaan, dan heb je het recht een klacht in te dienen bij de <a href="https://autoriteitpersoonsgegevens.nl/" rel="noopener noreferrer">Autoriteit Persoonsgegevens</a>.</p>
     <h2>Beveiligingsprobleem melden</h2>
     <p>Heb je een kwetsbaarheid gevonden? Meld die bij het contact in ons <a href="/.well-known/security.txt">security.txt</a>-bestand.</p>
@@ -1239,6 +1239,19 @@ function view_account(array $user, array $favorites, ?string $status, ?string $e
                     <input id="cnf-pass" name="confirmPassphrase" type="password" required autocomplete="new-password" minlength="12" maxlength="128">
                 </div>
                 <button type="submit" class="button"><?= e(t('account_pw_save')) ?></button>
+            </form>
+        </article>
+
+        <article class="info-card">
+            <h2><?= e(t('account_export_h2')) ?></h2>
+            <p class="muted"><?= e(t('account_export_p')) ?></p>
+            <form method="post" action="/account/gegevens" class="stack-form">
+                <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+                <div class="form-field">
+                    <label for="export-pass"><?= e(t('account_del_label')) ?></label>
+                    <input id="export-pass" name="exportPassphrase" type="password" required autocomplete="current-password" maxlength="128">
+                </div>
+                <button type="submit" class="button"><?= e(t('account_export_btn')) ?></button>
             </form>
         </article>
 
