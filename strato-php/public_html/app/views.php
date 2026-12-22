@@ -743,7 +743,7 @@ function view_privacy(): string
 
     if ($isEn) {
         $rows = [
-            ['Account (e-mail address, hashed password, role, last sign-in)', 'Your account, favourites and business portal', 'Contract (Art. 6(1)(b) GDPR)', 'Until you delete your account'],
+            ['Account (e-mail address, hashed password, role, last sign-in, encrypted two-step login key of administrators)', 'Your account, favourites and business portal', 'Contract (Art. 6(1)(b) GDPR)', 'Until you delete your account'],
             ['Password reset link (only an irreversible code of the link)', 'Letting you choose a new password', 'Contract', 'Valid for 60 minutes, deleted after use or within about a day'],
             ['Favourites, business submissions and claims', 'The features you use', 'Contract', 'Deleted together with your account'],
             ['Partner orders and invoices (e-mail address, amount, invoice reference, Mollie payment id)', 'Partner packages and bookkeeping', 'Contract and legal obligation (Art. 6(1)(b) and (c))', '7 years (Dutch tax law); kept after account deletion'],
@@ -805,7 +805,7 @@ HTML;
     }
 
     $rows = [
-        ['Account (e-mailadres, versleuteld wachtwoord, rol, laatste inlog)', 'Je account, favorieten en ondernemersportaal', 'Overeenkomst (art. 6 lid 1 sub b AVG)', 'Tot je je account verwijdert'],
+        ['Account (e-mailadres, versleuteld wachtwoord, rol, laatste inlog, versleutelde sleutel voor tweestapslogin van beheerders)', 'Je account, favorieten en ondernemersportaal', 'Overeenkomst (art. 6 lid 1 sub b AVG)', 'Tot je je account verwijdert'],
         ['Herstellink voor je wachtwoord (alleen een onomkeerbare code van de link)', 'Je een nieuw wachtwoord laten kiezen', 'Overeenkomst', '60 minuten geldig, na gebruik of binnen ongeveer een dag verwijderd'],
         ['Favorieten, aanmeldingen en claims van plekken', 'De functies die je gebruikt', 'Overeenkomst', 'Samen met je account verwijderd'],
         ['Partnerbestellingen en facturen (e-mailadres, bedrag, factuurnummer, Mollie-betaalkenmerk)', 'Partnerpakketten en boekhouding', 'Overeenkomst en wettelijke plicht (art. 6 lid 1 sub b en c)', '7 jaar (fiscale bewaarplicht); blijft bewaard na verwijderen van je account'],
@@ -948,6 +948,117 @@ function view_login(?string $error, ?string $status, string $email, string $retu
     return (string) ob_get_clean();
 }
 
+function view_login_code(?string $error): string
+{
+    ob_start();
+    ?>
+<section class="wrap section">
+    <div class="auth-card">
+        <p class="eyebrow page-eyebrow">Inloggen · stap 2 van 2</p>
+        <h1>Vul je code in</h1>
+        <p class="muted">Open de authenticator-app op je telefoon en vul de 6 cijfers bij HappyAlmere in. Geen telefoon bij de hand? Gebruik een van je herstelcodes.</p>
+        <?php if ($error): ?><div class="alert-error" role="alert"><?= e($error) ?></div><?php endif; ?>
+        <form method="post" action="/account/login/code" class="stack-form">
+            <input type="hidden" name="_csrf" value="<?= e(happy_csrf_token()) ?>">
+            <div class="form-field">
+                <label for="code">Code of herstelcode</label>
+                <input id="code" name="code" type="text" required autocomplete="one-time-code" maxlength="30" autocapitalize="none" spellcheck="false">
+            </div>
+            <button type="submit" class="button">Inloggen</button>
+        </form>
+        <div class="page-actions"><a class="reset-link" href="/account/login">Opnieuw beginnen</a></div>
+    </div>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_two_factor_setup(?string $error, string $secret, string $email): string
+{
+    ob_start();
+    ?>
+<section class="wrap section">
+    <div class="auth-card">
+        <p class="eyebrow page-eyebrow">Beveiliging</p>
+        <h1>Tweestapslogin instellen</h1>
+        <p class="muted">Als beheerder log je in met je wachtwoord én een code van je telefoon. Zo komt iemand die alleen je wachtwoord kent er niet in.</p>
+        <?php if ($error): ?><div class="alert-error" role="alert"><?= e($error) ?></div><?php endif; ?>
+        <ol class="setup-steps">
+            <li>Installeer een authenticator-app, bijvoorbeeld Google Authenticator of Microsoft Authenticator.</li>
+            <li>Voeg in de app een account toe en scan deze QR-code.
+                <?= happy_qr_svg(happy_totp_uri($secret, $email), 'QR-code voor je authenticator-app') ?>
+                Kun je niet scannen? Typ dan deze sleutel over: <code><?= e(implode(' ', str_split($secret, 4))) ?></code></li>
+            <li>Vul je wachtwoord en de 6 cijfers uit de app in.</li>
+        </ol>
+        <form method="post" action="/account/tweestaps" class="stack-form">
+            <input type="hidden" name="_csrf" value="<?= e(happy_csrf_token()) ?>">
+            <div class="form-field">
+                <label for="cur-pass">Huidig wachtwoord</label>
+                <input id="cur-pass" name="currentPassphrase" type="password" required autocomplete="current-password" maxlength="128">
+            </div>
+            <div class="form-field">
+                <label for="code">Code uit de app</label>
+                <input id="code" name="code" type="text" required autocomplete="one-time-code" inputmode="numeric" maxlength="7">
+            </div>
+            <button type="submit" class="button">Inschakelen</button>
+        </form>
+    </div>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_recovery_codes(array $codes): string
+{
+    ob_start();
+    ?>
+<section class="wrap section">
+    <div class="auth-card">
+        <p class="eyebrow page-eyebrow">Beveiliging</p>
+        <h1>Bewaar je herstelcodes</h1>
+        <div class="alert-success" role="status">Tweestapslogin staat aan.</div>
+        <p>Met een herstelcode log je in als je je telefoon kwijt bent. Elke code werkt één keer. Bewaar ze in een wachtwoordmanager of op papier: <strong>je ziet ze alleen nu</strong>.</p>
+        <ul class="recovery-codes">
+            <?php foreach ($codes as $code): ?><li><code><?= e($code) ?></code></li><?php endforeach; ?>
+        </ul>
+        <div class="page-actions"><a class="button" href="/account">Ik heb ze bewaard</a></div>
+    </div>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_two_factor_manage(?string $error, int $codesLeft): string
+{
+    ob_start();
+    ?>
+<section class="wrap section">
+    <div class="auth-card">
+        <p class="eyebrow page-eyebrow">Beveiliging</p>
+        <h1>Tweestapslogin staat aan</h1>
+        <p class="muted">Je hebt nog <?= $codesLeft ?> herstelcode<?= $codesLeft === 1 ? '' : 's' ?>. Krijg je een nieuwe telefoon? Schakel tweestapslogin dan uit en stel het op de nieuwe telefoon opnieuw in.</p>
+        <?php if ($error): ?><div class="alert-error" role="alert"><?= e($error) ?></div><?php endif; ?>
+        <form method="post" action="/account/tweestaps" class="stack-form">
+            <input type="hidden" name="_csrf" value="<?= e(happy_csrf_token()) ?>">
+            <div class="form-field">
+                <label for="cur-pass">Huidig wachtwoord</label>
+                <input id="cur-pass" name="currentPassphrase" type="password" required autocomplete="current-password" maxlength="128">
+            </div>
+            <div class="form-field">
+                <label for="code">Code uit de app of herstelcode</label>
+                <input id="code" name="code" type="text" required autocomplete="one-time-code" maxlength="30" autocapitalize="none" spellcheck="false">
+            </div>
+            <div class="page-actions">
+                <button type="submit" name="action" value="codes" class="button-secondary">Nieuwe herstelcodes maken</button>
+                <button type="submit" name="action" value="off" class="button-danger">Uitschakelen</button>
+            </div>
+        </form>
+    </div>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
 function view_forgot_password(?string $error, bool $sent, string $email): string
 {
     $csrf = happy_csrf_token();
@@ -1065,6 +1176,7 @@ function view_account(array $user, array $favorites, ?string $status, ?string $e
         <div class="page-actions">
             <a class="button" href="/portal"><?= e(t('portal_title')) ?></a>
             <?php if ($user['role'] === 'admin'): ?>
+                <a class="button-secondary" href="/account/tweestaps">Tweestapslogin</a>
                 <a class="button-secondary" href="/admin/moderatie"><?= e(t('account_mod_queue')) ?></a>
                 <a class="button-secondary" href="/admin/plekken"><?= e(t('account_manage_spots')) ?></a>
                 <a class="button-secondary" href="/admin/agenda"><?= e(t('events_manage')) ?></a>

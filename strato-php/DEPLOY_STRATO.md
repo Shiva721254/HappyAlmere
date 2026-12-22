@@ -84,6 +84,13 @@ Add to `config.local.php` (all optional; defaults in brackets):
 
 Without these settings the site works as before: the "Wachtwoord vergeten?" link stays hidden and no e-mail is sent.
 
+## Step 5e — Two-step login for administrators (22 December 2026)
+1. Have an authenticator app ready on your phone (for example Google Authenticator or Microsoft Authenticator).
+2. Run `strato-php/sql/16_admin_two_factor.sql` in phpMyAdmin (safe to re-run). It needs `app_secret` (at least 32 characters) in `config.local.php`.
+3. Open `/admin/systeem` right away: the site sends you to the set-up page. Scan the QR code, enter your password and the code, and save the recovery codes in a password manager.
+
+Lost phone: sign in with a recovery code. No codes left either: runbook 5f.
+
 ## Step 5b — Optional: Online Partner Payments via Mollie (R4)
 1. In STRATO phpMyAdmin, run `strato-php/sql/12_mollie_partner_payments.sql` (safe to re-run).
 2. In the Mollie dashboard (my.mollie.com), enable iDEAL and copy the **test** API key (`test_...`).

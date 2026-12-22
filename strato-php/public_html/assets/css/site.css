@@ -1250,3 +1250,10 @@ nav a.nav-lang:hover {
   border-bottom: 1px solid rgba(0, 0, 0, 0.12);
   overflow-wrap: anywhere;
 }
+
+/* Two-step login */
+.qr-code { display: block; max-width: 100%; height: auto; margin: 1rem 0; }
+.setup-steps { padding-left: 1.25rem; }
+.setup-steps li { margin-bottom: .75rem; }
+.setup-steps code { overflow-wrap: anywhere; }
+.recovery-codes { padding-left: 1.25rem; line-height: 2; }

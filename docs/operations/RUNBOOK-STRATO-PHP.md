@@ -64,7 +64,9 @@ It restores into a throwaway MariaDB container and compares the row count of eve
 
 **5d. Paid partner order not activated.** In Mollie dashboard find the payment, check its status. Mollie retries webhooks; once it arrives the order activates. If the webhook URL is wrong, fix `site_url` in `config.local.php`; for payments made in the meantime, ask Mollie support to resend the webhook or confirm the payment and activate the order by hand in `/admin/partners`.
 
-**5e. Leaked secret** (`config.local.php`, DB password, `app_secret`, Mollie key). Rotate it at the source (STRATO DB password, Mollie dashboard), update `config.local.php`. A new `app_secret` invalidates open tip forms only.
+**5e. Leaked secret** (`config.local.php`, DB password, `app_secret`, Mollie key). Rotate it at the source (STRATO DB password, Mollie dashboard), update `config.local.php`. A new `app_secret` invalidates open tip forms and makes the stored two-step login keys unreadable: administrators sign in with a recovery code, switch two-step login off and set it up again (or use 5f).
+
+**5f. Administrator lost the phone and the recovery codes.** Check first that the request really comes from that administrator. Then run in phpMyAdmin: `UPDATE users SET totp_secret = NULL, totp_last_step = NULL WHERE email = '…';`. The next visit to `/admin` starts the set-up again. Anyone with the password can do that set-up too, so let the administrator do it right away.
 
 ## 6. Logs
 

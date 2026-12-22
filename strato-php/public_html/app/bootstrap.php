@@ -214,7 +214,8 @@ function happy_current_user(): ?array
         return $cache;
     }
     try {
-        $stmt = happy_pdo()->prepare('SELECT id, email, role, pass_hash FROM users WHERE id = ? LIMIT 1');
+        $totpColumn = happy_schema_has(happy_pdo(), '16_admin_two_factor') ? 'totp_secret' : 'NULL AS totp_secret';
+        $stmt = happy_pdo()->prepare('SELECT id, email, role, pass_hash, ' . $totpColumn . ' FROM users WHERE id = ? LIMIT 1');
         $stmt->execute([$_SESSION['uid']]);
         $row = $stmt->fetch();
     } catch (Throwable $e) {
@@ -223,7 +224,7 @@ function happy_current_user(): ?array
         error_log('[happyalmere] session revalidation unavailable: ' . get_class($e) . ': ' . $e->getMessage());
         return null;
     }
-    $fingerprint = $row ? happy_session_fingerprint((string) $row['pass_hash']) : '';
+    $fingerprint = $row ? happy_session_fingerprint((string) $row['pass_hash'], $row['totp_secret']) : '';
     if (!$row || !is_string($_SESSION['auth_fp'] ?? null) || !hash_equals($fingerprint, $_SESSION['auth_fp'])) {
         happy_end_session();
         return null;
@@ -233,6 +234,7 @@ function happy_current_user(): ?array
         'id' => (int) $row['id'],
         'email' => (string) $row['email'],
         'role' => (string) $row['role'],
+        'totp_secret' => $row['totp_secret'],
     ];
     return $cache;
 }
@@ -258,21 +260,22 @@ function happy_session_within_time_limits(array $cfg, int $now): bool
 }
 
 /**
- * Binds a session to the password hash it was created with. When the password
- * changes, every other session's fingerprint stops matching and is signed out.
+ * Binds a session to the password hash (and two-step secret, if any) it was created with. When
+ * either changes, every other session's fingerprint stops matching and is signed out.
  */
-function happy_session_fingerprint(string $passHash): string
+function happy_session_fingerprint(string $passHash, ?string $totpSecret = null): string
 {
-    return hash('sha256', 'happy-session-v1|' . $passHash);
+    return hash('sha256', 'happy-session-v1|' . $passHash . ($totpSecret === null ? '' : '|' . $totpSecret));
 }
 
 /** Stores the authenticated identity in a freshly regenerated session. */
-function happy_sign_in(int $userId, string $passHash): void
+function happy_sign_in(int $userId, string $passHash, ?string $totpSecret = null): void
 {
     happy_start_session();
     session_regenerate_id(true);
     $_SESSION['uid'] = $userId;
-    $_SESSION['auth_fp'] = happy_session_fingerprint($passHash);
+    unset($_SESSION['login_step2'], $_SESSION['totp_setup']);
+    $_SESSION['auth_fp'] = happy_session_fingerprint($passHash, $totpSecret);
     $_SESSION['auth_at'] = time();
     $_SESSION['seen_at'] = time();
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));

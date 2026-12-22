@@ -25,7 +25,7 @@ const publicPages = [
   ['/privacy', 'nl'], ['/ondernemers', 'nl'], ['/account/login', 'nl'], ['/account/register', 'nl'], ['/account/wachtwoord-vergeten', 'nl'],
   ['/', 'en'], ['/events', 'en'], ['/about', 'en'],
 ];
-const adminPages = ['/admin/systeem', '/admin/plekken/nieuw', '/admin/agenda', '/admin/statistieken', '/admin/plekken', '/admin/moderatie', '/admin/partners', '/account', '/portal'];
+const adminPages = ['/admin/systeem', '/admin/plekken/nieuw', '/admin/agenda', '/admin/statistieken', '/admin/plekken', '/admin/moderatie', '/admin/partners', '/account', '/account/tweestaps', '/portal'];
 
 let failures = 0;
 const warnings = [];
@@ -47,6 +47,16 @@ async function audit(page, label) {
     fail(`${label}: ${serious.length} serious/critical violation(s)`);
     for (const v of serious) console.log(`         ${v.id} (${v.impact}) ${v.help} x${v.count}: ${v.nodes.join(' | ')}`);
   }
+}
+
+// Authenticator code (RFC 6238) for the admin's two-step login.
+function totp(secret) {
+  const bits = [...secret].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const h = require('crypto').createHmac('sha1', key).update(msg).digest();
+  return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1000000).padStart(6, '0');
 }
 
 (async () => {
@@ -94,6 +104,26 @@ async function audit(page, label) {
       await apage.fill('input[name="email"]', email);
       await apage.fill('input[name="passphrase"]', secret);
       await Promise.all([apage.waitForNavigation(), apage.click('form[action="/account/login"] button[type="submit"]')]);
+      // First admin visit: set up two-step login, auditing each of its pages on the way.
+      await apage.goto(origin('nl') + '/admin/systeem');
+      await audit(apage, 'signed-in /account/tweestaps (set-up)');
+      const secret2 = (await apage.textContent('.setup-steps code')).replace(/ /g, '');
+      await apage.fill('input[name="currentPassphrase"]', secret);
+      await apage.fill('input[name="code"]', totp(secret2));
+      await Promise.all([apage.waitForNavigation(), apage.click('form[action="/account/tweestaps"] button[type="submit"]')]);
+      await audit(apage, 'signed-in recovery codes');
+      const recovery = await apage.textContent('.recovery-codes code');
+      const lctx = await browser.newContext({ bypassCSP: true });
+      const lpage = await lctx.newPage();
+      await lpage.goto(origin('nl') + '/account/login');
+      await lpage.fill('input[name="email"]', email);
+      await lpage.fill('input[name="passphrase"]', secret);
+      await Promise.all([lpage.waitForNavigation(), lpage.click('form[action="/account/login"] button[type="submit"]')]);
+      await audit(lpage, 'login step 2');
+      await lpage.fill('input[name="code"]', recovery);
+      await Promise.all([lpage.waitForNavigation(), lpage.click('form[action="/account/login/code"] button[type="submit"]')]);
+      if (new URL(lpage.url()).pathname === '/account') pass('A recovery code completes the login'); else fail('Login with a recovery code');
+      await lctx.close();
       for (const path of adminPages) {
         const response = await apage.goto(origin('nl') + path, { waitUntil: 'load' });
         if (!response || response.status() !== 200) { fail(`signed-in ${path}: HTTP ${response && response.status()}`); continue; }
