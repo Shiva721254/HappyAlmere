@@ -1260,7 +1260,7 @@ function view_account(array $user, array $favorites, ?string $status, ?string $e
     return (string) ob_get_clean();
 }
 
-function view_portal(array $submissions, array $claims, array $ownedListings, array $orders, ?string $status, array $edits = [], bool $canEdit = false, array $invoices = []): string
+function view_portal(array $submissions, array $claims, array $ownedListings, array $orders, ?string $status, array $edits = [], bool $canEdit = false, array $invoices = [], array $events = []): string
 {
     $csrf = happy_csrf_token();
     $ownedCount = count($ownedListings);
@@ -1328,6 +1328,7 @@ function view_portal(array $submissions, array $claims, array $ownedListings, ar
     </section>
 
     <?= view_portal_listing_edits($edits) ?>
+    <?= view_portal_events($events) ?>
 
     <section class="section">
         <div class="section-head">
@@ -2112,7 +2113,8 @@ function view_event_detail(array $ev): string
     return (string) ob_get_clean();
 }
 
-function view_event_submit_form(string $actionPath, bool $isAdmin, array $input, ?string $error): string
+/** $event is the stored row when an administrator edits an existing event. */
+function view_event_submit_form(string $actionPath, bool $isAdmin, array $input, ?string $error, ?array $event = null): string
 {
     $csrf = happy_csrf_token();
     $cats = happy_valid_categories();
@@ -2122,8 +2124,8 @@ function view_event_submit_form(string $actionPath, bool $isAdmin, array $input,
 <section class="wrap section">
     <div class="auth-card portal-form-card">
         <p class="eyebrow page-eyebrow"><?= $isAdmin ? 'Beheerder · Agenda' : e(t('portal_eyebrow')) ?></p>
-        <h1><?= $isAdmin ? 'Nieuwe activiteit toevoegen' : e(t('events_submit_cta')) ?></h1>
-        <p class="muted"><?= $isAdmin ? 'Direct gepubliceerd op /agenda (NL) en /events (EN).' : 'Meld een lokaal evenement, markt of workshop in Almere aan. Na controle verschijnt het gratis in de agenda.' ?></p>
+        <h1><?= $event !== null ? 'Activiteit bewerken' : ($isAdmin ? 'Nieuwe activiteit toevoegen' : e(t('events_submit_cta'))) ?></h1>
+        <p class="muted"><?= $event !== null ? 'Status: ' . e(happy_status_label((string) $event['status'])) . '. Opslaan verandert de status en het webadres niet.' : ($isAdmin ? 'Direct gepubliceerd op /agenda (NL) en /events (EN).' : 'Meld een lokaal evenement, markt of workshop in Almere aan. Na controle verschijnt het gratis in de agenda.') ?></p>
         <?php if ($error): ?><div class="alert-error" role="alert"><?= e($error) ?></div><?php endif; ?>
         <form method="post" action="<?= e($actionPath) ?>" class="stack-form">
             <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
@@ -2164,6 +2166,11 @@ function view_event_submit_form(string $actionPath, bool $isAdmin, array $input,
                 <input id="startsTime" name="startsTime" type="time" required value="<?= e($input['startsTime'] ?? '10:00') ?>">
             </div>
             <div class="form-field">
+                <label for="endsTime">Eindtijd (optioneel)</label>
+                <input id="endsTime" name="endsTime" type="time" value="<?= e($input['endsTime'] ?? '') ?>">
+                <span class="field-hint">Een eindtijd vóór de starttijd telt als de volgende dag.</span>
+            </div>
+            <div class="form-field">
                 <label>
                     <input type="checkbox" name="isRecurring" value="1" <?= !empty($input['isRecurring']) ? 'checked' : '' ?>>
                     Wekelijks / terugkerende activiteit (verloopt niet automatisch)
@@ -2172,6 +2179,10 @@ function view_event_submit_form(string $actionPath, bool $isAdmin, array $input,
             <div class="form-field">
                 <label for="recurrenceNote">Herhalingsnotitie (optioneel, bijv. "Elke zaterdag 10:00 - 14:00")</label>
                 <input id="recurrenceNote" name="recurrenceNote" type="text" maxlength="140" value="<?= e($input['recurrenceNote'] ?? '') ?>">
+            </div>
+            <div class="form-field">
+                <label for="recurrenceNoteEn">Recurrence note in English (optional, e.g. "Every Saturday 10:00 - 14:00")</label>
+                <input id="recurrenceNoteEn" name="recurrenceNoteEn" type="text" maxlength="140" value="<?= e($input['recurrenceNoteEn'] ?? '') ?>">
             </div>
             <div class="form-field">
                 <label for="description">Beschrijving (NL)</label>
@@ -2186,7 +2197,7 @@ function view_event_submit_form(string $actionPath, bool $isAdmin, array $input,
                 <input id="officialDomain" name="officialDomain" type="text" maxlength="100" placeholder="bijvoorbeeld: almere.nl" value="<?= e($input['officialDomain'] ?? '') ?>">
             </div>
             <div class="page-actions">
-                <button type="submit" class="button"><?= $isAdmin ? 'Opslaan & publiceren' : 'Activiteit indienen' ?></button>
+                <button type="submit" class="button"><?= $event !== null ? 'Wijzigingen opslaan' : ($isAdmin ? 'Opslaan &amp; publiceren' : 'Activiteit indienen') ?></button>
                 <a class="reset-link" href="<?= $isAdmin ? '/admin/agenda' : '/portal' ?>">Annuleren</a>
             </div>
         </form>
@@ -2206,7 +2217,7 @@ function view_admin_events(array $events, ?string $status): string
         <div>
             <p class="eyebrow page-eyebrow">Beheerder · Agenda</p>
             <h1>Beheer Almere Agenda</h1>
-            <p class="muted">Keur ingediende evenementen goed of verberg verouderde activiteiten. Verlopen eenmalige activiteiten verdwijnen automatisch uit de publieke agenda.</p>
+            <p class="muted">Keur ingediende evenementen goed, bewerk ze of verberg verouderde activiteiten. Verlopen eenmalige activiteiten verdwijnen automatisch uit de publieke agenda.</p>
         </div>
         <div class="page-actions">
             <a class="button" href="/admin/agenda/nieuw">+ Activiteit toevoegen</a>
@@ -2230,10 +2241,13 @@ function view_admin_events(array $events, ?string $status): string
                         <span class="status-pill status-<?= e($ev['status'] === 'hidden' ? 'withdrawn' : $ev['status']) ?>"><?= e(happy_status_label($ev['status'])) ?></span>
                     </div>
                     <h3><?= e($ev['title']) ?></h3>
-                    <p class="muted"><?= e($ev['venue_name']) ?><?= !empty($ev['is_recurring_weekly']) ? ' · Terugkerend' : '' ?></p>
+                    <p class="muted"><?= e($ev['venue_name']) ?><?= !empty($ev['is_recurring_weekly']) ? ' · Terugkerend' : (happy_event_is_past($ev) ? ' · Voorbij, niet meer in de agenda' : '') ?></p>
                     <div class="page-actions">
+                        <a class="reset-link" href="/admin/agenda/<?= (int) $ev['id'] ?>/bewerken">Bewerken</a>
                         <?php if ($ev['status'] === 'approved'): ?>
-                            <a class="reset-link" href="/agenda/<?= rawurlencode($ev['slug']) ?>">Bekijk live →</a>
+                            <?php if (!happy_event_is_past($ev)): ?>
+                                <a class="reset-link" href="/agenda/<?= rawurlencode($ev['slug']) ?>">Bekijk live →</a>
+                            <?php endif; ?>
                             <form method="post" action="/admin/agenda/<?= (int) $ev['id'] ?>/status" class="inline-form">
                                 <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
                                 <input type="hidden" name="newStatus" value="hidden">

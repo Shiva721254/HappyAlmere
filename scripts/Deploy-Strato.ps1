@@ -38,6 +38,7 @@ $appFiles = @(
     (Join-Path $PublicDir 'app\mail.php'),
     (Join-Path $PublicDir 'app\listing_edits.php'),
     (Join-Path $PublicDir 'app\invoices.php'),
+    (Join-Path $PublicDir 'app\events.php'),
     (Join-Path $PublicDir 'app\qr.php'),
     (Join-Path $PublicDir 'app\twofactor.php'),
     (Join-Path $PublicDir 'app\schema.php'),

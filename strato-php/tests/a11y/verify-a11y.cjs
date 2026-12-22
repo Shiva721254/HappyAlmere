@@ -25,7 +25,7 @@ const publicPages = [
   ['/privacy', 'nl'], ['/ondernemers', 'nl'], ['/account/login', 'nl'], ['/account/register', 'nl'], ['/account/wachtwoord-vergeten', 'nl'],
   ['/', 'en'], ['/events', 'en'], ['/about', 'en'],
 ];
-const adminPages = ['/admin/systeem', '/admin/plekken/nieuw', '/admin/agenda', '/admin/statistieken', '/admin/plekken', '/admin/moderatie', '/admin/partners', '/account', '/account/tweestaps', '/portal'];
+const adminPages = ['/admin/systeem', '/admin/plekken/nieuw', '/admin/agenda', '/admin/agenda/1/bewerken', '/admin/statistieken', '/admin/plekken', '/admin/moderatie', '/admin/partners', '/account', '/account/tweestaps', '/portal'];
 
 let failures = 0;
 const warnings = [];
