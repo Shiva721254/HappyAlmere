@@ -40,6 +40,14 @@ return [
     'mollie_api_key' => '',
     // Catalogue prices are excl. VAT; Mollie charges the amount incl. this VAT rate.
     'vat_rate_percent' => 21,
+    // Service e-mail: password reset links and moderation decisions. Empty smtp_host = no e-mail, and
+    // the "Wachtwoord vergeten?" link stays hidden. Use an existing STRATO mailbox; smtp_user is the
+    // full mailbox address and mail_from normally the same address. Check it on /admin/systeem.
+    'smtp_host' => '',            // STRATO: 'smtp.strato.de'
+    'smtp_port' => 465,           // TLS from the first byte
+    'smtp_user' => '',
+    'smtp_password' => '',
+    'mail_from' => '',
     // Privacy page (AVG art. 13): who is responsible for the personal data. Empty lines are left out.
     'controller_name' => '',
     'controller_address' => '',

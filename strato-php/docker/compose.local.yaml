@@ -19,7 +19,13 @@ services:
       HAPPY_BOOTSTRAP_ADMIN_EMAIL: "admin@happyalmere.local"
       HAPPY_BOOTSTRAP_ADMIN_SECRET: ${LOCAL_ADMIN_SECRET:?Set LOCAL_ADMIN_SECRET}
       HAPPY_APP_SECRET: ${APP_SECRET:?Set APP_SECRET}
+      HAPPY_SMTP_HOST: "mail-sink"
+      HAPPY_SMTP_PORT: "2525"
+      HAPPY_SMTP_SECURITY: "none"
+      HAPPY_MAIL_FROM: "noreply@happyalmere.local"
     depends_on:
+      mail-sink:
+        condition: service_started
       mariadb:
         condition: service_healthy
     restart: unless-stopped
@@ -48,11 +54,22 @@ services:
       - ../sql/12_mollie_partner_payments.sql:/docker-entrypoint-initdb.d/12_mollie_partner_payments.sql:ro
       - ../sql/13_add_almere_underground.sql:/docker-entrypoint-initdb.d/13_add_almere_underground.sql:ro
       - ../sql/14_privacy_retention.sql:/docker-entrypoint-initdb.d/14_privacy_retention.sql:ro
+      - ../sql/15_password_reset.sql:/docker-entrypoint-initdb.d/15_password_reset.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "healthcheck.sh --connect --innodb_initialized"]
       interval: 5s
       timeout: 5s
       retries: 20
+    restart: unless-stopped
+    networks:
+      - phpnet
+
+  # Test mailbox: stores messages in the container, never delivers them.
+  mail-sink:
+    image: php:8.3-cli
+    command: ["php", "/sink/sink.php"]
+    volumes:
+      - ../tests/mail-sink:/sink:ro
     restart: unless-stopped
     networks:
       - phpnet

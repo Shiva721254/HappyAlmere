@@ -1,5 +1,12 @@
 # Governance and integration chronology — 19 November 2026
 
+## Service e-mail and password reset (22 December 2026)
+
+- New `app/mail.php`: small SMTP client (TLS with certificate check, no dependencies). Off until `smtp_host` and `mail_from` are set in `config.local.php`; admins can send a test mail from `/admin/systeem`.
+- "Wachtwoord vergeten?" (`/account/wachtwoord-vergeten`): single-use link, valid 60 minutes, only its hash is stored (new SQL `15_password_reset.sql`). A reset ends all sessions and lifts a lockout. Limits: 5 requests per IP per 15 minutes, 3 links per account per hour; known and unknown addresses get the same answer.
+- Submitters get an e-mail (Dutch and English) when a submission, claim or event is approved or declined; account holders when their password changes.
+- Preview has a local test mailbox (`tests/mail-sink`) that never delivers.
+
 ## G06 security and G07 privacy: engineering final (11 December 2026)
 
 - S2: sessions end after 30 minutes idle and 12 hours after sign-in (application-enforced); existing sessions sign in once more after deploy.
