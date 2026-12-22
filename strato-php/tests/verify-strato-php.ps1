@@ -658,6 +658,8 @@ try {
         --data-urlencode "moderatorNote=Eigenaar geverifieerd!" `
         "$BaseUrl/admin/moderatie/claim/$claimId/goedkeuren"
     Assert-True ($claimAppCode -eq '302') "Admin approves ownership claim (302)"
+    $claimMail = Get-LastMail $testEmail
+    $claimMailCount = Get-MailCount $testEmail
 
     $verifiedDetailNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
     Assert-True ($verifiedDetailNl -match 'Geverifieerde lokale eigenaar') "Approved claim displays Dutch Verified Local Owner badge on /ontdek/kunstlinie-almere"
@@ -673,6 +675,56 @@ try {
     # Non-owner (admin who did not claim kunstlinie-almere) must NOT see kunstlinie-almere in their /portal owned list
     $adminPortalHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/portal") -join "`n"
     Assert-True (-not ($adminPortalHtml -match '1</strong> website kliks')) "Other users cannot see another owner's private listing insights"
+
+    # 5e2. The verified owner edits the listing; nothing is public before an administrator approves
+    $editPath = '/portal/plek/kunstlinie-almere/bewerken'
+    $editForm = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl$editPath") -join "`n"
+    Assert-True ($editForm -match 'value="Esplanade 10"' -and $editForm -match 'value="kunstlinie.nl"' -and $ownerPortalHtml -match [regex]::Escape($editPath)) "Owner edit form is linked from /portal and filled with the current listing"
+    $descNow = [System.Net.WebUtility]::HtmlDecode([regex]::Match($editForm, '<textarea id="description"[^>]*>([^<]*)<').Groups[1].Value)
+    $descEnNow = [System.Net.WebUtility]::HtmlDecode([regex]::Match($editForm, '<textarea id="descriptionEn"[^>]*>([^<]*)<').Groups[1].Value)
+    $titleEnNow = [System.Net.WebUtility]::HtmlDecode([regex]::Match($editForm, 'id="titleEn"[^>]*value="([^"]*)"').Groups[1].Value)
+    $hoursEnNow = [System.Net.WebUtility]::HtmlDecode([regex]::Match($editForm, 'id="openingHoursNoteEn"[^>]*value="([^"]*)"').Groups[1].Value)
+    $hoursNow = [System.Net.WebUtility]::HtmlDecode([regex]::Match($editForm, 'id="openingHoursNote"[^>]*value="([^"]*)"').Groups[1].Value)
+    function Get-EditFields([string]$Hours, [string]$Postal = '1315 TA') {
+        return @('title=Kunstlinie', "description=$descNow", "titleEn=$titleEnNow", "descriptionEn=$descEnNow", 'officialDomain=https://kunstlinie.nl/',
+            'streetAddress=Esplanade 10', "postalCode=$Postal", "openingHoursNote=$Hours", "openingHoursNoteEn=$hoursEnNow", 'isFamilyFriendly=1', 'isWheelchairAccessible=1')
+    }
+    $entrySql = "SELECT MD5(CONCAT_WS('|', title, description, title_en, description_en, category, district, street_address, postal_code, opening_hours_note_en, is_free_entry, is_family_friendly, is_wheelchair_accessible, is_published, partner_tier, owner_user_id)) FROM discovery_entries WHERE slug = 'kunstlinie-almere'"
+    $entryBefore = Invoke-PreviewSql $entrySql
+    Assert-True ((Send-Form $userJar $editPath $editPath (Get-EditFields $hoursNow)) -match 'niets gewijzigd') "Saving the form without a change is refused"
+    Assert-True ((Send-Form $userJar $editPath $editPath (Get-EditFields 'x' 'fout')) -match 'geldige postcode') "An invalid postcode is refused"
+    Assert-True ((Send-Form $userJar $editPath $editPath (Get-EditFields 'Eerste versie')) -match 'Location: /portal') "Owner proposes new opening hours (302)"
+    $oldEditId = (Invoke-PreviewSql "SELECT MAX(id) FROM listing_edits").Trim()
+    Assert-True ((Send-Form $userJar $editPath $editPath (Get-EditFields 'Dinsdag t/m zondag <10:00-17:00>')) -match 'Location: /portal') "A second proposal replaces the first"
+    $editId = (Invoke-PreviewSql "SELECT MAX(id) FROM listing_edits").Trim()
+    Assert-True ((Invoke-PreviewSql "SELECT GROUP_CONCAT(status ORDER BY id) FROM listing_edits WHERE entry_slug = 'kunstlinie-almere'").Trim() -eq 'withdrawn,pending' -and (Invoke-PreviewSql "SELECT changes FROM listing_edits WHERE id = $editId") -match '^\{"openingHoursNote":"[^"]*"\}$') "Only the changed field is stored, with one open proposal per listing"
+    $liveHours = (& $Curl -sS "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+    Assert-True (-not ($liveHours -match 'Dinsdag t/m zondag')) "The proposal is not public before approval"
+    $modEdit = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/moderatie") -join "`n"
+    Assert-True ($modEdit -match [regex]::Escape([System.Net.WebUtility]::HtmlEncode($hoursNow)) -and $modEdit -match 'Dinsdag t/m zondag &lt;10:00-17:00&gt;') "Moderation shows the live and the new value side by side, escaped"
+    Send-Form $adminJar '/admin/moderatie' "/admin/moderatie/wijziging/$oldEditId/goedkeuren" @('moderatorNote=') | Out-Null
+    Assert-True ((Invoke-PreviewSql "SELECT opening_hours_note FROM discovery_entries WHERE slug = 'kunstlinie-almere'").Trim() -eq $hoursNow) "A replaced proposal can no longer be approved"
+    $userTry = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' -X POST "$BaseUrl/admin/moderatie/wijziging/$editId/goedkeuren"
+    Assert-True ($userTry -eq '403') "The owner cannot approve the own proposal"
+    $otherEdit = & $Curl -sS -b $adminJar -o $NullDevice -w '%{http_code}' "$BaseUrl$editPath"
+    Assert-True ($otherEdit -eq '404') "Someone who is not the owner cannot open the edit form"
+    Send-Form $adminJar '/admin/moderatie' "/admin/moderatie/wijziging/$editId/goedkeuren" @('moderatorNote=Dank je') | Out-Null
+    $liveHours = (& $Curl -sS "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
+    Assert-True ($liveHours -match 'Dinsdag t/m zondag &lt;10:00-17:00&gt;') "Approval puts the new opening hours on the site"
+    Assert-True ((Invoke-PreviewSql $entrySql) -eq $entryBefore) "Approval leaves every other field unchanged"
+    Assert-True ((Get-LastMail $testEmail) -match 'wijziging van "Kunstlinie" is goedgekeurd') "The owner gets the decision by mail"
+    Send-Form $userJar $editPath $editPath (Get-EditFields 'Nog een wijziging') | Out-Null
+    $lastEdit = (Invoke-PreviewSql "SELECT MAX(id) FROM listing_edits").Trim()
+    Send-Form $userJar '/portal' "/portal/wijziging/$lastEdit/intrekken" @() | Out-Null
+    Assert-True ((Invoke-PreviewSql "SELECT status FROM listing_edits WHERE id = $lastEdit").Trim() -eq 'withdrawn') "Owner can withdraw a proposal"
+    Send-Form $userJar $editPath $editPath (Get-EditFields 'Na verlies van eigendom') | Out-Null
+    $lostEdit = (Invoke-PreviewSql "SELECT MAX(id) FROM listing_edits").Trim()
+    $ownerId = (Invoke-PreviewSql "SELECT owner_user_id FROM discovery_entries WHERE slug = 'kunstlinie-almere'").Trim()
+    Invoke-PreviewSql "UPDATE discovery_entries SET owner_user_id = NULL WHERE slug = 'kunstlinie-almere'" | Out-Null
+    Send-Form $adminJar '/admin/moderatie' "/admin/moderatie/wijziging/$lostEdit/goedkeuren" @('moderatorNote=') | Out-Null
+    Assert-True ((Invoke-PreviewSql "SELECT status FROM listing_edits WHERE id = $lostEdit").Trim() -eq 'pending') "A proposal cannot be approved after the owner is unlinked"
+    Invoke-PreviewSql "UPDATE discovery_entries SET owner_user_id = $ownerId WHERE slug = 'kunstlinie-almere'" | Out-Null
+    Send-Form $adminJar '/admin/moderatie' "/admin/moderatie/wijziging/$lostEdit/afwijzen" @('moderatorNote=Test') | Out-Null
 
     # 5f. R4 Ethical Local Partner Tiers & Fail-Closed Mollie Webhook
     $bizNlHtml = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ondernemers") -join "`n"
@@ -830,9 +882,8 @@ try {
     Assert-True ($toAbs -eq '302') "Active session older than 12 hours is signed out (302 to login)"
 
     # 7e. Service e-mail: decisions, password reset, transport security
-    $mailEvent = Get-LastMail $testEmail
-    Assert-True ($mailEvent -match 'Goedgekeurd: Kunstlinie' -and $mailEvent -match 'Eigenaar geverifieerd!' -and $mailEvent -match 'has been approved') "Claim decision is mailed to the claimant in Dutch and English, with the editor's note"
-    Assert-True ((Get-MailCount $testEmail) -eq 3) "Submission, event and claim decisions each sent one message"
+    Assert-True ($claimMail -match 'Goedgekeurd: Kunstlinie' -and $claimMail -match 'Eigenaar geverifieerd!' -and $claimMail -match 'has been approved') "Claim decision is mailed to the claimant in Dutch and English, with the editor's note"
+    Assert-True ($claimMailCount -eq 3) "Submission, event and claim decisions each sent one message"
 
     $rsEmail = "herstel-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + "@almere.test"
     $rsNew = "AlmereWolk2026Test!"
@@ -946,7 +997,7 @@ try {
 
     # 9. Schema version ledger and safe re-run of every SQL script (upgrade path on populated data)
     $sysHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join "`n"
-    Assert-True ($sysHtml -match 'Alle 16 databasescripts zijn toegepast') "/admin/systeem reports all 16 SQL scripts applied"
+    Assert-True ($sysHtml -match 'Alle 17 databasescripts zijn toegepast') "/admin/systeem reports all 17 SQL scripts applied"
     $sysUserCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/systeem"
     Assert-True ($sysUserCode -eq '403' -or $sysUserCode -eq '302') "Non-admin cannot open /admin/systeem"
     $spotsBefore = Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries"
@@ -955,7 +1006,7 @@ try {
     & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb `
         sh -c 'for f in /docker-entrypoint-initdb.d/*.sql; do mariadb -uroot happyalmere < "$f" || exit 1; done'
     Assert-True ($LASTEXITCODE -eq 0) "All SQL scripts re-run cleanly on the populated database"
-    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '16') "schema_migrations holds exactly 16 versions after re-run"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '17') "schema_migrations holds exactly 17 versions after re-run"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries").Trim() -eq $spotsBefore.Trim()) "Re-run keeps every listing (no duplicates, no loss)"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM users").Trim() -eq $usersBefore.Trim()) "Re-run keeps every user account"
 

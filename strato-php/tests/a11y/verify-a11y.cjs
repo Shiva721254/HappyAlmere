@@ -124,6 +124,20 @@ function totp(secret) {
       await Promise.all([lpage.waitForNavigation(), lpage.click('form[action="/account/login/code"] button[type="submit"]')]);
       if (new URL(lpage.url()).pathname === '/account') pass('A recovery code completes the login'); else fail('Login with a recovery code');
       await lctx.close();
+      // The admin claims a listing, approves the claim and proposes an edit, so the owner form and the
+      // comparison table in the moderation queue are audited with real content.
+      const submit = (selector) => Promise.all([apage.waitForNavigation(), apage.click(selector)]);
+      const listing = 'stadslandgoed-de-kemphaan';
+      await apage.goto(origin('nl') + '/portal/claim/' + listing);
+      await apage.fill('#claimantRole', 'Eigenaar');
+      await apage.fill('#proposedChanges', 'Claim voor de toegankelijkheidscontrole.');
+      await submit(`form[action="/portal/claim/${listing}"] button[type="submit"]`);
+      await apage.goto(origin('nl') + '/admin/moderatie');
+      await submit('form[action*="/admin/moderatie/claim/"][action$="/goedkeuren"] button');
+      await apage.goto(origin('nl') + `/portal/plek/${listing}/bewerken`);
+      await audit(apage, 'signed-in owner edit form');
+      await apage.fill('#openingHoursNote', 'Dagelijks 09:00-17:00');
+      await submit(`form[action="/portal/plek/${listing}/bewerken"] button[type="submit"]`);
       for (const path of adminPages) {
         const response = await apage.goto(origin('nl') + path, { waitUntil: 'load' });
         if (!response || response.status() !== 200) { fail(`signed-in ${path}: HTTP ${response && response.status()}`); continue; }

@@ -264,7 +264,7 @@ function happy_mail_password_changed(string $email): void
 // --- Moderation decisions ---
 
 /**
- * Tells the submitter about a decision on a submission, claim or event. Dutch and English in one
+ * Tells the submitter about a decision on a submission, claim, listing change or event. Dutch and English in one
  * message, because the account does not record a language.
  */
 function happy_mail_decision(PDO $pdo, string $kind, int $id, bool $approved): void
@@ -275,6 +275,7 @@ function happy_mail_decision(PDO $pdo, string $kind, int $id, bool $approved): v
     $sql = match ($kind) {
         'submission' => 'SELECT u.email, s.title, s.moderator_note AS note, s.published_slug AS slug FROM business_submissions s JOIN users u ON u.id = s.user_id WHERE s.id = ?',
         'claim' => 'SELECT u.email, COALESCE(d.title, c.entry_slug) AS title, c.moderator_note AS note, c.entry_slug AS slug FROM business_claims c JOIN users u ON u.id = c.user_id LEFT JOIN discovery_entries d ON d.slug = c.entry_slug WHERE c.id = ?',
+        'edit' => 'SELECT u.email, COALESCE(d.title, l.entry_slug) AS title, l.moderator_note AS note, l.entry_slug AS slug FROM listing_edits l JOIN users u ON u.id = l.user_id LEFT JOIN discovery_entries d ON d.slug = l.entry_slug WHERE l.id = ?',
         'event' => "SELECT u.email, l.title, NULL AS note, l.slug FROM local_events l JOIN users u ON u.id = l.submitted_by_user_id WHERE l.id = ? AND u.role <> 'admin'",
     };
     try {
@@ -295,6 +296,7 @@ function happy_mail_decision(PDO $pdo, string $kind, int $id, bool $approved): v
     [$whatNl, $whatEn] = match ($kind) {
         'submission' => ['aanmelding', 'submission'],
         'claim' => ['claim of wijzigingsverzoek', 'claim or change request'],
+        'edit' => ['wijziging van', 'change to'],
         'event' => ['activiteit', 'event'],
     };
     $title = happy_mail_line((string) $row['title']);

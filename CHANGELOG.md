@@ -1,5 +1,11 @@
 # Governance and integration chronology — 19 November 2026
 
+## Owners edit their own listing (22 December 2026)
+
+- Verified owners change name, description, opening hours, address, website and features of their listing in a form (`/portal/plek/{slug}/bewerken`), in Dutch and English. Nothing is public before approval.
+- `/admin/moderatie` shows the live and the proposed value side by side; one click applies only the changed fields. A new proposal replaces the previous one, so an approval always matches what was shown.
+- New SQL `17_listing_edits.sql`; the owner gets an e-mail about the decision.
+
 ## Two-step login for administrators, G06 S1 (22 December 2026)
 
 - Administrators sign in with their password and a 6-digit code from an authenticator app (TOTP). After SQL `16_admin_two_factor.sql`, the first visit to `/admin` starts the set-up with a QR code made on our own server (`app/qr.php`).

@@ -745,7 +745,7 @@ function view_privacy(): string
         $rows = [
             ['Account (e-mail address, hashed password, role, last sign-in, encrypted two-step login key of administrators)', 'Your account, favourites and business portal', 'Contract (Art. 6(1)(b) GDPR)', 'Until you delete your account'],
             ['Password reset link (only an irreversible code of the link)', 'Letting you choose a new password', 'Contract', 'Valid for 60 minutes, deleted after use or within about a day'],
-            ['Favourites, business submissions and claims', 'The features you use', 'Contract', 'Deleted together with your account'],
+            ['Favourites, business submissions, claims and listing changes', 'The features you use', 'Contract', 'Deleted together with your account'],
             ['Partner orders and invoices (e-mail address, amount, invoice reference, Mollie payment id)', 'Partner packages and bookkeeping', 'Contract and legal obligation (Art. 6(1)(b) and (c))', '7 years (Dutch tax law); kept after account deletion'],
             ['Anonymous correction tips', 'Keeping listings accurate', 'Legitimate interest (Art. 6(1)(f))', $tipMonths . ' months after they are handled'],
             ['Security log (which account did what, without e-mail addresses)', 'Security and accountability', 'Legitimate interest', $auditMonths . ' months'],
@@ -807,7 +807,7 @@ HTML;
     $rows = [
         ['Account (e-mailadres, versleuteld wachtwoord, rol, laatste inlog, versleutelde sleutel voor tweestapslogin van beheerders)', 'Je account, favorieten en ondernemersportaal', 'Overeenkomst (art. 6 lid 1 sub b AVG)', 'Tot je je account verwijdert'],
         ['Herstellink voor je wachtwoord (alleen een onomkeerbare code van de link)', 'Je een nieuw wachtwoord laten kiezen', 'Overeenkomst', '60 minuten geldig, na gebruik of binnen ongeveer een dag verwijderd'],
-        ['Favorieten, aanmeldingen en claims van plekken', 'De functies die je gebruikt', 'Overeenkomst', 'Samen met je account verwijderd'],
+        ['Favorieten, aanmeldingen, claims en wijzigingen van plekken', 'De functies die je gebruikt', 'Overeenkomst', 'Samen met je account verwijderd'],
         ['Partnerbestellingen en facturen (e-mailadres, bedrag, factuurnummer, Mollie-betaalkenmerk)', 'Partnerpakketten en boekhouding', 'Overeenkomst en wettelijke plicht (art. 6 lid 1 sub b en c)', '7 jaar (fiscale bewaarplicht); blijft bewaard na verwijderen van je account'],
         ['Anonieme correctietips', 'Vermeldingen actueel houden', 'Gerechtvaardigd belang (art. 6 lid 1 sub f)', $tipMonths . ' maanden na verwerking'],
         ['Beveiligingslogboek (welk account wat deed, zonder e-mailadressen)', 'Beveiliging en verantwoording', 'Gerechtvaardigd belang', $auditMonths . ' maanden'],
@@ -1260,7 +1260,7 @@ function view_account(array $user, array $favorites, ?string $status, ?string $e
     return (string) ob_get_clean();
 }
 
-function view_portal(array $submissions, array $claims, array $ownedListings, array $orders, ?string $status): string
+function view_portal(array $submissions, array $claims, array $ownedListings, array $orders, ?string $status, array $edits = [], bool $canEdit = false): string
 {
     $csrf = happy_csrf_token();
     $ownedCount = count($ownedListings);
@@ -1315,13 +1315,19 @@ function view_portal(array $submissions, array $claims, array $ownedListings, ar
                         </p>
                         <div class="page-actions">
                             <a class="reset-link" href="/ontdek/<?= rawurlencode((string) $own['slug']) ?>">Bekijk live vermelding →</a>
-                            <a class="reset-link" href="/portal/claim/<?= rawurlencode((string) $own['slug']) ?>">Tekstwijziging doorgeven</a>
+                            <?php if ($canEdit): ?>
+                                <a class="reset-link" href="/portal/plek/<?= rawurlencode((string) $own['slug']) ?>/bewerken">Vermelding bewerken</a>
+                            <?php else: ?>
+                                <a class="reset-link" href="/portal/claim/<?= rawurlencode((string) $own['slug']) ?>">Tekstwijziging doorgeven</a>
+                            <?php endif; ?>
                         </div>
                     </article>
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>
     </section>
+
+    <?= view_portal_listing_edits($edits) ?>
 
     <section class="section">
         <div class="section-head">
@@ -1530,7 +1536,7 @@ function view_portal_claim(array $entry, array $input, ?string $error): string
     return (string) ob_get_clean();
 }
 
-function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $pendingTips, array $auditEvents, ?string $status): string
+function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $pendingTips, array $auditEvents, ?string $status, array $listingEdits = []): string
 {
     $csrf = happy_csrf_token();
     ob_start();
@@ -1629,6 +1635,8 @@ function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $
             </div>
         <?php endif; ?>
     </section>
+
+    <?= view_moderation_listing_edits($listingEdits) ?>
 
     <section class="section">
         <div class="section-head">
