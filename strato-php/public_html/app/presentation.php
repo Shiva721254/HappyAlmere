@@ -314,6 +314,7 @@ function happy_status_label(string $status): string
             'approved' => 'Approved',
             'rejected' => 'Rejected',
             'withdrawn' => 'Withdrawn',
+            'hidden' => 'Hidden',
             default => 'Pending',
         };
     }
@@ -321,6 +322,7 @@ function happy_status_label(string $status): string
         'approved' => 'Goedgekeurd',
         'rejected' => 'Afgewezen',
         'withdrawn' => 'Ingetrokken',
+        'hidden' => 'Verborgen',
         default => 'In behandeling',
     };
 }

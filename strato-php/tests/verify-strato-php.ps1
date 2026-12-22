@@ -637,6 +637,32 @@ try {
     $evLiveEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/events") -join "`n"
     Assert-True ($evLiveEn -match [regex]::Escape($evTitleEn)) "Approved future event appears IMMEDIATELY in English /events Upcoming list"
 
+    # 5c2. Submitter sees the status; admin edits the event without changing status or address
+    $evPortal = (& $Curl -sS -b $userJar "$BaseUrl/portal") -join "`n"
+    Assert-True ($evPortal -match "(?s)status-approved`">Goedgekeurd</span>\s*</div>\s*<h3>$evTitle</h3>") "Submitter sees the approved event in /portal"
+    $evMail = Get-LastMail $testEmail
+    Assert-True ($evMail -match 'activiteit' -and $evMail -match '/portal') "The decision mail about an event links to the portal"
+    $evEdit = "/admin/agenda/$evId/bewerken"
+    Assert-True ((& $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl$evEdit") -eq '403') "Non-admin cannot open the event editor (403)"
+    Assert-True ((& $Curl -sS -b $adminJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/agenda/99999999/bewerken") -eq '404') "Editing an unknown event answers 404"
+    $evForm = (& $Curl -sS -b $adminJar "$BaseUrl$evEdit") -join "`n"
+    Assert-True ($evForm -match [regex]::Escape("value=`"$evTitle`"") -and $evForm -match "value=`"$futureDate`"" -and $evForm -match 'value="14:00"') "The event editor is filled with the current values"
+    $evFields = @("title=$evTitle", 'category=muziek-bestaat-niet', 'district=Almere Stad', 'venueName=Lumiereplein', "startsDate=$futureDate", 'startsTime=22:00', 'endsTime=02:00', 'description=Aangepaste omschrijving van het festival in Almere Stad.')
+    Assert-True ((Send-Form $adminJar $evEdit $evEdit $evFields) -match 'Kies een geldige categorie') "The editor refuses an invalid category"
+    $evFields[1] = 'category=activiteiten'
+    $evBadDate = $evFields.Clone(); $evBadDate[4] = 'startsDate=2027-02-30'
+    Assert-True ((Send-Form $adminJar $evEdit $evEdit $evBadDate) -match 'geldige datum') "The editor refuses 30 February"
+    $evBefore = Invoke-PreviewSql "SELECT CONCAT_WS('|', slug, status, submitted_by_user_id) FROM local_events WHERE id = $evId"
+    Assert-True ((Send-Form $adminJar $evEdit $evEdit $evFields) -match 'Location: /admin/agenda\s') "Admin saves the edited event"
+    Assert-True ((Invoke-PreviewSql "SELECT CONCAT_WS('|', slug, status, submitted_by_user_id) FROM local_events WHERE id = $evId") -eq $evBefore) "Editing keeps the web address, status and submitter"
+    Assert-True ((Invoke-PreviewSql "SELECT CONCAT(venue_name, '|', TIMESTAMPDIFF(HOUR, starts_at, ends_at)) FROM local_events WHERE id = $evId") -eq 'Lumiereplein|4') "An end time before the start time ends the next day (22:00 to 02:00)"
+    $evAgenda = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/agenda") -join "`n"
+    Assert-True ($evAgenda -match "$futureDate 22:00 – 02:00") "The public agenda shows the edited time"
+    Send-Form $adminJar '/admin/agenda' "/admin/agenda/$evId/status" @('newStatus=hidden') | Out-Null
+    $evPortal = (& $Curl -sS -b $userJar "$BaseUrl/portal") -join "`n"
+    Assert-True ($evPortal -match "(?s)>Verborgen</span>\s*</div>\s*<h3>$evTitle</h3>") "A hidden event is shown as hidden, not as pending"
+    Assert-True ((Send-Form $userJar '/portal/agenda/nieuw' '/portal/agenda/nieuw' @("title=$('x' * 50)", "titleEn=$('x' * 181)", 'category=activiteiten', 'district=Almere Stad', 'venueName=Plein', "startsDate=$futureDate", 'startsTime=10:00', 'description=Lang genoeg voor een geldige omschrijving.')) -match 'Engelse titel mag maximaal 180') "A too long English title gives a message instead of a server error"
+
     # 5d. Admin Cookieless Insights (/admin/statistieken): Non-admin 403, Admin 200 showing recorded views & clicks
     $nonAdminInsCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/statistieken"
     Assert-True ($nonAdminInsCode -eq '403') "Non-admin user gets 403 on /admin/statistieken"

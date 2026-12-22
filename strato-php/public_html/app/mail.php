@@ -301,7 +301,7 @@ function happy_mail_decision(PDO $pdo, string $kind, int $id, bool $approved): v
     };
     $title = happy_mail_line((string) $row['title']);
     $path = $approved && !empty($row['slug']) ? rawurlencode((string) $row['slug']) : null;
-    $build = static function (string $hello, string $verdict, ?string $url, string $noteLabel, ?string $portal) use ($row): string {
+    $build = static function (string $hello, string $verdict, ?string $url, string $noteLabel, string $portal) use ($row): string {
         $out = $hello . "\n\n" . $verdict . "\n";
         if ($url !== null) {
             $out .= $url . "\n";
@@ -309,21 +309,20 @@ function happy_mail_decision(PDO $pdo, string $kind, int $id, bool $approved): v
         if (!empty($row['note'])) {
             $out .= "\n" . $noteLabel . ' ' . $row['note'] . "\n";
         }
-        return $portal === null ? $out : $out . "\n" . $portal . "\n";
+        return $out . "\n" . $portal . "\n";
     };
     $body = $build(
         'Hallo,',
         'Je ' . $whatNl . ' "' . $title . '" is ' . ($approved ? 'goedgekeurd.' : 'afgewezen.'),
         $path === null ? null : $baseNl . ($kind === 'event' ? '/agenda/' : '/ontdek/') . $path,
         'Opmerking van de redactie:',
-        // The portal does not list events yet.
-        $kind === 'event' ? null : 'Alle aanvragen staan in je portaal: ' . $baseNl . '/portal'
+        'Alle aanvragen staan in je portaal: ' . $baseNl . '/portal'
     ) . "\n---\n\n" . $build(
         'Hello,',
         'Your ' . $whatEn . ' "' . $title . '" has been ' . ($approved ? 'approved.' : 'declined.'),
         $path === null ? null : $baseEn . ($kind === 'event' ? '/events/' : '/ontdek/') . $path,
         'Note from the editors:',
-        $kind === 'event' ? null : 'Your requests are listed in your portal: ' . $baseEn . '/portal'
+        'Your requests are listed in your portal: ' . $baseEn . '/portal'
     ) . "\nHappyAlmere\n";
     happy_mail_later((string) $row['email'], ($approved ? 'Goedgekeurd: ' : 'Afgewezen: ') . $title, $body);
 }
