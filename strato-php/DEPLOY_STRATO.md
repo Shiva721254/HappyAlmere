@@ -102,6 +102,9 @@ Run `strato-php/sql/17_listing_edits.sql` in phpMyAdmin (safe to re-run; only ad
 
 Never delete or change rows in `partner_invoices` or `invoice_counters`: the numbers must stay consecutive and invoices must be kept for 7 years. Correct a mistake by cancelling the order, which makes a credit note.
 
+## Step 5h — Event times and first-submission details (27 December 2026)
+Run `strato-php/sql/19_event_times_and_details.sql` in phpMyAdmin after the files (safe to re-run; adds columns). Then open `/admin/agenda` and check the line "In de agenda" of every recurring event: from now on visitors see those times.
+
 ## Step 5b — Optional: Online Partner Payments via Mollie (R4)
 1. In STRATO phpMyAdmin, run `strato-php/sql/12_mollie_partner_payments.sql` (safe to re-run).
 2. In the Mollie dashboard (my.mollie.com), enable iDEAL and copy the **test** API key (`test_...`).
