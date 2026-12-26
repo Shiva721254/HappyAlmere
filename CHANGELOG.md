@@ -1,5 +1,12 @@
 # Governance and integration chronology — 19 November 2026
 
+## Event management (22 December 2026)
+
+- Administrators edit every event at `/admin/agenda/{id}/bewerken`; status and web address stay the same.
+- Submitters see their events with status, date and a link in `/portal`; the decision e-mail points there.
+- New optional end time and English recurrence note. The three event forms share one set of rules (`app/events.php`), which now also refuses dates that do not exist and texts that are too long.
+- No new SQL.
+
 ## Invoices for partner packages (22 December 2026)
 
 - A paid partner package gets a PDF invoice with a consecutive number (`F-2026-0001`), after a Mollie payment and after "Markeer betaald & activeer". For a bank transfer an administrator can make the invoice before payment.
