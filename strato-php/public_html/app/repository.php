@@ -725,25 +725,10 @@ function repo_all_active_event_slugs(PDO $pdo): array
     return array_column($stmt->fetchAll(), 'slug');
 }
 
-function repo_create_event(
-    PDO $pdo,
-    int $actorUserId,
-    string $title,
-    ?string $titleEn,
-    string $category,
-    string $district,
-    string $venueName,
-    string $description,
-    ?string $descriptionEn,
-    ?string $officialDomain,
-    string $startsAtSql,
-    ?string $endsAtSql,
-    bool $isRecurring,
-    ?string $recurrenceNl,
-    ?string $recurrenceEn,
-    string $status
-): string {
-    $baseSlug = happy_slugify($title);
+/** Stores the columns of happy_event_input() as a new event. Returns its slug. */
+function repo_create_event(PDO $pdo, int $actorUserId, array $columns, string $status): string
+{
+    $baseSlug = happy_slugify($columns['title']);
     $slug = $baseSlug;
     $suffix = 2;
     while (true) {
@@ -756,31 +741,11 @@ function repo_create_event(
         $suffix++;
     }
 
-    $pdo->prepare(
-        'INSERT INTO local_events '
-        . '(slug, title, title_en, description, description_en, category, district, venue_name, official_domain, '
-        . 'starts_at, ends_at, is_recurring_weekly, recurrence_note_nl, recurrence_note_en, status, submitted_by_user_id) '
-        . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    )->execute([
-        $slug,
-        $title,
-        ($titleEn !== null && trim($titleEn) !== '') ? trim($titleEn) : null,
-        $description,
-        ($descriptionEn !== null && trim($descriptionEn) !== '') ? trim($descriptionEn) : null,
-        $category,
-        $district,
-        $venueName,
-        $officialDomain,
-        $startsAtSql,
-        $endsAtSql,
-        $isRecurring ? 1 : 0,
-        ($recurrenceNl !== null && trim($recurrenceNl) !== '') ? trim($recurrenceNl) : null,
-        ($recurrenceEn !== null && trim($recurrenceEn) !== '') ? trim($recurrenceEn) : null,
-        $status,
-        $actorUserId,
-    ]);
+    $row = $columns + ['slug' => $slug, 'status' => $status, 'submitted_by_user_id' => $actorUserId];
+    $pdo->prepare('INSERT INTO local_events (' . implode(', ', array_keys($row)) . ') VALUES (' . implode(', ', array_fill(0, count($row), '?')) . ')')
+        ->execute(array_values($row));
 
-    repo_record_audit($pdo, $actorUserId, 'event.created', 'Agenda-item (' . $status . '): ' . $title . ' -> /agenda/' . $slug);
+    repo_record_audit($pdo, $actorUserId, 'event.created', 'Agenda-item (' . $status . '): ' . $columns['title'] . ' -> /agenda/' . $slug);
     return $slug;
 }
 
