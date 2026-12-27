@@ -1,10 +1,5 @@
 # Governance and integration chronology — 19 November 2026
 
-## Map: street names that end in a number (27 December 2026)
-
-- The address lookup reads the house number after the official street name. RataPlan Almere Stad ("Markerkant 10", number 30) is now found; before, the site looked for number 10.
-- `20_map_locations.sql` holds its point. Run that script once more on a database where it already ran.
-
 ## E-mail confirmation at sign-up (27 December 2026)
 
 - A new account gets an e-mail with a link (valid for 48 hours) to confirm the address. Until then it can sign in, save favourites and manage the account, but not send in listings, claims, changes, events or partner orders.
@@ -21,6 +16,7 @@
 - New and changed addresses are looked up at PDOK (free, no account). A changed address hides the old point at once.
 - `/admin/systeem` shows how many listings are on the map and which addresses do not exist.
 - New SQL `20_map_locations.sql` with the points of 38 existing listings.
+- Fixed afterwards: street names that end in a number. RataPlan Almere Stad ("Markerkant 10", number 30) is now found. Run `20_map_locations.sql` once more where it already ran.
 
 ## Event times, decline reason and first-submission details (27 December 2026)
 
