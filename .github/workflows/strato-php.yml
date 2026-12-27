@@ -68,6 +68,9 @@ jobs:
       - name: R4 partner billing via Mollie (test double, never api.mollie.com)
         shell: pwsh
         run: ./strato-php/tests/verify-mollie-billing.ps1
+      - name: Checkout opens in a real browser (security policy included)
+        working-directory: strato-php/tests/a11y
+        run: node verify-checkout.cjs
       - name: Web server log on failure
         if: failure()
         run: >-
