@@ -2652,6 +2652,15 @@ function view_portal_partner(array $ownedListings, array $input, ?string $error,
     return (string) ob_get_clean();
 }
 
+/** Shown for a moment before the browser moves on to Mollie; the link works when it does not. */
+function view_checkout_handoff(string $url): string
+{
+    return '<section class="wrap section"><div class="auth-card"><h1>Je gaat naar Mollie</h1>'
+        . '<p class="muted">Mollie handelt je betaling af. Gebeurt er niets? Gebruik dan de knop.</p>'
+        . '<div class="page-actions"><a class="button" href="' . e($url) . '" rel="noreferrer">Verder naar de betaling</a>'
+        . '<a class="reset-link" href="/portal">Terug naar het portaal</a></div></div></section>';
+}
+
 /** Download links for the invoice and credit note of one order. */
 function view_invoice_links(array $invoices, string $base): string
 {
@@ -2662,7 +2671,7 @@ function view_invoice_links(array $invoices, string $base): string
     return $links === [] ? '' : '<p>' . implode(' · ', $links) . '</p>';
 }
 
-function view_admin_partners(array $orders, ?string $status, array $invoices = [], bool $withInvoice = false): string
+function view_admin_partners(array $orders, ?string $status, array $invoices = [], bool $withInvoice = false, array $alerts = []): string
 {
     $csrf = happy_csrf_token();
     $activeCount = count(array_filter($orders, static fn(array $o): bool => ($o['status'] ?? '') === 'paid'));
@@ -2684,6 +2693,14 @@ function view_admin_partners(array $orders, ?string $status, array $invoices = [
     </div>
 
     <?php if ($status): ?><div class="alert-success" role="status"><?= e($status) ?></div><?php endif; ?>
+
+    <?php if ($alerts !== []): ?>
+        <section class="section">
+            <div class="section-head"><h2>Betalingen die aandacht vragen</h2><span class="tag"><?= count($alerts) ?></span></div>
+            <p class="muted">Meldingen van de laatste 30 dagen.</p>
+            <?php foreach ($alerts as $alert): ?><div class="alert-error"><?= e((string) $alert['created_at']) ?>: <?= e((string) $alert['summary']) ?></div><?php endforeach; ?>
+        </section>
+    <?php endif; ?>
 
     <section class="section">
         <div class="section-head">

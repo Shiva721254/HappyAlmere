@@ -1152,14 +1152,14 @@ try {
     if ($path === '/portal' && $method === 'GET') {
         require_portal_enabled($cfg);
         $user = require_auth('/portal');
+        // Before the lists are read: this can activate a package that has just been paid.
+        $paymentMessage = is_string($_GET['betaling'] ?? null) ? happy_mollie_return_message($pdo, (int) $user['id'], $_GET['betaling']) : null;
         $subs = repo_user_submissions($pdo, (int) $user['id']);
         $claims = repo_user_claims($pdo, (int) $user['id']);
         $owned = repo_owner_listings_with_insights($pdo, (int) $user['id'], 30);
         $orders = repo_user_partner_orders($pdo, (int) $user['id']);
-        $portalStatus = happy_flash_get('status');
-        if ($portalStatus === null && isset($_GET['betaling'])) {
-            $portalStatus = 'Bedankt! Zodra Mollie je betaling bevestigt, wordt je partnerstatus automatisch actief. Dat duurt meestal minder dan een minuut.';
-        }
+        $flash = happy_flash_get('status');
+        $portalStatus = $paymentMessage ?? $flash;
         render_layout(t('portal_title'), view_confirm_notice($pdo, $user) . view_portal($subs, $claims, $owned, $orders, $portalStatus, repo_listing_edits($pdo, (int) $user['id']), happy_schema_has($pdo, '17_listing_edits'), repo_invoices_by_order($pdo, $orders), repo_user_events($pdo, (int) $user['id']), happy_photos_available($pdo)), ['noindex' => true]);
         exit;
     }
@@ -1184,7 +1184,7 @@ try {
         if ($order === null) {
             send_404();
         }
-        $checkout = happy_mollie_resume_partner_payment($pdo, $order);
+        $checkout = happy_mollie_checkout_url($pdo, (int) $order['id']);
         if ($checkout !== null) {
             happy_redirect_to_checkout($checkout);
         }
@@ -1230,6 +1230,8 @@ try {
                 $err = 'Je kunt alleen een partnerpakket aanvragen voor een vermelding waarvan je de geverifieerde eigenaar bent. Claim de vermelding eerst via je portaal.';
             } elseif (!array_key_exists($input['tier'], happy_partner_catalog())) {
                 $err = 'Kies een geldig partnerpakket.';
+            } elseif (($active = repo_active_partner_package($pdo, $input['entrySlug'])) !== null && $active['tier'] !== $input['tier']) {
+                $err = 'Voor deze plek loopt al het pakket ' . happy_partner_catalog()[$active['tier']]['name_nl'] . ($active['until'] !== null ? ' t/m ' . $active['until'] : '') . '. Kies hetzelfde pakket om te verlengen: de nieuwe periode begint als de lopende eindigt. Wil je een ander pakket, mail dan info@happyalmere.nl.';
             } elseif (!in_array($input['billingMonths'], [3, 12], true)) {
                 $err = 'Kies een geldige looptijd (3 of 12 maanden).';
             } elseif ($billingErr !== null) {
@@ -1255,7 +1257,7 @@ try {
             }
             $eur = number_format($created['amount_cents'] / 100, 2, ',', '.');
             if (happy_mollie_enabled()) {
-                $checkout = happy_mollie_start_partner_payment($pdo, $created);
+                $checkout = happy_mollie_checkout_url($pdo, (int) $created['id']);
                 if ($checkout !== null) {
                     happy_redirect_to_checkout($checkout);
                 }
@@ -1974,7 +1976,7 @@ try {
 
         if ($path === '/admin/partners' && $method === 'GET') {
             $orders = repo_admin_list_partner_orders($pdo);
-            render_layout('Beheer lokale partners', view_admin_partners($orders, happy_flash_get('status'), repo_invoices_by_order($pdo, $orders), happy_invoices_enabled($pdo)), ['noindex' => true]);
+            render_layout('Beheer lokale partners', view_admin_partners($orders, happy_flash_get('status'), repo_invoices_by_order($pdo, $orders), happy_invoices_enabled($pdo), repo_partner_payment_alerts($pdo)), ['noindex' => true]);
             exit;
         }
 
@@ -1983,6 +1985,11 @@ try {
             if (repo_admin_activate_partner_order($pdo, (int) $m[1], (int) $user['id'])) {
                 happy_issue_invoice_safely($pdo, (int) $m[1], 'invoice');
                 happy_flash_set('status', 'Partnerpakket gemarkeerd als betaald en direct geactiveerd op HappyAlmere.');
+            } else {
+                $order = $pdo->prepare('SELECT * FROM partner_orders WHERE id = ?');
+                $order->execute([(int) $m[1]]);
+                $order = $order->fetch();
+                happy_flash_set('status', 'Niet geactiveerd: ' . (($order ? repo_partner_activation_problem($pdo, $order) : null) ?? 'deze bestelling bestaat niet.'));
             }
             happy_redirect('/admin/partners');
         }
@@ -2007,7 +2014,7 @@ try {
             require_csrf_or_400();
             if (repo_admin_cancel_partner_order($pdo, (int) $m[1], (int) $user['id'])) {
                 happy_issue_invoice_safely($pdo, (int) $m[1], 'credit');
-                happy_flash_set('status', 'Partnerpakket is geannuleerd (en eventuele partnerstatus teruggezet naar gratis).');
+                happy_flash_set('status', 'Partnerpakket is geannuleerd (en de partnerstatus is bijgewerkt).');
             }
             happy_redirect('/admin/partners');
         }

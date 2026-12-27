@@ -247,7 +247,9 @@ function happy_invoice_pdf(array $d): string
     $lines[] = [420, $y, 10, false, '1', true];
     $lines[] = [545, $y, 10, false, $euro($d['net']), true];
     $period = $d['paid_on'] !== null
-        ? 'Looptijd ' . $d['months'] . ' maanden: ' . $date($d['paid_on']) . ' t/m ' . $date($d['until'])
+        ? ($d['until'] > happy_partner_period_end($d['paid_on'], $d['months'])
+            ? 'Verlenging met ' . $d['months'] . ' maanden, t/m ' . $date($d['until'])
+            : 'Looptijd ' . $d['months'] . ' maanden: ' . $date($d['paid_on']) . ' t/m ' . $date($d['until']))
         : 'Looptijd ' . $d['months'] . ' maanden vanaf ontvangst van de betaling';
     foreach ([...happy_pdf_wrap($d['description'], 58), $period] as $part) {
         $lines[] = [50, $y, 10, false, $part, false];

@@ -982,14 +982,15 @@ function repo_create_partner_order(
             ->execute([$userId, $orderId]);
     }
 
-    // Store requested tagline/CTA preview on entry only if currently empty (remains inactive until partner_tier is activated)
+    // Keep the requested texts on the listing; visitors see them once the package is active. While a
+    // package is active they would be public at once, so then they stay in the notes for the editors.
     if ($taglineNl || $taglineEn || $ctaLabel) {
         $pdo->prepare(
             'UPDATE discovery_entries SET '
             . 'partner_tagline = COALESCE(NULLIF(?, \'\'), partner_tagline), '
             . 'partner_tagline_en = COALESCE(NULLIF(?, \'\'), partner_tagline_en), '
             . 'partner_cta_label = COALESCE(NULLIF(?, \'\'), partner_cta_label) '
-            . 'WHERE slug = ? AND owner_user_id = ?'
+            . "WHERE slug = ? AND owner_user_id = ? AND (partner_tier = 'free' OR partner_until < UTC_DATE())"
         )->execute([trim((string) $taglineNl), trim((string) $taglineEn), trim((string) $ctaLabel), $slug, $userId]);
     }
 
@@ -1036,6 +1037,34 @@ function repo_user_owns_entry(PDO $pdo, int $userId, string $slug): bool
     return (bool) $stmt->fetchColumn();
 }
 
+/** Why this order cannot be activated now (Dutch, for administrators), or null when it can. */
+function repo_partner_activation_problem(PDO $pdo, array $order): ?string
+{
+    if ($order['status'] !== 'requested') {
+        return 'de bestelling is al betaald of geannuleerd.';
+    }
+    // F5: only activate when the requester still owns the listing. This also
+    // covers orders created before the ownership check existed and listings
+    // whose ownership changed between request and payment.
+    if (!repo_user_owns_entry($pdo, (int) $order['user_id'], (string) $order['entry_slug'])) {
+        return 'de klant is geen geverifieerde eigenaar meer van deze plek.';
+    }
+    $active = repo_active_partner_package($pdo, (string) $order['entry_slug']);
+    if ($active !== null && $active['tier'] !== $order['tier']) {
+        return 'er loopt al een ander pakket t/m ' . ($active['until'] ?? 'onbepaalde tijd') . '. Zet dat eerst op gratis bij Beheer plekken.';
+    }
+    return null;
+}
+
+/** The running package of a listing as ['tier' => .., 'until' => date or null], or null. */
+function repo_active_partner_package(PDO $pdo, string $slug): ?array
+{
+    $stmt = $pdo->prepare('SELECT partner_tier, partner_until FROM discovery_entries WHERE slug = ?');
+    $stmt->execute([$slug]);
+    $entry = $stmt->fetch();
+    return $entry && happy_is_active_partner($entry) ? ['tier' => (string) $entry['partner_tier'], 'until' => $entry['partner_until']] : null;
+}
+
 function repo_admin_activate_partner_order(PDO $pdo, int $orderId, ?int $adminUserId, ?string $providerPaymentId = null): bool
 {
     $pdo->beginTransaction();
@@ -1043,19 +1072,20 @@ function repo_admin_activate_partner_order(PDO $pdo, int $orderId, ?int $adminUs
         $sel = $pdo->prepare('SELECT * FROM partner_orders WHERE id = ? FOR UPDATE');
         $sel->execute([$orderId]);
         $ord = $sel->fetch();
-        if (!$ord || $ord['status'] === 'paid') {
+        if (!$ord) {
             $pdo->rollBack();
             return false;
         }
-        // F5: only activate when the requester still owns the listing. This also
-        // covers orders created before the ownership check existed and listings
-        // whose ownership changed between request and payment.
-        if (!repo_user_owns_entry($pdo, (int) $ord['user_id'], (string) $ord['entry_slug'])) {
+        // Lock the listing too: two orders for it that are paid at the same moment must add up.
+        $pdo->prepare('SELECT id FROM discovery_entries WHERE slug = ? FOR UPDATE')->execute([(string) $ord['entry_slug']]);
+        if (repo_partner_activation_problem($pdo, $ord) !== null) {
             $pdo->rollBack();
             return false;
         }
+        // A renewal starts where the running period ends, so the owner keeps the time already paid for.
         $months = max(1, min(24, (int) $ord['billing_months']));
-        $untilDate = gmdate('Y-m-d', strtotime('+' . $months . ' months'));
+        $active = repo_active_partner_package($pdo, (string) $ord['entry_slug']);
+        $untilDate = happy_partner_period_end($active['until'] ?? gmdate('Y-m-d'), $months);
         $provider = $providerPaymentId ? 'mollie' : (string) $ord['provider'];
 
         $pdo->prepare(
@@ -1097,8 +1127,12 @@ function repo_admin_cancel_partner_order(PDO $pdo, int $orderId, int $adminUserI
         $wasPaid = $ord['status'] === 'paid';
         $pdo->prepare("UPDATE partner_orders SET status = 'cancelled' WHERE id = ?")->execute([$orderId]);
         if ($wasPaid) {
-            $pdo->prepare("UPDATE discovery_entries SET partner_tier = 'free', partner_until = NULL WHERE slug = ?")
-                ->execute([(string) $ord['entry_slug']]);
+            // Another paid order for the same listing keeps its package.
+            $rest = $pdo->prepare("SELECT tier, activated_until FROM partner_orders WHERE entry_slug = ? AND status = 'paid' AND activated_until >= UTC_DATE() ORDER BY activated_until DESC LIMIT 1");
+            $rest->execute([(string) $ord['entry_slug']]);
+            $other = $rest->fetch();
+            $pdo->prepare('UPDATE discovery_entries SET partner_tier = ?, partner_until = ? WHERE slug = ?')
+                ->execute([$other ? $other['tier'] : 'free', $other ? $other['activated_until'] : null, (string) $ord['entry_slug']]);
         }
         repo_record_audit(
             $pdo,

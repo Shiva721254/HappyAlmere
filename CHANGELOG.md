@@ -6,6 +6,19 @@
 - The privacy page shows the VAT ID (`company_vat_id`) with the other company details. Dutch law requires it on a site that sells something.
 - `/ondernemers` and `/business` no longer say that there is no paid placement at all: search results cannot be bought, but a partner can have a labelled highlight on a district page.
 
+## Paid packages: nothing gets lost (27 December 2026)
+
+- A renewal now starts when the running period ends. It used to start on the day of payment, so an owner who renewed early lost the remaining time. While a package runs, only the same package can be ordered.
+- Cancelling one order keeps the package of another paid order for the same listing. A cancelled order can no longer be activated.
+- Administrators get an e-mail and a notice on `/admin/partners` when money needs a decision: paid but not activated, paid after cancelling, wrong amount, refunded or charged back. Before, this was only in the server log or nowhere.
+- New slogan and button texts in a request no longer appear at once on a listing with a running package. They are in the notes of the order.
+
+## Online payment: checkout and duplicate payments (27 December 2026)
+
+- Fixed: in Chrome, Edge and Safari the order form and "Nu betalen" did not open Mollie. Those browsers apply `form-action 'self'` of the security policy to the redirect after a form as well. The site now shows a short page that moves on to Mollie, with a button for when that does not happen. The security policy is unchanged.
+- Fixed: when Mollie gave an error while the site looked up a running payment, a second payment was started and the first one lost its link to the order. A new payment now starts only when Mollie says that the previous one has ended.
+- Coming back from Mollie, the owner sees what really happened: paid, failed or not confirmed yet. A paid package is active at once, also when the webhook is late.
+
 ## Backup on PHP 8.5 (27 December 2026)
 
 - The dumper that came with the photos used a constant that PHP 8.5 deprecates. The shell of STRATO runs 8.5, and there the notice could end up between the SQL lines, which makes the backup impossible to restore. The dumper no longer triggers it, and sends any other PHP message to stderr.
