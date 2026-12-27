@@ -329,6 +329,9 @@ Assert-True (-not ($enHostHtml -match 'Almere \(stadsbreed\)')) "English homepag
 
 $enAboutHtml = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/about") -join "`n"
 Assert-True ($enAboutHtml -match 'About HappyAlmere') "happyalmere.com /about renders English About page"
+$nlAboutHtml = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/over") -join "`n"
+Assert-True ($nlAboutHtml -match 'betaald partnerpakket is altijd herkenbaar' -and -not ($nlAboutHtml -match 'gesponsorde labels')) "/over says that paid partners exist and are labelled"
+Assert-True ($enAboutHtml -match 'paid partner package is always labelled' -and -not ($enAboutHtml -match 'no paid top placements')) "/about says that paid partners exist and are labelled"
 Assert-True ($enAboutHtml -match '<link rel="alternate" hreflang="nl" href="https://happyalmere\.nl/over">') "/about maps hreflang=nl cleanly to /over"
 
 # 3c. Bilingual Almere Events Calendar (/agenda NL + /events EN + Schema.org Event + Sitemap)
@@ -990,11 +993,13 @@ try {
 
     $partnerDetailNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
     Assert-True ($partnerDetailNl -match 'Lokale partner') "Activated partner renders transparent NL Local Partner badge"
+    Assert-True ($partnerDetailNl -match 'heeft een betaald partnerpakket' -and -not ($partnerDetailNl -match 'zonder betaalde plaatsing')) "Active partner page says NL that the package is paid"
     Assert-True ($partnerDetailNl -match 'Cultuur en theater direct aan het Weerwater') "Activated partner renders NL custom highlight tagline"
     Assert-True ($partnerDetailNl -match 'Bekijk programma') "Activated partner renders custom website CTA label via /go/"
 
     $partnerDetailEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
     Assert-True ($partnerDetailEn -match 'Local partner') "Activated partner renders transparent EN Local Partner badge"
+    Assert-True ($partnerDetailEn -match 'has a paid partner package' -and -not ($partnerDetailEn -match 'no paid placement')) "Active partner page says EN that the package is paid"
     Assert-True ($partnerDetailEn -match 'Arts and live theater right on Weerwater lake') "Activated partner renders EN custom highlight tagline"
 
     $featuredHubNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/wijk/almere-stad") -join "`n"
@@ -1015,6 +1020,7 @@ try {
 
     $postCancelDetail = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
     Assert-True (-not ($postCancelDetail -match '★ Lokale partner')) "Cancelled partner badge is immediately removed"
+    Assert-True ($postCancelDetail -match 'zonder betaalde plaatsing' -and -not ($postCancelDetail -match 'betaald partnerpakket')) "Listing without a package keeps the ordinary notice"
 
     # 5h. AVG/GDPR art. 15/20: download my data
     $exWrong = Send-Form $userJar '/account' '/account/gegevens' @('exportPassphrase=NietMijnWachtwoord1!')

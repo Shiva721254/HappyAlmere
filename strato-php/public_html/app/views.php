@@ -455,7 +455,7 @@ function view_detail(array $item, array $related, bool $isFavorite, ?string $tip
                 <div class="alert-error" role="alert">Te veel meldingen kort achter elkaar. Probeer het over enkele minuten opnieuw.</div>
             <?php endif; ?>
             <div class="detail-notice">
-                <p class="muted"><?= e(t('detail_notice')) ?></p>
+                <p class="muted"><?= e(t($isPartner ? 'detail_notice_partner' : 'detail_notice')) ?></p>
                 <p class="detail-correction">
                     <?= e(t('detail_correction_lead')) ?>
                     <?php if ($portalOn): ?>
@@ -549,7 +549,7 @@ function view_over(): string
         </article>
         <article class="info-card">
             <h2>Independent and fair</h2>
-            <p>Listings are editorially curated in clear, neutral language. There are no paid top placements, hidden ads, or scraped directories.</p>
+            <p>Listings are editorially curated in clear, neutral language. Nobody can pay for a higher place in the search results, and there are no hidden ads or scraped directories. A business with a paid partner package is always labelled as a partner.</p>
         </article>
         <article class="info-card">
             <h2>Privacy from day one</h2>
@@ -579,7 +579,7 @@ HTML;
         </article>
         <article class="info-card">
             <h2>Onafhankelijk en eerlijk</h2>
-            <p>Vermeldingen worden redactioneel geselecteerd en in eigen, helder Nederlands beschreven. Er zijn geen betaalde topposities, gesponsorde labels of gekopieerde bedrijvengidsen.</p>
+            <p>Vermeldingen worden redactioneel geselecteerd en in eigen, helder Nederlands beschreven. Niemand kan een hogere plek in de zoekresultaten kopen en er zijn geen verborgen advertenties of gekopieerde bedrijvengidsen. Een ondernemer met een betaald partnerpakket is altijd herkenbaar als partner.</p>
         </article>
         <article class="info-card">
             <h2>Privacy vanaf dag één</h2>
