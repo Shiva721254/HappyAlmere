@@ -198,6 +198,14 @@ function happy_active_partner_tier(array $item): string
     return $tier;
 }
 
+/** Last day of a period of some months. 30 November plus 3 months is 28 February, not 2 March. */
+function happy_partner_period_end(string $from, int $months): string
+{
+    $start = new DateTimeImmutable($from);
+    $end = $start->modify('+' . $months . ' months');
+    return ($end->format('d') === $start->format('d') ? $end : $end->modify('last day of previous month'))->format('Y-m-d');
+}
+
 function happy_is_active_partner(array $item): bool
 {
     return happy_active_partner_tier($item) !== 'free';

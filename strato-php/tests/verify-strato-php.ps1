@@ -953,6 +953,9 @@ try {
     $ordId = $ordIdMatch.Groups[1].Value
     $admPCsrf = Extract-Csrf $admPartnersHtml
 
+    # A paid order that has ended or been cancelled must not take the package of another one with it
+    $otherOrder = Invoke-PreviewSql "INSERT INTO partner_orders (user_id, entry_slug, tier, billing_months, amount_cents, status, invoice_reference, paid_at, activated_until) SELECT user_id, entry_slug, tier, 3, 5700, 'paid', 'HA-TEST-OUD', '2020-01-01', '2020-04-01' FROM partner_orders WHERE id = $ordId; SELECT LAST_INSERT_ID()"
+
     # Invoices: bank transfer first gets an unpaid invoice
     Assert-True ((Send-Form $adminJar '/admin/partners' "/admin/partners/$ordId/factuur" @()) -match 'Location: /admin/partners') "Admin makes the invoice before a bank transfer"
     $year = Invoke-PreviewSql "SELECT YEAR(issued_on) FROM partner_invoices WHERE order_id = $ordId"
@@ -977,6 +980,12 @@ try {
         --data-urlencode "_csrf=$admPCsrf" `
         "$BaseUrl/admin/partners/$ordId/activeren"
     Assert-True ($actCode -eq '302') "Admin marks partner order paid and activates it (302)"
+
+    Send-Form $adminJar '/admin/partners' "/admin/partners/$otherOrder/annuleren" @() | Out-Null
+    Assert-True ((Invoke-PreviewSql "SELECT CONCAT((SELECT status FROM partner_orders WHERE id = $otherOrder), partner_tier) FROM discovery_entries WHERE slug = 'kunstlinie-almere'") -eq 'cancelledfeatured') "Cancelling an old order keeps the running package"
+    Send-Form $adminJar '/admin/partners' "/admin/partners/$otherOrder/activeren" @() | Out-Null
+    Assert-True (((& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/partners") -join "`n") -match 'Niet geactiveerd: de bestelling is al betaald of geannuleerd') "A cancelled order cannot be activated, and the administrator sees why"
+    Invoke-PreviewSql "DELETE FROM partner_orders WHERE id = $otherOrder" | Out-Null
 
     $partnerDetailNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
     Assert-True ($partnerDetailNl -match 'Lokale partner') "Activated partner renders transparent NL Local Partner badge"
