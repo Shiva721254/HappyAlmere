@@ -1,5 +1,14 @@
 # Governance and integration chronology — 19 November 2026
 
+## Map of Almere (27 December 2026)
+
+- New page `/kaart` (`/map` in English) with every listing that has an address, filters for category and district, zooming to street level, and a full text list below the map.
+- Each listing with a known address shows a small map and a link to places nearby.
+- Our own server draws the map as SVG: no JavaScript, no map provider and no change to the security policy. The background comes from open government data (BRT TOP10NL, Kadaster / PDOK, CC BY 4.0), made with `strato-php/tools/build-map-background.py`.
+- New and changed addresses are looked up at PDOK (free, no account). A changed address hides the old point at once.
+- `/admin/systeem` shows how many listings are on the map and which addresses do not exist.
+- New SQL `20_map_locations.sql` with the points of 38 existing listings.
+
 ## Event times, decline reason and first-submission details (27 December 2026)
 
 - Recurring events show their stored start and end time next to the note ("Elke zaterdag · 10:00 – 14:00"), so visitors see an edited time right away. The form no longer accepts times inside the note, which kept old times visible.

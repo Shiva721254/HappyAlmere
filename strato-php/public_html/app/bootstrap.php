@@ -41,6 +41,8 @@ function happy_load_config(): array
         'mollie_api_base' => getenv('HAPPY_MOLLIE_API_BASE') ?: 'https://api.mollie.com/v2',
         // Extra checkout host allowed besides mollie.com (only for the local test double).
         'mollie_checkout_host' => getenv('HAPPY_MOLLIE_CHECKOUT_HOST') ?: '',
+        // Address lookup for the map: PDOK, the Dutch government's address register (free, no key).
+        'geocoder_url' => getenv('HAPPY_GEOCODER_URL') ?: 'https://api.pdok.nl/bzk/locatieserver/search/v3_1/free',
         // Service e-mail over SMTP (password reset, moderation decisions). Empty host = no e-mail.
         'smtp_host' => getenv('HAPPY_SMTP_HOST') ?: '',
         'smtp_port' => (int) (getenv('HAPPY_SMTP_PORT') ?: 465),

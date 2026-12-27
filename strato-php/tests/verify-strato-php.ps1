@@ -1123,9 +1123,40 @@ try {
 
     # 9. Schema version ledger and safe re-run of every SQL script (upgrade path on populated data)
     $sysHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join "`n"
-    Assert-True ($sysHtml -match 'Alle 19 databasescripts zijn toegepast') "/admin/systeem reports all 19 SQL scripts applied"
+    Assert-True ($sysHtml -match 'Alle 20 databasescripts zijn toegepast') "/admin/systeem reports all 20 SQL scripts applied"
     $sysUserCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/systeem"
     Assert-True ($sysUserCode -eq '403' -or $sysUserCode -eq '302') "Non-admin cannot open /admin/systeem"
+
+    # 9b. Map: drawn by our own server, points follow the address
+    $mapNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/kaart") -join "`n"
+    $mapEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/map") -join "`n"
+    Assert-True ($mapNl -match '<h1>Kaart van Almere</h1>' -and $mapNl -match 'plekken bij elkaar: ' -and $mapEn -match '<h1>Map of Almere</h1>') "The map opens in Dutch and English, with places grouped"
+    Assert-True ($mapNl -match 'Kadaster / PDOK \(CC BY 4.0\)' -and -not ($mapNl -match '<script') -and -not ($mapNl -match '<image href="(?!/assets/map/)')) "The map loads only our own pictures and no script, and names its source"
+    $mapFile = [regex]::Match($mapNl, '<image href="([^"]+)"').Groups[1].Value
+    Assert-True ((& $Curl -sS -o $NullDevice -w '%{http_code} %{content_type}' "$BaseUrl$mapFile") -match '^200 image/svg\+xml') "The map background is served as SVG"
+    $mapClose = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/kaart?z=4&x=1079&y=922") -join "`n"
+    Assert-True ($mapClose -match '<a href="/ontdek/kunstlinie-almere" aria-label="Kunstlinie"' -and $mapClose -match 'assets/map/d-3-4\.svg') "Zoomed in, a marker opens its listing on the street map"
+    $mapFood = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/kaart?category=eten&district=Almere+Haven") -join "`n"
+    Assert-True ($mapFood -match 'href="/ontdek/restaurant-bakboord" aria-label' -and -not ($mapFood -match '/ontdek/kunstlinie-almere') -and -not ($mapFood -match '<h3>Almere Poort</h3>')) "Category and district filter the map and the list"
+    foreach ($bad in @('z=999&x=-99999&y=1e999', 'z[]=1&x[]=2&y[]=3', 'z=a&x=nan&y=%3Cscript%3E', 'category=%22%3E%3Cscript%3E&district=xyz')) {
+        $badMap = (& $Curl -sS -g -w ' HTTP%{http_code}' "$BaseUrl/kaart?$bad") -join "`n"
+        Assert-True ($badMap -match 'HTTP200$' -and -not ($badMap -cmatch '<script|INF|NAN')) "Odd map address is handled safely ($bad)"
+    }
+    Assert-True (((& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join '') -match 'aria-label="Kaart met Kunstlinie"') "A listing with an address shows its own map"
+    Assert-True (-not (((& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/almeerderstrand") -join '') -match 'class="map"')) "A listing without an address shows no map"
+    Assert-True ($sitemap -match '/kaart</loc>') "sitemap.xml lists the map"
+    $spotPoint = "SELECT CONCAT_WS('|', latitude, longitude, location_key) FROM discovery_entries WHERE title = '$spotTitle'"
+    Assert-True ((Invoke-PreviewSql $spotPoint) -eq '52.350000|5.150000|Europalaan 1|1363AB') "An approved listing gets the point of its exact house number, not of number 11"
+    $spotSlug = Invoke-PreviewSql "SELECT slug FROM discovery_entries WHERE title = '$spotTitle'"
+    Invoke-PreviewSql "UPDATE discovery_entries SET street_address = 'Storingstraat 5', postal_code = '9999 ZZ' WHERE slug = '$spotSlug'" | Out-Null
+    Assert-True (-not (((& $Curl -sS "$BaseUrl/ontdek/$spotSlug") -join '') -match 'class="map"')) "After an address change the old point is not shown"
+    Assert-True ((Send-Form $adminJar '/admin/systeem' '/admin/systeem/kaart' @()) -match 'Location: /admin/systeem\s') "Admin can start the address lookup"
+    $mapSys = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join "`n"
+    Assert-True ($mapSys -match 'gaf geen antwoord' -and $mapSys -match '1 adres\(sen\) moeten nog' -and $mapSys -match 'Niet gevonden, controleer het adres: [^<]*Upcyclecentrum') "An outage is reported and retried later; unknown addresses are listed"
+    Invoke-PreviewSql "UPDATE discovery_entries SET street_address = 'Nergensstraat 7', postal_code = '1363 AB' WHERE slug = '$spotSlug'" | Out-Null
+    Send-Form $adminJar '/admin/systeem' '/admin/systeem/kaart' @() | Out-Null
+    Assert-True ((Invoke-PreviewSql "SELECT CONCAT(latitude IS NULL, '|', location_key) FROM discovery_entries WHERE slug = '$spotSlug'") -eq '1|Nergensstraat 7|1363AB') "An address that does not exist gets no point and is not looked up again"
+    Assert-True ((& $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' -X POST "$BaseUrl/admin/systeem/kaart") -in @('302', '403')) "A visitor cannot start the lookup"
     $spotsBefore = Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries"
     $usersBefore = Invoke-PreviewSql "SELECT COUNT(*) FROM users"
     $rootSecret = Get-EnvValue $EnvFile 'DB_ROOT_SECRET'
@@ -1133,7 +1164,7 @@ try {
     & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb `
         sh -c 'for f in /docker-entrypoint-initdb.d/*.sql; do mariadb -uroot happyalmere < "$f" || exit 1; done'
     Assert-True ($LASTEXITCODE -eq 0) "All SQL scripts re-run cleanly on the populated database"
-    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '19') "schema_migrations holds exactly 19 versions after re-run"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '20') "schema_migrations holds exactly 20 versions after re-run"
     Assert-True ((Invoke-PreviewSql "SELECT CONCAT(times_vary, (SELECT times_vary FROM local_events WHERE slug = 'repair-cafe-de-draaikolk-stad')) FROM local_events WHERE slug = 'repair-cafe-de-ruimte-poort'") -eq '01') "Re-running SQL 19 keeps an administrator's choice about varying times"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries").Trim() -eq $spotsBefore.Trim()) "Re-run keeps every listing (no duplicates, no loss)"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM users").Trim() -eq $usersBefore.Trim()) "Re-run keeps every user account"

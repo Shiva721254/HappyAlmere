@@ -21,6 +21,7 @@ require_once __DIR__ . '/app/data_export.php';
 require_once __DIR__ . '/app/listing_edits.php';
 require_once __DIR__ . '/app/invoices.php';
 require_once __DIR__ . '/app/events.php';
+require_once __DIR__ . '/app/map.php';
 require_once __DIR__ . '/app/views.php';
 
 $cfg = happy_load_config();
@@ -180,7 +181,7 @@ try {
             }
             echo "</url>\n";
         };
-        foreach (['home', 'guides', 'events', 'about', 'business', 'privacy'] as $staticKey) {
+        foreach (['home', 'map', 'guides', 'events', 'about', 'business', 'privacy'] as $staticKey) {
             $emitUrl($staticKey);
         }
         foreach (happy_guide_catalog() as $guide) {
@@ -491,7 +492,7 @@ try {
         $src = happy_extract_source($locItem['description'] ?? '');
         $tipStatus = isset($_GET['tip']) ? (string) $_GET['tip'] : null;
 
-        render_layout((string) $locItem['title'], view_detail($item, $related, $isFavorite, $tipStatus), [
+        render_layout((string) $locItem['title'], view_detail($item, $related, $isFavorite, $tipStatus, view_detail_map(repo_map_entries($pdo, null, (string) $item['slug'])[0] ?? null)), [
             'description' => $src['clean'],
             'canonical_path' => '/ontdek/' . rawurlencode($slug),
             'route_key' => 'detail',
@@ -605,6 +606,25 @@ try {
             'canonical_path' => happy_route_path('guide', null, $guide['tag']),
             'route_key' => 'guide',
             'route_slug' => $guide['tag'],
+        ]);
+        exit;
+    }
+
+    // 5a. Map of all places: /kaart (NL) & /map (EN)
+    if (in_array(strtolower($path), ['/kaart', '/map'], true) && ($method === 'GET' || $method === 'HEAD')) {
+        $param = static fn(string $key): string => is_string($_GET[$key] ?? null) ? trim($_GET[$key]) : '';
+        $category = array_key_exists($param('category'), happy_valid_categories()) ? $param('category') : null;
+        $district = happy_find_district_by_slug(happy_slugify($param('district')))['name'] ?? null;
+        $entries = repo_map_entries($pdo, $category);
+        if ($param('x') !== '' && $param('y') !== '') {
+            $view = happy_map_view((int) $param('z'), (float) $param('x'), (float) $param('y'));
+        } else {
+            $view = happy_map_view_around($district === null ? [] : array_column(array_filter($entries, static fn(array $en): bool => $en['district'] === $district && $en['point'] !== null), 'point'));
+        }
+        render_layout(t('map_title'), view_map($entries, $view, $category, $district), [
+            'description' => t('map_lead'),
+            'canonical_path' => happy_route_path('map'),
+            'route_key' => 'map',
         ]);
         exit;
     }
@@ -1408,6 +1428,7 @@ try {
             $slug = repo_approve_submission($pdo, (int) $m[1], (int) $user['id'], $note);
             if ($slug !== null) {
                 happy_mail_decision($pdo, 'submission', (int) $m[1], true);
+                happy_map_locate_missing($pdo);
                 happy_flash_set('status', 'Aanmelding goedgekeurd en direct gepubliceerd op /ontdek/' . $slug);
             }
             happy_redirect('/admin/moderatie');
@@ -1440,6 +1461,9 @@ try {
             $approve = $m[2] === 'goedkeuren';
             if (happy_schema_has($pdo, '17_listing_edits') && repo_decide_listing_edit($pdo, (int) $m[1], (int) $user['id'], $approve, $note)) {
                 happy_mail_decision($pdo, 'edit', (int) $m[1], $approve);
+                if ($approve) {
+                    happy_map_locate_missing($pdo);
+                }
                 happy_flash_set('status', $approve ? 'Wijziging goedgekeurd en doorgevoerd.' : 'Wijziging afgewezen.');
             } else {
                 happy_flash_set('status', 'Deze wijziging is ingetrokken, vervangen of al beoordeeld, of de indiener is geen eigenaar meer.');
@@ -1545,6 +1569,7 @@ try {
                     $input['descriptionEn'],
                     $input
                 );
+                happy_map_locate_missing($pdo);
                 happy_flash_set('status', 'Nieuwe plek opgeslagen (/ontdek/' . $slug . ').');
                 happy_redirect('/admin/plekken');
             }
@@ -1654,6 +1679,7 @@ try {
                 );
                 $rawTags = isset($_POST['guideTags']) && is_array($_POST['guideTags']) ? $_POST['guideTags'] : [];
                 repo_set_entry_tags($pdo, (string) $existing['slug'], $rawTags);
+                happy_map_locate_missing($pdo);
                 happy_flash_set('status', 'Wijzigingen voor "' . $input['title'] . '" zijn opgeslagen.');
                 happy_redirect('/admin/plekken');
             }
@@ -1750,8 +1776,25 @@ try {
         if ($user['role'] !== 'admin') {
             send_403();
         }
-        render_layout('Systeemstatus', view_admin_system(happy_expected_schema_versions(), repo_applied_schema_versions($pdo), happy_mail_enabled(), happy_flash_get('status'), happy_flash_get('error')), ['noindex' => true]);
+        render_layout('Systeemstatus', view_admin_system(happy_expected_schema_versions(), repo_applied_schema_versions($pdo), happy_mail_enabled(), happy_flash_get('status'), happy_flash_get('error'), happy_map_status($pdo)), ['noindex' => true]);
         exit;
+    }
+
+    if ($path === '/admin/systeem/kaart' && $method === 'POST') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/admin/systeem');
+        if ($user['role'] !== 'admin') {
+            send_403();
+        }
+        require_csrf_or_400();
+        $located = happy_map_locate_missing($pdo);
+        if ($located['failed']) {
+            happy_flash_set('error', 'De adressendienst van PDOK gaf geen antwoord. Probeer het later opnieuw.');
+        }
+        if (!$located['failed'] || $located['found'] + $located['unknown'] > 0) {
+            happy_flash_set('status', $located['found'] . ' adres(sen) op de kaart gezet, ' . $located['unknown'] . ' adres(sen) niet gevonden.');
+        }
+        happy_redirect('/admin/systeem');
     }
 
     if ($path === '/admin/systeem/testmail' && $method === 'POST') {
