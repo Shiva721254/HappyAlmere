@@ -1230,7 +1230,7 @@ try {
 
     # 9. Schema version ledger and safe re-run of every SQL script (upgrade path on populated data)
     $sysHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join "`n"
-    Assert-True ($sysHtml -match 'Alle 22 databasescripts zijn toegepast') "/admin/systeem reports all 22 SQL scripts applied"
+    Assert-True ($sysHtml -match 'Alle 23 databasescripts zijn toegepast') "/admin/systeem reports all 23 SQL scripts applied"
     $sysUserCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/systeem"
     Assert-True ($sysUserCode -eq '403' -or $sysUserCode -eq '302') "Non-admin cannot open /admin/systeem"
 
@@ -1259,10 +1259,11 @@ try {
     Assert-True (-not (((& $Curl -sS "$BaseUrl/ontdek/$spotSlug") -join '') -match 'class="map"')) "After an address change the old point is not shown"
     Assert-True ((Send-Form $adminJar '/admin/systeem' '/admin/systeem/kaart' @()) -match 'Location: /admin/systeem\s') "Admin can start the address lookup"
     $mapSys = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join "`n"
-    Assert-True ($mapSys -match 'gaf geen antwoord' -and $mapSys -match '1 adres\(sen\) moeten nog' -and $mapSys -match 'Niet gevonden, controleer het adres: [^<]*Upcyclecentrum') "An outage is reported and retried later; unknown addresses are listed"
+    Assert-True ($mapSys -match 'gaf geen antwoord' -and $mapSys -match '1 adres\(sen\) moeten nog') "An outage is reported and retried later"
     Invoke-PreviewSql "UPDATE discovery_entries SET street_address = 'Nergensstraat 7', postal_code = '1363 AB' WHERE slug = '$spotSlug'" | Out-Null
     Send-Form $adminJar '/admin/systeem' '/admin/systeem/kaart' @() | Out-Null
     Assert-True ((Invoke-PreviewSql "SELECT CONCAT(latitude IS NULL, '|', location_key) FROM discovery_entries WHERE slug = '$spotSlug'") -eq '1|Nergensstraat 7|1363AB') "An address that does not exist gets no point and is not looked up again"
+    Assert-True (((& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join '') -match "Niet gevonden, controleer het adres: $([regex]::Escape($spotTitle))\.") "The system page lists only the address that does not exist"
     Invoke-PreviewSql "UPDATE discovery_entries SET street_address = 'Markerkant 10 30', postal_code = '1316 AD' WHERE slug = '$spotSlug'" | Out-Null
     Send-Form $adminJar '/admin/systeem' '/admin/systeem/kaart' @() | Out-Null
     Assert-True ((Invoke-PreviewSql $spotPoint) -eq '52.380000|5.210000|Markerkant 10 30|1316AD') "A street name that ends in a number (Markerkant 10) is not read as the house number"
@@ -1275,8 +1276,16 @@ try {
     & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb `
         sh -c 'for f in /docker-entrypoint-initdb.d/*.sql; do mariadb -uroot happyalmere < "$f" || exit 1; done'
     Assert-True ($LASTEXITCODE -eq 0) "All SQL scripts re-run cleanly on the populated database"
-    Assert-True ((Invoke-PreviewSql "SELECT latitude FROM discovery_entries WHERE slug = 'rataplan-kringloop-almere-stad'") -eq '52.385901') "Re-running SQL 20 puts RataPlan Almere Stad on the map"
-    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '22') "schema_migrations holds exactly 22 versions after re-run"
+    Assert-True ((Invoke-PreviewSql "SELECT latitude FROM discovery_entries WHERE slug = 'rataplan-kringloop-almere-stad'") -eq '52.385901') "SQL 23 puts RataPlan Almere Stad on the map"
+    Assert-True ((Invoke-PreviewSql "SELECT GROUP_CONCAT(CONCAT_WS('|', location_key, district, latitude) ORDER BY slug SEPARATOR ' / ') FROM discovery_entries WHERE slug IN ('marina-muiderzand', 'upcyclecentrum-almere')") -eq 'Marinaweg 26|1361AC|Almere Poort|52.341647 / De Steiger 113|1351AK|Almere Haven|52.351821') "SQL 23 corrects the two outdated addresses"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries WHERE opening_hours_note LIKE 'Gesloten sinds 4 augustus 2025%' AND opening_hours_note_en LIKE 'Closed since 4 August 2025%'") -eq '2') "SQL 23 marks the Upcyclecentrum and the recycling point as closed"
+    Invoke-PreviewSql "UPDATE discovery_entries SET street_address = 'Eigenweg 1', opening_hours_note = 'Zelf ingevuld' WHERE slug = 'marina-muiderzand'; UPDATE discovery_entries SET opening_hours_note = 'Zelf ingevuld' WHERE slug = 'upcyclecentrum-almere'" | Out-Null
+    & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb sh -c 'mariadb -uroot happyalmere < /docker-entrypoint-initdb.d/23_listing_corrections.sql'
+    Assert-True ((Invoke-PreviewSql "SELECT GROUP_CONCAT(CONCAT_WS('|', street_address, opening_hours_note) ORDER BY slug) FROM discovery_entries WHERE slug IN ('marina-muiderzand', 'upcyclecentrum-almere')") -eq 'Eigenweg 1|Zelf ingevuld,De Steiger 113|Zelf ingevuld') "SQL 23 keeps what an administrator changed by hand"
+    Invoke-PreviewSql "UPDATE discovery_entries SET street_address = 'Marinaweg 26', postal_code = '1361 AA', latitude = NULL, longitude = NULL, location_key = 'Marinaweg 26|1361AA' WHERE slug = 'marina-muiderzand'" | Out-Null
+    & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb sh -c 'mariadb -uroot happyalmere < /docker-entrypoint-initdb.d/23_listing_corrections.sql'
+    Assert-True ((Invoke-PreviewSql "SELECT CONCAT_WS('|', location_key, latitude) FROM discovery_entries WHERE slug = 'marina-muiderzand'") -eq 'Marinaweg 26|1361AC|52.341647') "SQL 23 finishes an address that was corrected by hand for one half"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '23') "schema_migrations holds exactly 23 versions after re-run"
     Assert-True ((Invoke-PreviewSql "SELECT CONCAT(times_vary, (SELECT times_vary FROM local_events WHERE slug = 'repair-cafe-de-draaikolk-stad')) FROM local_events WHERE slug = 'repair-cafe-de-ruimte-poort'") -eq '01') "Re-running SQL 19 keeps an administrator's choice about varying times"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries").Trim() -eq $spotsBefore.Trim()) "Re-run keeps every listing (no duplicates, no loss)"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM users").Trim() -eq $usersBefore.Trim()) "Re-run keeps every user account"
