@@ -1,5 +1,14 @@
 # Governance and integration chronology — 19 November 2026
 
+## Photos of a listing (27 December 2026)
+
+- A verified owner can add up to 3 photos (JPG, PNG or WebP, up to 10 MB) to a listing. Visitors see a photo only after an administrator approved it.
+- Every upload is drawn again as a new JPEG of at most 1200 pixels. The original file is never stored, so hidden code, the GPS position and camera data are gone. The content decides what a file is, not its name.
+- The owner describes the photo for screen readers and confirms having permission from the maker and from recognisable people.
+- Owners delete their photos at any time. A declined photo is erased at once; photos disappear with the account or when the owner is unlinked.
+- Photos are stored in the database: part of the backup, the restore test and "download my data", and no folder in the web root is writable for uploads.
+- New SQL `22_listing_photos.sql`; needs the PHP extension `gd`. Without either, photos stay hidden.
+
 ## E-mail confirmation at sign-up (27 December 2026)
 
 - A new account gets an e-mail with a link (valid for 48 hours) to confirm the address. Until then it can sign in, save favourites and manage the account, but not send in listings, claims, changes, events or partner orders.

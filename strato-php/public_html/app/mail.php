@@ -344,6 +344,7 @@ function happy_mail_decision(PDO $pdo, string $kind, int $id, bool $approved): v
         'submission' => 'SELECT u.email, s.title, s.moderator_note AS note, s.published_slug AS slug FROM business_submissions s JOIN users u ON u.id = s.user_id WHERE s.id = ?',
         'claim' => 'SELECT u.email, COALESCE(d.title, c.entry_slug) AS title, c.moderator_note AS note, c.entry_slug AS slug FROM business_claims c JOIN users u ON u.id = c.user_id LEFT JOIN discovery_entries d ON d.slug = c.entry_slug WHERE c.id = ?',
         'edit' => 'SELECT u.email, COALESCE(d.title, l.entry_slug) AS title, l.moderator_note AS note, l.entry_slug AS slug FROM listing_edits l JOIN users u ON u.id = l.user_id LEFT JOIN discovery_entries d ON d.slug = l.entry_slug WHERE l.id = ?',
+        'photo' => 'SELECT u.email, COALESCE(d.title, p.entry_slug) AS title, p.moderator_note AS note, p.entry_slug AS slug FROM listing_photos p JOIN users u ON u.id = p.user_id LEFT JOIN discovery_entries d ON d.slug = p.entry_slug WHERE p.id = ?',
         'event' => 'SELECT u.email, l.title, ' . (happy_schema_has($pdo, '19_event_times_and_details') ? 'l.moderator_note' : 'NULL') . " AS note, l.slug FROM local_events l JOIN users u ON u.id = l.submitted_by_user_id WHERE l.id = ? AND u.role <> 'admin'",
     };
     try {
@@ -365,6 +366,7 @@ function happy_mail_decision(PDO $pdo, string $kind, int $id, bool $approved): v
         'submission' => ['aanmelding', 'submission'],
         'claim' => ['claim of wijzigingsverzoek', 'claim or change request'],
         'edit' => ['wijziging van', 'change to'],
+        'photo' => ['foto voor', 'photo for'],
         'event' => ['activiteit', 'event'],
     };
     $title = happy_mail_line((string) $row['title']);

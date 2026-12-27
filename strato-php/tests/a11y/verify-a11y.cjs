@@ -139,6 +139,13 @@ function totp(secret) {
       await audit(apage, 'signed-in owner edit form');
       await apage.fill('#openingHoursNote', 'Dagelijks 09:00-17:00');
       await submit(`form[action="/portal/plek/${listing}/bewerken"] button[type="submit"]`);
+      await apage.goto(origin('nl') + `/portal/plek/${listing}/fotos`);
+      const picture = await apage.evaluate(() => { const c = document.createElement('canvas'); c.width = 900; c.height = 600; c.getContext('2d').fillRect(0, 0, 900, 600); return c.toDataURL('image/jpeg'); });
+      await apage.setInputFiles('#photo', { name: 'foto.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(picture.split(',')[1], 'base64') });
+      await apage.fill('#altText', 'Testfoto voor de toegankelijkheidscontrole');
+      await apage.check('input[name="consent"]');
+      await submit(`form[action="/portal/plek/${listing}/fotos"] button[type="submit"]`);
+      await audit(apage, 'signed-in owner photo page');
       for (const path of adminPages) {
         const response = await apage.goto(origin('nl') + path, { waitUntil: 'load' });
         if (!response || response.status() !== 200) { fail(`signed-in ${path}: HTTP ${response && response.status()}`); continue; }

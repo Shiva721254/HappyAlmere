@@ -822,6 +822,81 @@ try {
     Invoke-PreviewSql "UPDATE discovery_entries SET owner_user_id = $ownerId WHERE slug = 'kunstlinie-almere'" | Out-Null
     Send-Form $adminJar '/admin/moderatie' "/admin/moderatie/wijziging/$lostEdit/afwijzen" @('moderatorNote=Test') | Out-Null
 
+    # 5e3. Photos: only a cleaned copy is kept, and nobody sees it before an administrator approves
+    $photoPath = '/portal/plek/kunstlinie-almere/fotos'
+    $photoDir = Join-Path $TempDir "happy-photos-$PID"
+    New-Item -ItemType Directory -Force -Path $photoDir | Out-Null
+    & docker compose --env-file $EnvFile -f $ComposeFile cp (Join-Path $PSScriptRoot 'photo-fixtures.php') web:/tmp/photo-fixtures.php | Out-Null
+    & docker compose --env-file $EnvFile -f $ComposeFile exec -T web php /tmp/photo-fixtures.php make /tmp/photo-files
+    & docker compose --env-file $EnvFile -f $ComposeFile cp web:/tmp/photo-files/. $photoDir | Out-Null
+    Assert-True ($LASTEXITCODE -eq 0) "Test photos are ready"
+    function Send-Photo([string]$File, [string]$Alt = 'Theater aan het water', [string]$Consent = '1', [string]$Jar = $userJar) {
+        $csrf = Extract-Csrf ((& $Curl -sS -b $Jar -c $Jar "$BaseUrl/portal/aanmelden") -join "`n")
+        return (& $Curl -sS -i -b $Jar -c $Jar -H 'Expect:' --form-string "_csrf=$csrf" --form-string "altText=$Alt" --form-string "consent=$Consent" `
+            -F "photo=@$(Join-Path $photoDir $File);type=image/jpeg" "$BaseUrl$photoPath") -join "`n"
+    }
+    # Downloads a photo and describes it: size, colour at the top, colour at the bottom.
+    function Get-PhotoFacts([int]$Id) {
+        $file = Join-Path $photoDir 'result.jpg'
+        & $Curl -sS -b $userJar -o $file "$BaseUrl/foto/$Id"
+        & docker compose --env-file $EnvFile -f $ComposeFile cp $file web:/tmp/result.jpg | Out-Null
+        return (& docker compose --env-file $EnvFile -f $ComposeFile exec -T web php /tmp/photo-fixtures.php inspect /tmp/result.jpg) -join ''
+    }
+    function Get-PhotoStatus([int]$Id, [string[]]$Session = @()) { return & $Curl -sS @Session -o $NullDevice -w '%{http_code}' "$BaseUrl/foto/$Id" }
+
+    foreach ($case in @(
+            @('shell.jpg', 'geen leesbare foto', 'PHP code named .jpg'), @('header.jpg', 'geen leesbare foto', 'PHP code behind a JPEG header'),
+            @('drawing.jpg', 'geen leesbare foto', 'an SVG with a script'), @('animation.gif', 'geen leesbare foto', 'a GIF'),
+            @('small.jpg', 'te klein', 'a photo that is too small'),
+            @('bomb.png', 'te veel pixels', 'a small file that claims 900 megapixels'), @('heavy.jpg', 'te groot', 'a file over 10 MB'), @('huge.jpg', 'te groot', 'a file over the PHP form limit'))) {
+        Assert-True ((Send-Photo $case[0]) -match $case[1]) "Upload refuses $($case[2])"
+    }
+    Assert-True ((Send-Photo 'phone.jpg' 'Theater' '0') -match 'Bevestig dat je') "Upload needs the owner's permission"
+    Assert-True ((Send-Photo 'phone.jpg' 'abc') -match 'Beschrijf in 5 tot 160') "Upload needs a description"
+    Assert-True ((Send-Photo 'phone.jpg' 'Theater' '1' $adminJar) -match '^HTTP/\S+ 404') "Only the owner of the listing can add photos"
+    Assert-True ((& $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' -F "photo=@$(Join-Path $photoDir 'phone.jpg')" --form-string 'altText=Theater' --form-string 'consent=1' "$BaseUrl$photoPath") -eq '400') "Upload without the security token is refused"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM listing_photos WHERE entry_slug = 'kunstlinie-almere'") -eq '0') "No refused file is stored"
+
+    Assert-True ((Send-Photo 'phone.jpg' 'Theater <b>aan</b> het water') -match "Location: $photoPath") "Owner sends in a photo"
+    $photoId = [int](Invoke-PreviewSql "SELECT MAX(id) FROM listing_photos")
+    Assert-True ((Get-PhotoFacts $photoId) -eq '600x1200|red|blue') "An upright phone photo is turned the right way up and made smaller"
+    Assert-True ((Invoke-PreviewSql "SELECT CONCAT(LOCATE('GPSPOSITION', image), LOCATE('Exif', image), LOCATE('system(', image), LOCATE('<?php', image)) FROM listing_photos WHERE id = $photoId") -eq '0000') "The stored photo has no position, camera data or hidden code"
+    Assert-True ((Get-PhotoStatus $photoId) -eq '404' -and (Get-PhotoStatus $photoId @('-b', $adminJar)) -eq '200') "A waiting photo is visible to an administrator, not to visitors"
+    $waitHead = (& $Curl -sS -I -b $userJar "$BaseUrl/foto/$photoId") -join "`n"
+    Assert-True ($waitHead -match '(?i)Content-Type: image/jpeg' -and $waitHead -match '(?i)Cache-Control: private, no-store' -and $waitHead -match '(?i)X-Content-Type-Options: nosniff') "A waiting photo is not cached and is always served as JPEG"
+    Assert-True (-not (((& $Curl -sS "$BaseUrl/ontdek/kunstlinie-almere") -join '') -match '/foto/')) "The listing does not show a waiting photo"
+    Assert-True ((& $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' -X POST "$BaseUrl/admin/moderatie/foto/$photoId/goedkeuren") -eq '403') "The owner cannot approve the own photo"
+    Assert-True (((& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/moderatie") -join '') -match "/foto/$photoId`" alt=`"Theater &lt;b&gt;aan") "Moderation shows the photo with its description, escaped"
+    Send-Form $adminJar '/admin/moderatie' "/admin/moderatie/foto/$photoId/goedkeuren" @('moderatorNote=') | Out-Null
+    Assert-True ((Get-PhotoStatus $photoId) -eq '200' -and ((& $Curl -sS "$BaseUrl/ontdek/kunstlinie-almere") -join '') -match "<img src=`"/foto/$photoId`"") "Approval puts the photo on the listing"
+    Assert-True ((Get-LastMail $testEmail) -match 'foto voor "Kunstlinie" is goedgekeurd') "The owner gets the decision by mail"
+
+    Send-Photo 'clear.png' | Out-Null
+    $clearId = [int](Invoke-PreviewSql "SELECT MAX(id) FROM listing_photos")
+    Assert-True ((Get-PhotoFacts $clearId) -eq '800x600|white|white') "A transparent PNG gets a white background"
+    Send-Photo 'good.webp' | Out-Null
+    $webpId = [int](Invoke-PreviewSql "SELECT MAX(id) FROM listing_photos")
+    Assert-True ((Get-PhotoFacts $webpId) -match '^1200x600') "A WebP photo is accepted and stored as JPEG"
+    Assert-True ((Send-Photo 'phone.jpg') -match 'maximum van 3') "A listing takes at most 3 photos"
+    Send-Form $adminJar '/admin/moderatie' "/admin/moderatie/foto/$webpId/afwijzen" @('moderatorNote=Onscherp') | Out-Null
+    Assert-True ((Invoke-PreviewSql "SELECT CONCAT(status, image IS NULL) FROM listing_photos WHERE id = $webpId") -eq 'rejected1' -and (Get-PhotoStatus $webpId @('-b', $adminJar)) -eq '404') "Declining a photo erases the picture"
+    Assert-True (((& $Curl -sS -b $userJar "$BaseUrl$photoPath") -join '') -match 'Onscherp') "The owner sees why a photo was declined"
+    Assert-True ((Send-Photo 'large.jpg') -match "Location: $photoPath") "A 24 megapixel phone photo fits in memory"
+    Send-Form $adminJar '/admin/moderatie' "/portal/foto/$photoId/verwijderen" @() | Out-Null
+    Assert-True ((Get-PhotoStatus $photoId) -eq '200') "Someone else cannot delete the photo"
+    Send-Form $userJar $photoPath "/portal/foto/$clearId/verwijderen" @('slug=kunstlinie-almere') | Out-Null
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM listing_photos WHERE id = $clearId") -eq '0') "Owner deletes a photo at once"
+    Invoke-PreviewSql "UPDATE discovery_entries SET is_published = 0 WHERE slug = 'kunstlinie-almere'" | Out-Null
+    $hiddenPhoto = Get-PhotoStatus $photoId
+    Invoke-PreviewSql "UPDATE discovery_entries SET is_published = 1, owner_user_id = NULL WHERE slug = 'kunstlinie-almere'" | Out-Null
+    $orphanPhoto = Get-PhotoStatus $photoId
+    $orphanPage = (& $Curl -sS "$BaseUrl/ontdek/kunstlinie-almere") -join ''
+    Invoke-PreviewSql "UPDATE discovery_entries SET owner_user_id = $ownerId WHERE slug = 'kunstlinie-almere'" | Out-Null
+    Assert-True ($hiddenPhoto -eq '404' -and $orphanPhoto -eq '404' -and -not ($orphanPage -match '/foto/')) "A photo disappears with an unpublished listing and when the owner is unlinked"
+    # A copy for the administrator stays behind for the backup test, after the owner has deleted the account.
+    Invoke-PreviewSql "INSERT INTO listing_photos (user_id, entry_slug, alt_text, image, width, height) SELECT (SELECT id FROM users WHERE email = 'admin@happyalmere.local'), entry_slug, 'Kopie voor de back-uptest', image, width, height FROM listing_photos WHERE id = $photoId" | Out-Null
+    Remove-Item -Recurse -Force $photoDir
+
     # 5f. R4 Ethical Local Partner Tiers & Fail-Closed Mollie Webhook
     $bizNlHtml = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ondernemers") -join "`n"
     Assert-True ($bizNlHtml -match 'Lokale Partner') "/ondernemers displays transparent NL Local Partner tiers"
@@ -940,18 +1015,19 @@ try {
     $exData = $exRaw.Substring($exRaw.IndexOf('{')) | ConvertFrom-Json
     Assert-True ($exData.account.email -eq $testEmail) "The download holds the user's own account"
     $exUid = Invoke-PreviewSql "SELECT id FROM users WHERE email = '$testEmail'"
-    foreach ($pair in @(@('favourites', 'user_favorites', 'user_id'), @('owned_listings', 'discovery_entries', 'owner_user_id'), @('submitted_places', 'business_submissions', 'user_id'), @('claims', 'business_claims', 'user_id'), @('listing_changes', 'listing_edits', 'user_id'), @('submitted_events', 'local_events', 'submitted_by_user_id'), @('partner_orders', 'partner_orders', 'user_id'))) {
+    foreach ($pair in @(@('favourites', 'user_favorites', 'user_id'), @('owned_listings', 'discovery_entries', 'owner_user_id'), @('submitted_places', 'business_submissions', 'user_id'), @('claims', 'business_claims', 'user_id'), @('listing_changes', 'listing_edits', 'user_id'), @('photos', 'listing_photos', 'user_id'), @('submitted_events', 'local_events', 'submitted_by_user_id'), @('partner_orders', 'partner_orders', 'user_id'))) {
         $exCount = [int](Invoke-PreviewSql "SELECT COUNT(*) FROM $($pair[1]) WHERE $($pair[2]) = $exUid")
         Assert-True (@($exData.($pair[0])).Count -eq $exCount) "The download holds all $exCount rows of $($pair[0])"
     }
     Assert-True (@($exData.invoices).Count -eq 2 -and $exData.invoices[0].data.buyer.street -eq 'Voorbeeldlaan 12') "The download holds the invoices with their contents"
+    Assert-True (@($exData.photos)[0].image -match '^data:image/jpeg;base64,/9j/') "The download holds the photos themselves"
     $exHash = Invoke-PreviewSql "SELECT pass_hash FROM users WHERE id = $exUid"
     Assert-True (-not $exRaw.Contains($exHash) -and -not ($exRaw -match 'pass_hash|totp_secret|admin@happyalmere\.local')) "The download has no password hash, two-step key or other account"
 
     # A new table with a link to users must be added to the download (or listed here with a reason).
     $exTables = Invoke-PreviewSql "SELECT GROUP_CONCAT(DISTINCT TABLE_NAME ORDER BY TABLE_NAME) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'happyalmere' AND COLUMN_NAME LIKE '%user_id'"
     # password_reset_tokens and user_recovery_codes only hold hashes of security keys.
-    Assert-True ($exTables -eq 'business_claims,business_submissions,discovery_entries,listing_edits,local_events,partner_orders,password_reset_tokens,portal_audit_events,user_favorites,user_recovery_codes') "Every table linked to a user is covered by the download"
+    Assert-True ($exTables -eq 'business_claims,business_submissions,discovery_entries,listing_edits,listing_photos,local_events,partner_orders,password_reset_tokens,portal_audit_events,user_favorites,user_recovery_codes') "Every table linked to a user is covered by the download"
 
     # 6. AVG/GDPR Self-Service Account Deletion (also cleanly unlinks owner_user_id without deleting public spot)
     $acctForDel = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"
@@ -965,6 +1041,8 @@ try {
     $postDelDetail = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
     Assert-True ($postDelDetail -match 'Kunstlinie') "Public listing stays live after owner GDPR account deletion"
     Assert-True (-not ($postDelDetail -match 'Geverifieerde lokale eigenaar')) "Verified owner badge cleanly removed upon GDPR account deletion"
+
+    Assert-True ((Get-PhotoStatus $photoId) -eq '404' -and (Invoke-PreviewSql "SELECT COUNT(*) FROM listing_photos WHERE user_id = $exUid") -eq '0') "Photos are gone after account deletion"
 
     # 6b. G07 P1: invoice records outlive account deletion (7-year fiscal retention), unlinked from the account
     $keptOrders = Invoice-Count $testEmail
@@ -1152,7 +1230,7 @@ try {
 
     # 9. Schema version ledger and safe re-run of every SQL script (upgrade path on populated data)
     $sysHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join "`n"
-    Assert-True ($sysHtml -match 'Alle 21 databasescripts zijn toegepast') "/admin/systeem reports all 21 SQL scripts applied"
+    Assert-True ($sysHtml -match 'Alle 22 databasescripts zijn toegepast') "/admin/systeem reports all 22 SQL scripts applied"
     $sysUserCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/systeem"
     Assert-True ($sysUserCode -eq '403' -or $sysUserCode -eq '302') "Non-admin cannot open /admin/systeem"
 
@@ -1193,7 +1271,7 @@ try {
     & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb `
         sh -c 'for f in /docker-entrypoint-initdb.d/*.sql; do mariadb -uroot happyalmere < "$f" || exit 1; done'
     Assert-True ($LASTEXITCODE -eq 0) "All SQL scripts re-run cleanly on the populated database"
-    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '21') "schema_migrations holds exactly 21 versions after re-run"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '22') "schema_migrations holds exactly 22 versions after re-run"
     Assert-True ((Invoke-PreviewSql "SELECT CONCAT(times_vary, (SELECT times_vary FROM local_events WHERE slug = 'repair-cafe-de-draaikolk-stad')) FROM local_events WHERE slug = 'repair-cafe-de-ruimte-poort'") -eq '01') "Re-running SQL 19 keeps an administrator's choice about varying times"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries").Trim() -eq $spotsBefore.Trim()) "Re-run keeps every listing (no duplicates, no loss)"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM users").Trim() -eq $usersBefore.Trim()) "Re-run keeps every user account"
@@ -1219,6 +1297,7 @@ try {
     $restoreList = ($liveTables | ForEach-Object { "happyalmere_restore.``$_``" }) -join ', '
     $liveSums = (Invoke-PreviewSql "CHECKSUM TABLE $tableList EXTENDED") -replace 'happyalmere\.', ''
     $restoreSums = (Invoke-PreviewSql "CHECKSUM TABLE $restoreList EXTENDED") -replace 'happyalmere_restore\.', ''
+    Assert-True (@($dumpLines | Where-Object { $_ -match '^INSERT INTO `listing_photos` .*0xffd8' }).Count -ge 1) "The backup holds the photo as hex bytes"
     Assert-True ($liveSums -eq $restoreSums) "Restored database is identical to the live one (row checksum of every table)"
     $liveUsers = Invoke-PreviewSql "SELECT COUNT(*) FROM happyalmere.users"
     $restoredUsers = Invoke-PreviewSql "SELECT COUNT(*) FROM happyalmere_restore.users"

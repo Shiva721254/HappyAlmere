@@ -22,6 +22,7 @@ require_once __DIR__ . '/app/listing_edits.php';
 require_once __DIR__ . '/app/invoices.php';
 require_once __DIR__ . '/app/events.php';
 require_once __DIR__ . '/app/map.php';
+require_once __DIR__ . '/app/photos.php';
 require_once __DIR__ . '/app/views.php';
 
 $cfg = happy_load_config();
@@ -501,12 +502,29 @@ try {
         $src = happy_extract_source($locItem['description'] ?? '');
         $tipStatus = isset($_GET['tip']) ? (string) $_GET['tip'] : null;
 
-        render_layout((string) $locItem['title'], view_detail($item, $related, $isFavorite, $tipStatus, view_detail_map(repo_map_entries($pdo, null, (string) $item['slug'])[0] ?? null)), [
+        render_layout((string) $locItem['title'], view_detail($item, $related, $isFavorite, $tipStatus, view_detail_photos(repo_public_photos($pdo, (string) $item['slug'])) . view_detail_map(repo_map_entries($pdo, null, (string) $item['slug'])[0] ?? null)), [
             'description' => $src['clean'],
             'canonical_path' => '/ontdek/' . rawurlencode($slug),
             'route_key' => 'detail',
             'route_slug' => $slug,
         ]);
+        exit;
+    }
+
+    // 5a. A photo of a listing. Waiting photos are only for the owner and administrators.
+    if (preg_match('#^/foto/(\d{1,9})$#', $path, $m) && ($method === 'GET' || $method === 'HEAD')) {
+        $photo = repo_find_photo($pdo, (int) $m[1]);
+        $public = $photo !== null && (int) $photo['is_public'] === 1;
+        $viewer = $photo !== null && !$public ? happy_current_user() : null;
+        if ($photo === null || (!$public && ($viewer === null || ($viewer['role'] !== 'admin' && (int) $viewer['id'] !== (int) $photo['user_id'])))) {
+            send_404();
+        }
+        header('Content-Type: image/jpeg');
+        header('Content-Length: ' . strlen($photo['image']));
+        header('Cache-Control: ' . ($public ? 'public, max-age=3600' : 'private, no-store'));
+        if ($method === 'GET') {
+            echo $photo['image'];
+        }
         exit;
     }
 
@@ -1148,7 +1166,7 @@ try {
         if ($portalStatus === null && isset($_GET['betaling'])) {
             $portalStatus = 'Bedankt! Zodra Mollie je betaling bevestigt, wordt je partnerstatus automatisch actief. Dat duurt meestal minder dan een minuut.';
         }
-        render_layout(t('portal_title'), view_confirm_notice($pdo, $user) . view_portal($subs, $claims, $owned, $orders, $portalStatus, repo_listing_edits($pdo, (int) $user['id']), happy_schema_has($pdo, '17_listing_edits'), repo_invoices_by_order($pdo, $orders), repo_user_events($pdo, (int) $user['id'])), ['noindex' => true]);
+        render_layout(t('portal_title'), view_confirm_notice($pdo, $user) . view_portal($subs, $claims, $owned, $orders, $portalStatus, repo_listing_edits($pdo, (int) $user['id']), happy_schema_has($pdo, '17_listing_edits'), repo_invoices_by_order($pdo, $orders), repo_user_events($pdo, (int) $user['id']), happy_photos_available($pdo)), ['noindex' => true]);
         exit;
     }
 
@@ -1367,6 +1385,60 @@ try {
         exit;
     }
 
+    if (preg_match('#^/portal/plek/([a-z0-9-]+)/fotos$#i', $path, $m) && ($method === 'GET' || $method === 'POST')) {
+        require_portal_enabled($cfg);
+        $slug = strtolower($m[1]);
+        $user = require_auth('/portal/plek/' . $slug . '/fotos');
+        require_confirmed_email($pdo, $user);
+        $entry = happy_photos_available($pdo) ? repo_owned_entry($pdo, (int) $user['id'], $slug) : null;
+        if ($entry === null) {
+            send_404();
+        }
+        $err = null;
+        $altText = '';
+        // PHP drops the whole form, security token included, when it is larger than post_max_size.
+        if ($method === 'POST' && $_POST === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+            http_response_code(413);
+            $err = 'Deze foto is te groot. De grens is ' . happy_photo_max_label() . '.';
+        } elseif ($method === 'POST') {
+            require_csrf_or_400();
+            $altText = is_string($_POST['altText'] ?? null) ? trim((string) preg_replace('/\s+/u', ' ', $_POST['altText'])) : '';
+            $photo = null;
+            if (!happy_rate_limit_allow($pdo, 'portal_photo', 20, 600)) {
+                http_response_code(429);
+                $err = 'Te veel foto\'s kort achter elkaar. Probeer het later opnieuw.';
+            } elseif (mb_strlen($altText, 'UTF-8') < 5 || mb_strlen($altText, 'UTF-8') > 160) {
+                $err = 'Beschrijf in 5 tot 160 tekens wat er op de foto te zien is.';
+            } elseif (($_POST['consent'] ?? '') !== '1') {
+                $err = 'Bevestig dat je de foto mag gebruiken.';
+            } else {
+                $photo = happy_photo_from_upload($_FILES['photo'] ?? null);
+                if (is_string($photo)) {
+                    $err = $photo;
+                } elseif (!repo_add_photo($pdo, (int) $user['id'], $slug, $altText, $photo)) {
+                    $err = 'Je hebt het maximum van ' . HAPPY_PHOTO_MAX_PER_LISTING . ' foto\'s bereikt. Verwijder eerst een foto.';
+                }
+            }
+            if ($err === null) {
+                happy_flash_set('status', 'Bedankt! De redactie bekijkt je foto voordat die op de site verschijnt.');
+                happy_redirect('/portal/plek/' . $slug . '/fotos');
+            }
+        }
+        render_layout("Foto's", view_portal_photos($entry, repo_owner_photos($pdo, (int) $user['id'], $slug), $altText, happy_flash_get('status'), $err), ['noindex' => true]);
+        exit;
+    }
+
+    if (preg_match('#^/portal/foto/(\d{1,9})/verwijderen$#', $path, $m) && $method === 'POST') {
+        require_portal_enabled($cfg);
+        $user = require_auth('/portal');
+        require_csrf_or_400();
+        if (happy_schema_has($pdo, '22_listing_photos') && repo_delete_photo($pdo, (int) $user['id'], (int) $m[1])) {
+            happy_flash_set('status', 'De foto is verwijderd.');
+        }
+        $slug = is_string($_POST['slug'] ?? null) && preg_match('/^[a-z0-9-]+$/', $_POST['slug']) ? $_POST['slug'] : null;
+        happy_redirect($slug === null ? '/portal' : '/portal/plek/' . $slug . '/fotos');
+    }
+
     if (preg_match('#^/portal/wijziging/(\d+)/intrekken$#', $path, $m) && $method === 'POST') {
         require_portal_enabled($cfg);
         $user = require_auth('/portal');
@@ -1477,7 +1549,7 @@ try {
             $pendingClaims = repo_pending_claims($pdo);
             $pendingTips = repo_pending_correction_tips($pdo);
             $audit = repo_recent_audit_events($pdo, 30);
-            render_layout('Redactionele moderatie', view_admin_moderation($pendingSubs, $pendingClaims, $pendingTips, $audit, happy_flash_get('status'), repo_listing_edits($pdo, null)), ['noindex' => true]);
+            render_layout('Redactionele moderatie', view_admin_moderation($pendingSubs, $pendingClaims, $pendingTips, $audit, happy_flash_get('status'), repo_listing_edits($pdo, null), repo_moderation_photos($pdo)), ['noindex' => true]);
             exit;
         }
 
@@ -1526,6 +1598,19 @@ try {
                 happy_flash_set('status', $approve ? 'Wijziging goedgekeurd en doorgevoerd.' : 'Wijziging afgewezen.');
             } else {
                 happy_flash_set('status', 'Deze wijziging is ingetrokken, vervangen of al beoordeeld, of de indiener is geen eigenaar meer.');
+            }
+            happy_redirect('/admin/moderatie');
+        }
+
+        if (preg_match('#^/admin/moderatie/foto/(\d{1,9})/(goedkeuren|afwijzen)$#', $path, $m) && $method === 'POST') {
+            require_csrf_or_400();
+            $note = mb_substr(trim((string) ($_POST['moderatorNote'] ?? '')), 0, 400, 'UTF-8');
+            $approve = $m[2] === 'goedkeuren';
+            if (happy_schema_has($pdo, '22_listing_photos') && repo_decide_photo($pdo, (int) $m[1], (int) $user['id'], $approve, $note)) {
+                happy_mail_decision($pdo, 'photo', (int) $m[1], $approve);
+                happy_flash_set('status', $approve ? 'Foto goedgekeurd. Hij staat nu op de site.' : 'Foto afgewezen en gewist.');
+            } else {
+                happy_flash_set('status', 'Deze foto is verwijderd of al beoordeeld, of de indiener is geen eigenaar meer.');
             }
             happy_redirect('/admin/moderatie');
         }
@@ -1835,7 +1920,7 @@ try {
         if ($user['role'] !== 'admin') {
             send_403();
         }
-        render_layout('Systeemstatus', view_admin_system(happy_expected_schema_versions(), repo_applied_schema_versions($pdo), happy_mail_enabled(), happy_flash_get('status'), happy_flash_get('error'), happy_map_status($pdo)), ['noindex' => true]);
+        render_layout('Systeemstatus', view_admin_system(happy_expected_schema_versions(), repo_applied_schema_versions($pdo), happy_mail_enabled(), happy_flash_get('status'), happy_flash_get('error'), happy_map_status($pdo), happy_photos_available($pdo)), ['noindex' => true]);
         exit;
     }
 

@@ -114,6 +114,14 @@ Needs working e-mail (step 5d) and `app_secret`. Upload the files, then run `str
 Check: create an account with an address of your own, open the link and press the button.
 To let someone in whose mail does not arrive: `UPDATE users SET email_unconfirmed = 0 WHERE email = '...';`
 
+## Step 5k — Photos of a listing (27 December 2026)
+1. Check in the STRATO PHP settings that the extension `gd` is on. Upload the files, including `.user.ini` in the web root (it allows uploads up to 12 MB). If a `.user.ini` already exists there, add the two lines to it instead of replacing it.
+2. Run `strato-php/sql/22_listing_photos.sql` in phpMyAdmin (safe to re-run; only adds a table). Until then, and without `gd`, photos stay hidden and the rest of the site works as before.
+3. Open `/admin/systeem`, section "Foto's": it says whether photos are on and how large they may be. PHP can take 5 minutes to read a new `.user.ini`.
+4. **Use the new `strato-php/tools/dump-database.php` for backups from now on.** The older version damages photos.
+
+New photos wait in `/admin/moderatie`. An approved photo can be taken off the site there as well, for example when someone in the picture objects.
+
 ## Step 5b — Optional: Online Partner Payments via Mollie (R4)
 1. In STRATO phpMyAdmin, run `strato-php/sql/12_mollie_partner_payments.sql` (safe to re-run).
 2. In the Mollie dashboard (my.mollie.com), enable iDEAL and copy the **test** API key (`test_...`).

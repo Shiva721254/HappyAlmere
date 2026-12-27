@@ -1285,3 +1285,10 @@ fieldset.form-field legend { font-weight: 700; padding: 0; }
 .map-controls { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
 .map-list { padding-left: 1.25rem; }
 .map-list li { padding: .2rem 0; }
+
+/* Photos of a listing: always shown whole, never cropped */
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; margin-top: 1rem; }
+.photo-grid img, .photo-item img, .portal-item img { display: block; max-width: 100%; height: auto; border-radius: 1rem; }
+.photo-grid img { width: 100%; max-width: 40rem; aspect-ratio: 3 / 2; object-fit: contain; background: #eef2ea; }
+.photo-item { margin-top: 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
+.photo-item img, .portal-item img { max-height: 24rem; width: auto; margin-bottom: .75rem; }
