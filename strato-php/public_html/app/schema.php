@@ -34,6 +34,7 @@ function happy_expected_schema_versions(): array
         '20_map_locations',
         '21_email_confirmation',
         '22_listing_photos',
+        '23_listing_corrections',
     ];
 }
 

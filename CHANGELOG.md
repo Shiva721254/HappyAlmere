@@ -25,6 +25,8 @@
 - New and changed addresses are looked up at PDOK (free, no account). A changed address hides the old point at once.
 - `/admin/systeem` shows how many listings are on the map and which addresses do not exist.
 - New SQL `20_map_locations.sql` with the points of 38 existing listings.
+- Fixed afterwards: street names that end in a number. RataPlan Almere Stad ("Markerkant 10", number 30) is now found.
+- New SQL `23_listing_corrections.sql`: the point of RataPlan, the new addresses of Marina Muiderzand and Upcyclecentrum, and a closing note (until about June 2027) for the Upcyclecentrum and Recyclingperron Almere Haven. Values changed by hand are kept.
 
 ## Event times, decline reason and first-submission details (27 December 2026)
 

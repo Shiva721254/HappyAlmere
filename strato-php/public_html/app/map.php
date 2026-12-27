@@ -260,11 +260,11 @@ function view_detail_map(?array $entry): string
 function happy_geocode(string $street, string $postal): array|false|null
 {
     $postal = str_replace(' ', '', strtoupper($postal));
-    if (!preg_match('/\d+/', $street, $number) || !preg_match('/^[1-9]\d{3}[A-Z]{2}$/', $postal)) {
+    if (!preg_match_all('/\d+/', $street, $numbers) || !preg_match('/^[1-9]\d{3}[A-Z]{2}$/', $postal)) {
         return false;
     }
     $base = (string) (happy_load_config()['geocoder_url'] ?? 'https://api.pdok.nl/bzk/locatieserver/search/v3_1/free');
-    $url = $base . '?' . http_build_query(['q' => $postal . ' ' . $number[0], 'rows' => 10, 'fl' => 'postcode,huisnummer,centroide_ll', 'fq' => 'type:adres']);
+    $url = $base . '?' . http_build_query(['q' => $postal . ' ' . implode(' ', $numbers[0]), 'rows' => 10, 'fl' => 'straatnaam,postcode,huisnummer,centroide_ll', 'fq' => 'type:adres']);
     $raw = @file_get_contents($url, false, stream_context_create(['http' => ['timeout' => 4, 'header' => "Accept: application/json\r\n"]]));
     $docs = $raw === false ? null : (json_decode($raw, true)['response']['docs'] ?? null);
     if (!is_array($docs)) {
@@ -272,8 +272,12 @@ function happy_geocode(string $street, string $postal): array|false|null
         return null;
     }
     foreach ($docs as $doc) {
+        // A street name can end in a number: in "Markerkant 10 30" the house number is 30. So skip the
+        // official street name before reading the number.
+        $name = (string) ($doc['straatnaam'] ?? '');
+        $rest = $name !== '' && stripos($street, $name) === 0 ? substr($street, strlen($name)) : $street;
         // The service also returns near matches; accept only this postal code and house number.
-        if (($doc['postcode'] ?? '') === $postal && (int) ($doc['huisnummer'] ?? 0) === (int) $number[0]
+        if (($doc['postcode'] ?? '') === $postal && preg_match('/\d+/', $rest, $number) && (int) ($doc['huisnummer'] ?? 0) === (int) $number[0]
             && preg_match('/^POINT\(([\d.]+) ([\d.]+)\)$/', (string) ($doc['centroide_ll'] ?? ''), $m)) {
             return [(float) $m[2], (float) $m[1]];
         }
