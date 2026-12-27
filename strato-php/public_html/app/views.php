@@ -335,7 +335,7 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
     return (string) ob_get_clean();
 }
 
-function view_detail(array $item, array $related, bool $isFavorite, ?string $tipStatus = null, string $map = ''): string
+function view_detail(array $item, array $related, bool $isFavorite, ?string $tipStatus = null, string $extras = ''): string
 {
     $cfg = happy_load_config();
     $portalOn = (bool) ($cfg['portal_enabled'] ?? true);
@@ -446,7 +446,7 @@ function view_detail(array $item, array $related, bool $isFavorite, ?string $tip
                     <?php endif; ?>
                 </div>
             <?php endif; ?>
-            <?= $map ?>
+            <?= $extras ?>
             <?php if ($tipStatus === 'ok'): ?>
                 <div class="alert-success" role="status"><?= e(t('tip_saved')) ?></div>
             <?php elseif ($tipStatus === 'short'): ?>
@@ -749,6 +749,7 @@ function view_privacy(): string
             ['Account (e-mail address, hashed password, role, last sign-in, whether the address is confirmed, encrypted two-step login key of administrators)', 'Your account, favourites and business portal', 'Contract (Art. 6(1)(b) GDPR)', 'Until you delete your account'],
             ['Password reset link (only an irreversible code of the link)', 'Letting you choose a new password', 'Contract', 'Valid for 60 minutes, deleted after use or within about a day'],
             ['Favourites, business submissions, claims and listing changes', 'The features you use', 'Contract', 'Deleted together with your account'],
+            ['Photos you add to your listing (we remove location and camera data; every photo is checked before it is shown)', 'Showing your business to visitors', 'Contract; for people in the photo: legitimate interest (Art. 6(1)(f))', 'Until you delete the photo or your account; a declined photo is erased at once'],
             ['Partner orders and invoices (company name, address, VAT number, e-mail address, amount, invoice number, Mollie payment id)', 'Partner packages and bookkeeping', 'Contract and legal obligation (Art. 6(1)(b) and (c))', '7 years (Dutch tax law); kept after account deletion'],
             ['Anonymous correction tips', 'Keeping listings accurate', 'Legitimate interest (Art. 6(1)(f))', $tipMonths . ' months after they are handled'],
             ['Security log (which account did what, without e-mail addresses)', 'Security and accountability', 'Legitimate interest', $auditMonths . ' months'],
@@ -811,6 +812,7 @@ HTML;
         ['Account (e-mailadres, versleuteld wachtwoord, rol, laatste inlog, of het adres is bevestigd, versleutelde sleutel voor tweestapslogin van beheerders)', 'Je account, favorieten en ondernemersportaal', 'Overeenkomst (art. 6 lid 1 sub b AVG)', 'Tot je je account verwijdert'],
         ['Herstellink voor je wachtwoord (alleen een onomkeerbare code van de link)', 'Je een nieuw wachtwoord laten kiezen', 'Overeenkomst', '60 minuten geldig, na gebruik of binnen ongeveer een dag verwijderd'],
         ['Favorieten, aanmeldingen, claims en wijzigingen van plekken', 'De functies die je gebruikt', 'Overeenkomst', 'Samen met je account verwijderd'],
+        ['Foto\'s die je bij je plek plaatst (we verwijderen locatie- en cameragegevens; elke foto wordt gecontroleerd voordat hij zichtbaar is)', 'Je zaak laten zien aan bezoekers', 'Overeenkomst; voor mensen op de foto: gerechtvaardigd belang (art. 6 lid 1 sub f)', 'Tot je de foto of je account verwijdert; een afgewezen foto wordt meteen gewist'],
         ['Partnerbestellingen en facturen (bedrijfsnaam, adres, btw-nummer, e-mailadres, bedrag, factuurnummer, Mollie-betaalkenmerk)', 'Partnerpakketten en boekhouding', 'Overeenkomst en wettelijke plicht (art. 6 lid 1 sub b en c)', '7 jaar (fiscale bewaarplicht); blijft bewaard na verwijderen van je account'],
         ['Anonieme correctietips', 'Vermeldingen actueel houden', 'Gerechtvaardigd belang (art. 6 lid 1 sub f)', $tipMonths . ' maanden na verwerking'],
         ['Beveiligingslogboek (welk account wat deed, zonder e-mailadressen)', 'Beveiliging en verantwoording', 'Gerechtvaardigd belang', $auditMonths . ' maanden'],
@@ -1310,7 +1312,7 @@ function view_account(array $user, array $favorites, ?string $status, ?string $e
     return (string) ob_get_clean();
 }
 
-function view_portal(array $submissions, array $claims, array $ownedListings, array $orders, ?string $status, array $edits = [], bool $canEdit = false, array $invoices = [], array $events = []): string
+function view_portal(array $submissions, array $claims, array $ownedListings, array $orders, ?string $status, array $edits = [], bool $canEdit = false, array $invoices = [], array $events = [], bool $canPhoto = false): string
 {
     $csrf = happy_csrf_token();
     $ownedCount = count($ownedListings);
@@ -1370,6 +1372,7 @@ function view_portal(array $submissions, array $claims, array $ownedListings, ar
                             <?php else: ?>
                                 <a class="reset-link" href="/portal/claim/<?= rawurlencode((string) $own['slug']) ?>">Tekstwijziging doorgeven</a>
                             <?php endif; ?>
+                            <?php if ($canPhoto): ?><a class="reset-link" href="/portal/plek/<?= rawurlencode((string) $own['slug']) ?>/fotos">Foto's</a><?php endif; ?>
                         </div>
                     </article>
                 <?php endforeach; ?>
@@ -1612,7 +1615,7 @@ function view_portal_claim(array $entry, array $input, ?string $error): string
     return (string) ob_get_clean();
 }
 
-function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $pendingTips, array $auditEvents, ?string $status, array $listingEdits = []): string
+function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $pendingTips, array $auditEvents, ?string $status, array $listingEdits = [], array $photos = []): string
 {
     $csrf = happy_csrf_token();
     ob_start();
@@ -1714,6 +1717,7 @@ function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $
     </section>
 
     <?= view_moderation_listing_edits($listingEdits) ?>
+    <?= view_moderation_photos($photos) ?>
 
     <section class="section">
         <div class="section-head">
@@ -2875,7 +2879,7 @@ function view_guide_detail(array $guide, array $items, array $districts, ?string
     return (string) ob_get_clean();
 }
 
-function view_admin_system(array $expected, ?array $applied, bool $mailEnabled, ?string $status = null, ?string $error = null, ?array $map = null): string
+function view_admin_system(array $expected, ?array $applied, bool $mailEnabled, ?string $status = null, ?string $error = null, ?array $map = null, bool $photos = false): string
 {
     $missing = $applied === null ? $expected : array_values(array_diff($expected, array_keys($applied)));
     ob_start();
@@ -2914,6 +2918,14 @@ function view_admin_system(array $expected, ?array $applied, bool $mailEnabled, 
                 <button type="submit" class="button-secondary">Zoek adressen op (10 per keer)</button>
             </form>
         <?php endif; ?>
+    <?php endif; ?>
+    <h2>Foto's</h2>
+    <?php if ($photos): ?>
+        <p class="muted">Eigenaren kunnen foto's insturen, tot <?= happy_photo_max_label() ?> per foto (PHP-geheugenlimiet: <?= e((string) ini_get('memory_limit')) ?>).</p>
+    <?php elseif (!happy_photo_formats_supported()): ?>
+        <p class="muted">Foto's staan uit: deze server mist de PHP-extensie <code>gd</code> met JPEG, PNG en WebP. Zet die aan bij de PHP-instellingen van STRATO.</p>
+    <?php else: ?>
+        <p class="muted">Foto's staan uit totdat <code>22_listing_photos.sql</code> is uitgevoerd.</p>
     <?php endif; ?>
     <h2>E-mail</h2>
     <?php if ($mailEnabled): ?>

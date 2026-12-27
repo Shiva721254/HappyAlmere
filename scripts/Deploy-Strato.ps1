@@ -20,6 +20,7 @@ $PublicDir = Join-Path $RepoRoot 'strato-php\public_html'
 
 $rootFiles = @(
     (Join-Path $PublicDir '.htaccess'),
+    (Join-Path $PublicDir '.user.ini'),
     (Join-Path $PublicDir 'index.php'),
     (Join-Path $PublicDir 'favicon.svg')
 )
@@ -41,6 +42,7 @@ $appFiles = @(
     (Join-Path $PublicDir 'app\invoices.php'),
     (Join-Path $PublicDir 'app\events.php'),
     (Join-Path $PublicDir 'app\map.php'),
+    (Join-Path $PublicDir 'app\photos.php'),
     (Join-Path $PublicDir 'app\qr.php'),
     (Join-Path $PublicDir 'app\twofactor.php'),
     (Join-Path $PublicDir 'app\schema.php'),
