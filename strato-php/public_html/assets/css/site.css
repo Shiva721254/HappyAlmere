@@ -1262,3 +1262,26 @@ nav a.nav-lang:hover {
 .edit-diff { table-layout: fixed; }
 fieldset.form-field { border: 0; padding: 0; margin: 0; }
 fieldset.form-field legend { font-weight: 700; padding: 0; }
+
+/* Map: scrolls sideways on a phone, so markers stay large enough to tap */
+.map-frame { overflow-x: auto; margin-top: 1rem; border: 1px solid var(--line); border-radius: 1rem; }
+.map { display: block; width: 100%; min-width: 620px; height: auto; background: #cfe3ea; }
+.map-small { max-width: 36rem; }
+.map-small .map { min-width: 0; }
+.map-pin circle { fill: var(--ink); stroke: #fff; stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.map-pin text { fill: #fff; font-weight: 700; }
+.map-pin .map-dot { fill: #fff; stroke: none; }
+.map-pin:hover circle:first-of-type, .map-pin:focus-visible circle:first-of-type { stroke: var(--focus); stroke-width: 5px; }
+.map-pin.is-activiteiten circle:first-of-type { fill: #12664f; }
+.map-pin.is-besparen circle:first-of-type { fill: #7a4b00; }
+.map-pin.is-diensten circle:first-of-type { fill: #1f4e8c; }
+.map-pin.is-eten circle:first-of-type { fill: #a3262a; }
+.map-pin.is-winkelen circle:first-of-type { fill: #6a2c82; }
+.map-key::before { content: ""; display: inline-block; width: .7rem; height: .7rem; margin-right: .45rem; border-radius: 50%; border: 1px solid #fff; background: #12664f; }
+.map-key.is-besparen::before { background: #7a4b00; }
+.map-key.is-diensten::before { background: #1f4e8c; }
+.map-key.is-eten::before { background: #a3262a; }
+.map-key.is-winkelen::before { background: #6a2c82; }
+.map-controls { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
+.map-list { padding-left: 1.25rem; }
+.map-list li { padding: .2rem 0; }

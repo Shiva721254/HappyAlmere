@@ -40,6 +40,7 @@ $appFiles = @(
     (Join-Path $PublicDir 'app\data_export.php'),
     (Join-Path $PublicDir 'app\invoices.php'),
     (Join-Path $PublicDir 'app\events.php'),
+    (Join-Path $PublicDir 'app\map.php'),
     (Join-Path $PublicDir 'app\qr.php'),
     (Join-Path $PublicDir 'app\twofactor.php'),
     (Join-Path $PublicDir 'app\schema.php'),
@@ -60,6 +61,13 @@ if ($LASTEXITCODE -ne 0) { throw "scp root files failed ($LASTEXITCODE)" }
 Write-Host "Uploading CSS to ${SshTarget}:${RemoteDir}/assets/css/ ..." -ForegroundColor Cyan
 & scp $cssFile "${SshTarget}:${RemoteDir}/assets/css/"
 if ($LASTEXITCODE -ne 0) { throw "scp CSS failed ($LASTEXITCODE)" }
+
+Write-Host "Uploading map background to ${SshTarget}:${RemoteDir}/assets/map/ ..." -ForegroundColor Cyan
+& ssh $SshTarget "mkdir -p ${RemoteDir}/assets/map"
+if ($LASTEXITCODE -ne 0) { throw "creating assets/map failed ($LASTEXITCODE)" }
+$mapFiles = @(Get-ChildItem (Join-Path $PublicDir 'assets\map') -Filter '*.svg' | ForEach-Object { $_.FullName })
+& scp @mapFiles "${SshTarget}:${RemoteDir}/assets/map/"
+if ($LASTEXITCODE -ne 0) { throw "scp map files failed ($LASTEXITCODE)" }
 
 Write-Host "Uploading app modules to ${SshTarget}:${RemoteDir}/app/ ..." -ForegroundColor Cyan
 & scp @appFiles "${SshTarget}:${RemoteDir}/app/"

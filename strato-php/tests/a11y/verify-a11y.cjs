@@ -21,6 +21,7 @@ const blocking = new Set(['serious', 'critical']);
 
 const publicPages = [
   ['/', 'nl'], ['/ontdek/kunstlinie-almere', 'nl'], ['/?q=strand', 'nl'],
+  ['/kaart', 'nl'], ['/kaart?z=4&x=1090&y=925', 'nl'], ['/map', 'en'],
   ['/agenda', 'nl'], ['/wijk/almere-poort', 'nl'], ['/gids/nieuw-in-almere', 'nl'], ['/over', 'nl'],
   ['/privacy', 'nl'], ['/ondernemers', 'nl'], ['/account/login', 'nl'], ['/account/register', 'nl'], ['/account/wachtwoord-vergeten', 'nl'],
   ['/', 'en'], ['/events', 'en'], ['/about', 'en'],

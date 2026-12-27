@@ -19,6 +19,7 @@ services:
       HAPPY_BOOTSTRAP_ADMIN_EMAIL: "admin@happyalmere.local"
       HAPPY_BOOTSTRAP_ADMIN_SECRET: ${LOCAL_ADMIN_SECRET:?Set LOCAL_ADMIN_SECRET}
       HAPPY_APP_SECRET: ${APP_SECRET:?Set APP_SECRET}
+      HAPPY_GEOCODER_URL: "http://geocoder-mock:8080/free"
       HAPPY_SMTP_HOST: "mail-sink"
       HAPPY_SMTP_PORT: "2525"
       HAPPY_SMTP_SECURITY: "none"
@@ -31,6 +32,8 @@ services:
       HAPPY_COMPANY_IBAN: "NL00 TEST 0000 0000 00"
     depends_on:
       mail-sink:
+        condition: service_started
+      geocoder-mock:
         condition: service_started
       mariadb:
         condition: service_healthy
@@ -65,6 +68,7 @@ services:
       - ../sql/17_listing_edits.sql:/docker-entrypoint-initdb.d/17_listing_edits.sql:ro
       - ../sql/18_partner_invoices.sql:/docker-entrypoint-initdb.d/18_partner_invoices.sql:ro
       - ../sql/19_event_times_and_details.sql:/docker-entrypoint-initdb.d/19_event_times_and_details.sql:ro
+      - ../sql/20_map_locations.sql:/docker-entrypoint-initdb.d/20_map_locations.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "healthcheck.sh --connect --innodb_initialized"]
       interval: 5s
@@ -80,6 +84,16 @@ services:
     command: ["php", "/sink/sink.php"]
     volumes:
       - ../tests/mail-sink:/sink:ro
+    restart: unless-stopped
+    networks:
+      - phpnet
+
+  # Address lookup test double, so tests never call the real service.
+  geocoder-mock:
+    image: php:8.3-cli
+    command: ["php", "-S", "0.0.0.0:8080", "/mock/router.php"]
+    volumes:
+      - ../tests/geocoder-mock:/mock:ro
     restart: unless-stopped
     networks:
       - phpnet

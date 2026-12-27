@@ -33,6 +33,7 @@ No tracking cookies, no analytics, no third-party scripts: the CSP forbids all s
 | Party | Role | What they process | Agreement |
 |---|---|---|---|
 | STRATO AG (Berlin, data centres in Germany) | Processor (hosting, database, e-mail) | everything above | STRATO offers a data processing agreement (Auftragsverarbeitungsvertrag, AVV) in the customer login: **owner accepts and files it (D4)** |
+| PDOK / Kadaster (Dutch government) | Receives only the public address of a listing, from our server, to find its point on the map | street, house number, postal code of a published listing; no visitor data | Not needed: open government service. The map itself is drawn by our own server |
 | Mollie B.V. (Amsterdam) | Independent controller for payment data (Mollie's own terms) | payer name, IBAN/card data at Mollie, amount, order id | Covered by Mollie's user agreement; no separate processing agreement needed. **Owner keeps a copy of the accepted terms (D4)** |
 
 ## 3. Findings and their status

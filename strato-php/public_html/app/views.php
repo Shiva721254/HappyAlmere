@@ -65,6 +65,7 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
             <nav aria-label="<?= e(t('nav_label')) ?>">
                 <a href="/?category=activiteiten"><?= e(t('nav_discover')) ?></a>
                 <a href="<?= e(happy_route_path('guides')) ?>"><?= e(t('nav_guides')) ?></a>
+                <a href="<?= e(happy_route_path('map')) ?>"><?= e(t('nav_map')) ?></a>
                 <a href="<?= e(happy_route_path('events')) ?>"><?= e(t('nav_events')) ?></a>
                 <a href="/?category=besparen"><?= e(t('nav_savings')) ?></a>
                 <a href="/?category=diensten"><?= e(t('nav_services')) ?></a>
@@ -97,6 +98,7 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
             </div>
             <div class="footer-links">
                 <a href="<?= e(happy_route_path('guides')) ?>"><?= e(t('nav_guides')) ?></a>
+                <a href="<?= e(happy_route_path('map')) ?>"><?= e(t('nav_map')) ?></a>
                 <a href="<?= e(happy_route_path('events')) ?>"><?= e(t('nav_events')) ?></a>
                 <a href="<?= e(happy_route_path('about')) ?>"><?= e(t('footer_about')) ?></a>
                 <a href="<?= e(happy_route_path('business')) ?>"><?= e(t('footer_business')) ?></a>
@@ -333,7 +335,7 @@ function view_home(array $items, array $districts, ?string $category, ?string $d
     return (string) ob_get_clean();
 }
 
-function view_detail(array $item, array $related, bool $isFavorite, ?string $tipStatus = null): string
+function view_detail(array $item, array $related, bool $isFavorite, ?string $tipStatus = null, string $map = ''): string
 {
     $cfg = happy_load_config();
     $portalOn = (bool) ($cfg['portal_enabled'] ?? true);
@@ -444,6 +446,7 @@ function view_detail(array $item, array $related, bool $isFavorite, ?string $tip
                     <?php endif; ?>
                 </div>
             <?php endif; ?>
+            <?= $map ?>
             <?php if ($tipStatus === 'ok'): ?>
                 <div class="alert-success" role="status"><?= e(t('tip_saved')) ?></div>
             <?php elseif ($tipStatus === 'short'): ?>
@@ -784,7 +787,7 @@ function view_privacy(): string
         <tbody>{$tableRows}</tbody>
     </table>
     <h2>Who else processes your data</h2>
-    <p><strong>STRATO AG</strong> (Germany) hosts this website, its database and e-mail on our behalf, under a data processing agreement. When you pay for a partner package online, <strong>Mollie B.V.</strong> (Amsterdam) handles the payment; Mollie receives your payment details and is itself responsible for them. STRATO stores the data in data centres in Germany. We do not sell or share personal data for marketing.</p>
+    <p><strong>STRATO AG</strong> (Germany) hosts this website, its database and e-mail on our behalf, under a data processing agreement. When you pay for a partner package online, <strong>Mollie B.V.</strong> (Amsterdam) handles the payment; Mollie receives your payment details and is itself responsible for them. STRATO stores the data in data centres in Germany. We draw the map of Almere ourselves, so looking at it sends nothing to a map provider. To place a listing on the map, our server looks up its public address at PDOK, the address service of the Dutch government. We do not sell or share personal data for marketing.</p>
     <h2>Your GDPR rights</h2>
     <p>Under the General Data Protection Regulation (GDPR / AVG), you have the right to access, rectify, erase, restrict and object to the processing of your personal data, and to receive it in a usable format. Contact <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>; we respond within one month. Under My Account you can download your data and delete your account yourself; invoices that tax law requires us to keep are then kept without a link to your account.</p>
     <p>If you are not satisfied with how we handle your data, you have the right to lodge a complaint with the Dutch Data Protection Authority, the <a href="https://autoriteitpersoonsgegevens.nl/" rel="noopener noreferrer">Autoriteit Persoonsgegevens</a>.</p>
@@ -846,7 +849,7 @@ HTML;
         <tbody>{$tableRows}</tbody>
     </table>
     <h2>Wie verwerkt je gegevens nog meer</h2>
-    <p><strong>STRATO AG</strong> (Duitsland) host deze website, de database en e-mail in onze opdracht, op basis van een verwerkersovereenkomst. Betaal je een partnerpakket online, dan verwerkt <strong>Mollie B.V.</strong> (Amsterdam) de betaling; Mollie ontvangt je betaalgegevens en is daar zelf verantwoordelijk voor. STRATO slaat de gegevens op in datacenters in Duitsland. We verkopen of delen geen persoonsgegevens voor marketing.</p>
+    <p><strong>STRATO AG</strong> (Duitsland) host deze website, de database en e-mail in onze opdracht, op basis van een verwerkersovereenkomst. Betaal je een partnerpakket online, dan verwerkt <strong>Mollie B.V.</strong> (Amsterdam) de betaling; Mollie ontvangt je betaalgegevens en is daar zelf verantwoordelijk voor. STRATO slaat de gegevens op in datacenters in Duitsland. De kaart van Almere tekenen we zelf: als je die bekijkt, gaat er niets naar een kaartaanbieder. Om een vermelding op de kaart te zetten, zoekt onze server het openbare adres ervan op bij PDOK, de adressendienst van de overheid. We verkopen of delen geen persoonsgegevens voor marketing.</p>
     <h2>Jouw rechten onder de AVG (GDPR)</h2>
     <p>Onder de Algemene Verordening Gegevensbescherming (AVG) heb je recht op inzage, rectificatie, verwijdering, beperking van en bezwaar tegen de verwerking van je persoonsgegevens, en op ontvangst van je gegevens in een bruikbaar formaat. Neem contact op via <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>; we reageren binnen een maand. Via Mijn account download je zelf je gegevens en verwijder je zelf je account; facturen die we volgens de belastingwet moeten bewaren, blijven dan bewaard zonder koppeling aan je account.</p>
     <p>Ben je niet tevreden over hoe we met je gegevens omgaan, dan heb je het recht een klacht in te dienen bij de <a href="https://autoriteitpersoonsgegevens.nl/" rel="noopener noreferrer">Autoriteit Persoonsgegevens</a>.</p>
@@ -2838,7 +2841,7 @@ function view_guide_detail(array $guide, array $items, array $districts, ?string
     return (string) ob_get_clean();
 }
 
-function view_admin_system(array $expected, ?array $applied, bool $mailEnabled, ?string $status = null, ?string $error = null): string
+function view_admin_system(array $expected, ?array $applied, bool $mailEnabled, ?string $status = null, ?string $error = null, ?array $map = null): string
 {
     $missing = $applied === null ? $expected : array_values(array_diff($expected, array_keys($applied)));
     ob_start();
@@ -2868,6 +2871,16 @@ function view_admin_system(array $expected, ?array $applied, bool $mailEnabled, 
         <?php endforeach; ?>
         </tbody>
     </table>
+    <?php if ($map !== null): ?>
+        <h2>Kaart</h2>
+        <p class="muted"><?= $map['on_map'] ?> plekken met een adres staan op de kaart; <?= $map['missing'] ?> adres(sen) moeten nog worden opgezocht.<?php if ($map['unknown'] !== []): ?> Niet gevonden, controleer het adres: <?= e(implode(', ', $map['unknown'])) ?>.<?php endif; ?></p>
+        <?php if ($map['missing'] > 0): ?>
+            <form method="post" action="/admin/systeem/kaart" class="page-actions">
+                <input type="hidden" name="_csrf" value="<?= e(happy_csrf_token()) ?>">
+                <button type="submit" class="button-secondary">Zoek adressen op (10 per keer)</button>
+            </form>
+        <?php endif; ?>
+    <?php endif; ?>
     <h2>E-mail</h2>
     <?php if ($mailEnabled): ?>
         <p class="muted">E-mail is ingesteld. Stuur een testmail naar je eigen adres om te controleren of de mailserver de gegevens accepteert.</p>
