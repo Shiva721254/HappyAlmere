@@ -45,10 +45,17 @@ foreach ($tables as $t) {
     echo "DROP TABLE IF EXISTS $q;\n" . $create[1] . ";\n\n";
 
     $count = 0;
-    $rows = $pdo->query("SELECT * FROM $q");
+    // Unbuffered: photos can make a table larger than PHP's memory limit.
+    $rows = $pdo->prepare("SELECT * FROM $q", [PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => false]);
+    $rows->execute();
     while ($row = $rows->fetch(PDO::FETCH_ASSOC)) {
         $cols = array_map(static fn(string $c): string => '`' . str_replace('`', '``', $c) . '`', array_keys($row));
-        $vals = array_map(static fn($v): string => $v === null ? 'NULL' : $pdo->quote((string) $v), array_values($row));
+        $vals = array_map(static fn($v): string => match (true) {
+            $v === null => 'NULL',
+            // Photos are bytes, not text. As hex they survive the SSH stream and every text encoding.
+            preg_match('//u', (string) $v) !== 1 => '0x' . bin2hex((string) $v),
+            default => $pdo->quote((string) $v),
+        }, array_values($row));
         echo "INSERT INTO $q (" . implode(', ', $cols) . ") VALUES (" . implode(', ', $vals) . ");\n";
         $count++;
     }

@@ -32,6 +32,11 @@ function happy_data_export(PDO $pdo, int $userId): array
         $edit['changes'] = json_decode((string) $edit['changes'], true, 8, JSON_THROW_ON_ERROR);
     }
     unset($edit);
+    $photos = $has('22_listing_photos') ? $rows('SELECT * FROM listing_photos WHERE user_id = ? ORDER BY id') : [];
+    foreach ($photos as &$photo) {
+        $photo['image'] = $photo['image'] === null ? null : 'data:image/jpeg;base64,' . base64_encode($photo['image']);
+    }
+    unset($photo);
     $invoices = $has('18_partner_invoices')
         ? $rows('SELECT i.invoice_number, i.kind, i.issued_on, i.data FROM partner_invoices i JOIN partner_orders o ON o.id = i.order_id WHERE o.user_id = ? ORDER BY i.id')
         : [];
@@ -52,6 +57,7 @@ function happy_data_export(PDO $pdo, int $userId): array
         'submitted_places' => $rows('SELECT * FROM business_submissions WHERE user_id = ? ORDER BY id'),
         'claims' => $rows('SELECT * FROM business_claims WHERE user_id = ? ORDER BY id'),
         'listing_changes' => $edits,
+        'photos' => $photos,
         'submitted_events' => $rows('SELECT * FROM local_events WHERE submitted_by_user_id = ? ORDER BY id'),
         'partner_orders' => $rows('SELECT * FROM partner_orders WHERE user_id = ? ORDER BY id'),
         'invoices' => $invoices,
