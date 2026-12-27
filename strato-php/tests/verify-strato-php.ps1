@@ -1185,14 +1185,19 @@ try {
     Invoke-PreviewSql "UPDATE discovery_entries SET street_address = 'Nergensstraat 7', postal_code = '1363 AB' WHERE slug = '$spotSlug'" | Out-Null
     Send-Form $adminJar '/admin/systeem' '/admin/systeem/kaart' @() | Out-Null
     Assert-True ((Invoke-PreviewSql "SELECT CONCAT(latitude IS NULL, '|', location_key) FROM discovery_entries WHERE slug = '$spotSlug'") -eq '1|Nergensstraat 7|1363AB') "An address that does not exist gets no point and is not looked up again"
+    Invoke-PreviewSql "UPDATE discovery_entries SET street_address = 'Markerkant 10 30', postal_code = '1316 AD' WHERE slug = '$spotSlug'" | Out-Null
+    Send-Form $adminJar '/admin/systeem' '/admin/systeem/kaart' @() | Out-Null
+    Assert-True ((Invoke-PreviewSql $spotPoint) -eq '52.380000|5.210000|Markerkant 10 30|1316AD') "A street name that ends in a number (Markerkant 10) is not read as the house number"
     Assert-True ((& $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' -X POST "$BaseUrl/admin/systeem/kaart") -in @('302', '403')) "A visitor cannot start the lookup"
     $spotsBefore = Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries"
     $usersBefore = Invoke-PreviewSql "SELECT COUNT(*) FROM users"
     $rootSecret = Get-EnvValue $EnvFile 'DB_ROOT_SECRET'
     Invoke-PreviewSql "UPDATE local_events SET times_vary = 0 WHERE slug = 'repair-cafe-de-ruimte-poort'" | Out-Null
+    Invoke-PreviewSql "UPDATE discovery_entries SET latitude = NULL, longitude = NULL WHERE slug = 'rataplan-kringloop-almere-stad'" | Out-Null
     & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb `
         sh -c 'for f in /docker-entrypoint-initdb.d/*.sql; do mariadb -uroot happyalmere < "$f" || exit 1; done'
     Assert-True ($LASTEXITCODE -eq 0) "All SQL scripts re-run cleanly on the populated database"
+    Assert-True ((Invoke-PreviewSql "SELECT latitude FROM discovery_entries WHERE slug = 'rataplan-kringloop-almere-stad'") -eq '52.385901') "Re-running SQL 20 puts RataPlan Almere Stad on the map"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '21') "schema_migrations holds exactly 21 versions after re-run"
     Assert-True ((Invoke-PreviewSql "SELECT CONCAT(times_vary, (SELECT times_vary FROM local_events WHERE slug = 'repair-cafe-de-draaikolk-stad')) FROM local_events WHERE slug = 'repair-cafe-de-ruimte-poort'") -eq '01') "Re-running SQL 19 keeps an administrator's choice about varying times"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries").Trim() -eq $spotsBefore.Trim()) "Re-run keeps every listing (no duplicates, no loss)"
