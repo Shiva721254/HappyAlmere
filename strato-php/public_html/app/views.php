@@ -746,7 +746,7 @@ function view_privacy(): string
 
     if ($isEn) {
         $rows = [
-            ['Account (e-mail address, hashed password, role, last sign-in, encrypted two-step login key of administrators)', 'Your account, favourites and business portal', 'Contract (Art. 6(1)(b) GDPR)', 'Until you delete your account'],
+            ['Account (e-mail address, hashed password, role, last sign-in, whether the address is confirmed, encrypted two-step login key of administrators)', 'Your account, favourites and business portal', 'Contract (Art. 6(1)(b) GDPR)', 'Until you delete your account'],
             ['Password reset link (only an irreversible code of the link)', 'Letting you choose a new password', 'Contract', 'Valid for 60 minutes, deleted after use or within about a day'],
             ['Favourites, business submissions, claims and listing changes', 'The features you use', 'Contract', 'Deleted together with your account'],
             ['Partner orders and invoices (company name, address, VAT number, e-mail address, amount, invoice number, Mollie payment id)', 'Partner packages and bookkeeping', 'Contract and legal obligation (Art. 6(1)(b) and (c))', '7 years (Dutch tax law); kept after account deletion'],
@@ -808,7 +808,7 @@ HTML;
     }
 
     $rows = [
-        ['Account (e-mailadres, versleuteld wachtwoord, rol, laatste inlog, versleutelde sleutel voor tweestapslogin van beheerders)', 'Je account, favorieten en ondernemersportaal', 'Overeenkomst (art. 6 lid 1 sub b AVG)', 'Tot je je account verwijdert'],
+        ['Account (e-mailadres, versleuteld wachtwoord, rol, laatste inlog, of het adres is bevestigd, versleutelde sleutel voor tweestapslogin van beheerders)', 'Je account, favorieten en ondernemersportaal', 'Overeenkomst (art. 6 lid 1 sub b AVG)', 'Tot je je account verwijdert'],
         ['Herstellink voor je wachtwoord (alleen een onomkeerbare code van de link)', 'Je een nieuw wachtwoord laten kiezen', 'Overeenkomst', '60 minuten geldig, na gebruik of binnen ongeveer een dag verwijderd'],
         ['Favorieten, aanmeldingen, claims en wijzigingen van plekken', 'De functies die je gebruikt', 'Overeenkomst', 'Samen met je account verwijderd'],
         ['Partnerbestellingen en facturen (bedrijfsnaam, adres, btw-nummer, e-mailadres, bedrag, factuurnummer, Mollie-betaalkenmerk)', 'Partnerpakketten en boekhouding', 'Overeenkomst en wettelijke plicht (art. 6 lid 1 sub b en c)', '7 jaar (fiscale bewaarplicht); blijft bewaard na verwijderen van je account'],
@@ -1092,6 +1092,40 @@ function view_forgot_password(?string $error, bool $sent, string $email): string
 </section>
     <?php
     return (string) ob_get_clean();
+}
+
+/** With a token: the confirm button. Without: explanation and a new message on request. */
+function view_confirm_email(string $email, ?string $token, ?string $status, ?string $error): string
+{
+    ob_start();
+    ?>
+<section class="wrap section">
+    <div class="auth-card">
+        <p class="eyebrow page-eyebrow"><?= e(t('login_eyebrow')) ?></p>
+        <h1><?= e(t('confirm_title')) ?></h1>
+        <?php if ($status): ?><div class="alert-success" role="status"><?= e($status) ?></div><?php endif; ?>
+        <?php if ($error): ?><div class="alert-error" role="alert"><?= e($error) ?></div><?php endif; ?>
+        <p class="muted"><?= e(t($token === null ? 'confirm_lead' : 'confirm_ask', ['email' => $email])) ?></p>
+        <form method="post" action="/account/email-bevestigen" class="stack-form">
+            <input type="hidden" name="_csrf" value="<?= e(happy_csrf_token()) ?>">
+            <?php if ($token !== null): ?><input type="hidden" name="token" value="<?= e($token) ?>"><?php endif; ?>
+            <button type="submit" class="button"><?= e(t($token === null ? 'confirm_resend' : 'confirm_btn')) ?></button>
+        </form>
+        <?php if ($token === null): ?>
+            <p class="muted"><?= e(t('confirm_wrong')) ?></p>
+            <div class="page-actions"><a class="reset-link" href="/account"><?= e(t('nav_account')) ?></a></div>
+        <?php endif; ?>
+    </div>
+</section>
+    <?php
+    return (string) ob_get_clean();
+}
+
+function view_confirm_notice(PDO $pdo, array $user): string
+{
+    return happy_must_confirm_email($pdo, $user)
+        ? '<div class="wrap section"><p class="alert-error" role="note">' . e(t('confirm_notice')) . ' <a href="/account/email-bevestigen">' . e(t('confirm_title')) . '</a></p></div>'
+        : '';
 }
 
 function view_reset_password(?string $error, string $token): string

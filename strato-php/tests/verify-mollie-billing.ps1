@@ -48,6 +48,8 @@ function Register([string]$Jar, [string]$Email) {
         --data-urlencode "passphrase=AlmereBetaal2026Test!" --data-urlencode "confirmPassphrase=AlmereBetaal2026Test!" `
         "$BaseUrl/account/register"
     if ($code -ne '302') { throw "Registration failed for $Email ($code)" }
+    # The confirmation mail itself is tested in verify-strato-php.ps1.
+    Invoke-PreviewSql "UPDATE users SET email_unconfirmed = 0 WHERE email = '$Email'" | Out-Null
 }
 function Request-Partner([string]$Jar, [string]$Slug, [string]$Tier, [int]$Months) {
     $form = (& $Curl -sS -b $Jar -c $Jar "$BaseUrl/portal/partner") -join "`n"

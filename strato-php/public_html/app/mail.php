@@ -244,6 +244,8 @@ function happy_password_reset_complete(PDO $pdo, string $token, string $newPassp
         $pdo->prepare('UPDATE users SET pass_hash = ?, failed_attempts = 0, locked_until = NULL WHERE id = ?')
             ->execute([$newHash, $user['id']]);
         $pdo->prepare('DELETE FROM password_reset_tokens WHERE user_id = ?')->execute([$user['id']]);
+        // Opening the reset link proves the same as the confirmation link: the mailbox is theirs.
+        happy_email_mark_confirmed($pdo, (int) $user['id']);
         repo_record_audit($pdo, (int) $user['id'], 'account.password_reset', 'Wachtwoord hersteld via e-maillink.');
         $pdo->commit();
     } catch (Throwable $e) {
@@ -254,6 +256,72 @@ function happy_password_reset_complete(PDO $pdo, string $token, string $newPassp
     }
     happy_mail_password_changed((string) $user['email']);
     return true;
+}
+
+// --- E-mail confirmation at sign-up ---
+
+const HAPPY_CONFIRM_HOURS = 48;
+
+/** Only when we can really send the link; otherwise new accounts work without confirmation. */
+function happy_email_confirmation_available(PDO $pdo): bool
+{
+    return happy_mail_enabled() && happy_tip_key() !== null && happy_schema_has($pdo, '21_email_confirmation');
+}
+
+/** True when this account must confirm its address before it can send something to the editors. */
+function happy_must_confirm_email(PDO $pdo, array $user): bool
+{
+    return (int) ($user['email_unconfirmed'] ?? 0) === 1 && happy_email_confirmation_available($pdo);
+}
+
+function happy_email_confirm_signature(int $userId, string $email, int $expires): string
+{
+    return hash_hmac('sha256', 'confirm-email|' . $userId . '|' . $email . '|' . $expires, (string) happy_tip_key());
+}
+
+/** Mails the link, at most once every 5 minutes per account. False when it was sent too recently. */
+function happy_email_confirm_send(PDO $pdo, int $userId, string $email): bool
+{
+    $stmt = $pdo->prepare(
+        'UPDATE users SET confirm_mail_sent_at = UTC_TIMESTAMP() WHERE id = ? AND email_unconfirmed = 1 '
+        . 'AND (confirm_mail_sent_at IS NULL OR confirm_mail_sent_at < UTC_TIMESTAMP() - INTERVAL 5 MINUTE)'
+    );
+    $stmt->execute([$userId]);
+    if ($stmt->rowCount() === 0) {
+        return false;
+    }
+    $expires = time() + HAPPY_CONFIRM_HOURS * 3600;
+    $token = $userId . '.' . $expires . '.' . happy_email_confirm_signature($userId, $email, $expires);
+    // site_url comes from the configuration, never from the Host header (see the password reset).
+    happy_mail_later($email, t('confirm_mail_subject'), t('confirm_mail_body', [
+        'link' => happy_load_config()['site_url'] . '/account/email-bevestigen?token=' . $token,
+        'hours' => (string) HAPPY_CONFIRM_HOURS,
+    ]));
+    return true;
+}
+
+/** The account a link belongs to, or null when the link is changed, expired or for an old address. */
+function happy_email_confirm_user(PDO $pdo, string $token): ?array
+{
+    if (happy_tip_key() === null || !preg_match('/^(\d{1,10})\.(\d{10})\.([a-f0-9]{64})$/', $token, $m) || (int) $m[2] < time()) {
+        return null;
+    }
+    $stmt = $pdo->prepare('SELECT id, email, email_unconfirmed FROM users WHERE id = ?');
+    $stmt->execute([(int) $m[1]]);
+    $user = $stmt->fetch();
+    return $user && hash_equals(happy_email_confirm_signature((int) $user['id'], (string) $user['email'], (int) $m[2]), $m[3]) ? $user : null;
+}
+
+function happy_email_mark_confirmed(PDO $pdo, int $userId): void
+{
+    if (!happy_schema_has($pdo, '21_email_confirmation')) {
+        return;
+    }
+    $stmt = $pdo->prepare('UPDATE users SET email_unconfirmed = 0 WHERE id = ? AND email_unconfirmed = 1');
+    $stmt->execute([$userId]);
+    if ($stmt->rowCount() > 0) {
+        repo_record_audit($pdo, $userId, 'account.email_confirmed', 'E-mailadres bevestigd.');
+    }
 }
 
 function happy_mail_password_changed(string $email): void

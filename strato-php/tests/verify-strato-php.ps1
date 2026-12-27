@@ -468,6 +468,33 @@ try {
     $nonAdminCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/moderatie"
     Assert-True ($nonAdminCode -eq '403') "Non-admin user gets 403 on /admin/moderatie"
 
+    # E-mail confirmation: a new account can look around, but sends nothing in before it is confirmed
+    Assert-True ($acctHtml -match 'Bevestig je e-mailadres om plekken') "A new account is asked to confirm its address"
+    foreach ($gated in @('/portal/aanmelden', '/portal/agenda/nieuw', '/portal/claim/kunstlinie-almere', '/portal/partner', '/portal/plek/kunstlinie-almere/bewerken')) {
+        Assert-True (((& $Curl -sS -i -b $userJar "$BaseUrl$gated") -join "`n") -match 'Location: /account/email-bevestigen\s') "Unconfirmed account cannot use $gated"
+    }
+    Assert-True ((Send-Form $userJar '/account' '/portal/aanmelden' @('title=Zonder bevestiging', 'category=diensten', 'district=Almere Poort', 'description=Lang genoeg voor een geldige omschrijving.')) -match 'Location: /account/email-bevestigen\s' -and (Invoke-PreviewSql "SELECT COUNT(*) FROM business_submissions WHERE title = 'Zonder bevestiging'") -eq '0') "Posting directly does not get around it"
+    $cfMail = Get-LastMail $testEmail
+    $cfToken = [regex]::Match($cfMail, 'http://localhost:8089/account/email-bevestigen\?token=([0-9a-f.]+)').Groups[1].Value
+    Assert-True ($cfMail -match 'Bevestig je e-mailadres' -and $cfToken) "The confirmation mail holds a link on the configured site address"
+    Assert-True ((Send-Form $userJar '/account/email-bevestigen' '/account/email-bevestigen' @()) -match 'Location: /account/email-bevestigen\s' -and (Get-MailCount $testEmail) -eq 1) "A second message within 5 minutes is not sent"
+    $cfId = Invoke-PreviewSql "SELECT id FROM users WHERE email = '$testEmail'"
+    $cfState = "SELECT email_unconfirmed FROM users WHERE id = $cfId"
+    $cfJar = Join-Path $TempDir ("ha_php_confirm_" + [guid]::NewGuid().ToString('N') + ".txt")
+    $cfParts = $cfToken.Split('.')
+    $cfPast = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 60
+    foreach ($badToken in @("$cfId.$($cfParts[1]).$('0' * 64)", "$([int]$cfId - 1).$($cfParts[1]).$($cfParts[2])", "$cfId.$([long]$cfParts[1] + 1).$($cfParts[2])", "$cfId.$cfPast.$($cfParts[2])", 'x')) {
+        Send-Form $cfJar '/account/login' '/account/email-bevestigen' @("token=$badToken") | Out-Null
+    }
+    Assert-True ((Invoke-PreviewSql $cfState) -eq '1') "Changed, foreign and expired links confirm nothing"
+    $cfPage = (& $Curl -sS -b $cfJar -c $cfJar "$BaseUrl/account/email-bevestigen?token=$cfToken") -join "`n"
+    Assert-True ($cfPage -match [regex]::Escape($testEmail) -and (Invoke-PreviewSql $cfState) -eq '1') "Only opening the link, as a mail scanner does, confirms nothing"
+    Assert-True ((& $Curl -sS -b $cfJar -o $NullDevice -w '%{http_code}' -X POST --data-urlencode "token=$cfToken" "$BaseUrl/account/email-bevestigen") -eq '400') "Confirming needs the form's own security token"
+    Assert-True ((Send-Form $cfJar "/account/email-bevestigen?token=$cfToken" '/account/email-bevestigen' @("token=$cfToken")) -match 'Location: /account/login\s' -and (Invoke-PreviewSql $cfState) -eq '0') "The button confirms the address, also in another browser"
+    Assert-True (-not (((& $Curl -sS -b $userJar "$BaseUrl/account") -join '') -match 'Bevestig je e-mailadres')) "The request disappears once confirmed"
+    Remove-Item -Force -ErrorAction SilentlyContinue $cfJar
+    Assert-True ((Invoke-PreviewSql "SELECT email_unconfirmed FROM users WHERE email = 'admin@happyalmere.local'") -eq '0') "The administrator account never has to confirm"
+
     # Submit a new Almere spot via /portal/aanmelden
     $subGet = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl/portal/aanmelden") -join "`n"
     $csrf = Extract-Csrf $subGet
@@ -1009,7 +1036,7 @@ try {
 
     # 7e. Service e-mail: decisions, password reset, transport security
     Assert-True ($claimMail -match 'Goedgekeurd: Kunstlinie' -and $claimMail -match 'Eigenaar geverifieerd!' -and $claimMail -match 'has been approved') "Claim decision is mailed to the claimant in Dutch and English, with the editor's note"
-    Assert-True ($claimMailCount -eq 5) "Submission, claim and three event decisions each sent one message"
+    Assert-True ($claimMailCount -eq 6) "Submission, claim and three event decisions each sent one message, after the confirmation mail"
 
     $rsEmail = "herstel-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + "@almere.test"
     $rsNew = "AlmereWolk2026Test!"
@@ -1031,7 +1058,9 @@ try {
     $rsCsrf = Extract-Csrf $rsForm
     Assert-True ((Submit-Reset $sessionBJar $token 'tekort' $rsCsrf) -match 'minimaal 12') "A weak new password is refused and the link stays usable"
     Invoke-PreviewSql "UPDATE users SET failed_attempts = 5, locked_until = UTC_TIMESTAMP() + INTERVAL 15 MINUTE WHERE email = '$rsEmail'" | Out-Null
+    $rsBefore = Invoke-PreviewSql "SELECT email_unconfirmed FROM users WHERE email = '$rsEmail'"
     Assert-True ((Submit-Reset $sessionBJar $token $rsNew $rsCsrf) -match 'Location: /account/login') "Reset link sets the new password (302 to login)"
+    Assert-True ($rsBefore -eq '1' -and (Invoke-PreviewSql "SELECT email_unconfirmed FROM users WHERE email = '$rsEmail'") -eq '0') "A completed reset confirms the address too"
     $oldSess = & $Curl -sS -b $sessionAJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account"
     Assert-True ($oldSess -eq '302') "Existing sessions are signed out after a reset"
     Assert-True ((Submit-Reset $sessionBJar $token 'AlmereAnders2026Test!' $rsCsrf) -match 'Location: /account/wachtwoord-vergeten') "A used reset link does not work again"
@@ -1123,7 +1152,7 @@ try {
 
     # 9. Schema version ledger and safe re-run of every SQL script (upgrade path on populated data)
     $sysHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join "`n"
-    Assert-True ($sysHtml -match 'Alle 20 databasescripts zijn toegepast') "/admin/systeem reports all 20 SQL scripts applied"
+    Assert-True ($sysHtml -match 'Alle 21 databasescripts zijn toegepast') "/admin/systeem reports all 21 SQL scripts applied"
     $sysUserCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/systeem"
     Assert-True ($sysUserCode -eq '403' -or $sysUserCode -eq '302') "Non-admin cannot open /admin/systeem"
 
@@ -1164,7 +1193,7 @@ try {
     & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb `
         sh -c 'for f in /docker-entrypoint-initdb.d/*.sql; do mariadb -uroot happyalmere < "$f" || exit 1; done'
     Assert-True ($LASTEXITCODE -eq 0) "All SQL scripts re-run cleanly on the populated database"
-    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '20') "schema_migrations holds exactly 20 versions after re-run"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '21') "schema_migrations holds exactly 21 versions after re-run"
     Assert-True ((Invoke-PreviewSql "SELECT CONCAT(times_vary, (SELECT times_vary FROM local_events WHERE slug = 'repair-cafe-de-draaikolk-stad')) FROM local_events WHERE slug = 'repair-cafe-de-ruimte-poort'") -eq '01') "Re-running SQL 19 keeps an administrator's choice about varying times"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries").Trim() -eq $spotsBefore.Trim()) "Re-run keeps every listing (no duplicates, no loss)"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM users").Trim() -eq $usersBefore.Trim()) "Re-run keeps every user account"

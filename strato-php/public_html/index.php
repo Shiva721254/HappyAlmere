@@ -79,6 +79,15 @@ function require_auth(string $returnPath): array
     return $user;
 }
 
+/** For pages that send something to the editors. Everything else works without a confirmed address. */
+function require_confirmed_email(PDO $pdo, array $user): void
+{
+    if (happy_must_confirm_email($pdo, $user)) {
+        happy_flash_set('error', t('confirm_needed'));
+        happy_redirect('/account/email-bevestigen');
+    }
+}
+
 function require_csrf_or_400(): void
 {
     if (!happy_verify_csrf()) {
@@ -848,7 +857,13 @@ try {
             $newId = (int) $pdo->lastInsertId();
 
             happy_sign_in($newId, $hash);
-            happy_flash_set('status', 'Welkom bij HappyAlmere! Je account is aangemaakt.');
+            $welcome = 'Welkom bij HappyAlmere! Je account is aangemaakt.';
+            if (happy_email_confirmation_available($pdo)) {
+                $pdo->prepare('UPDATE users SET email_unconfirmed = 1 WHERE id = ?')->execute([$newId]);
+                happy_email_confirm_send($pdo, $newId, $email);
+                $welcome .= ' We hebben je een e-mail gestuurd om je adres te bevestigen.';
+            }
+            happy_flash_set('status', $welcome);
             happy_redirect($returnUrl);
         }
     }
@@ -912,12 +927,51 @@ try {
         exit;
     }
 
+    // 8c. Confirm the e-mail address. The link opens a page with a button, because some mail scanners
+    // open every link by themselves and would otherwise confirm an address nobody looked at.
+    if ($path === '/account/email-bevestigen' && ($method === 'GET' || $method === 'POST')) {
+        require_portal_enabled($cfg);
+        if (!happy_email_confirmation_available($pdo)) {
+            send_404();
+        }
+        $rawToken = $method === 'POST' ? ($_POST['token'] ?? '') : ($_GET['token'] ?? '');
+        $token = is_string($rawToken) ? $rawToken : '';
+        if ($method === 'POST') {
+            require_csrf_or_400();
+        }
+        if ($token !== '') {
+            $owner = happy_email_confirm_user($pdo, $token);
+            if ($owner !== null && $method === 'GET') {
+                render_layout(t('confirm_title'), view_confirm_email((string) $owner['email'], $token, null, null), ['noindex' => true]);
+                exit;
+            }
+            if ($owner !== null) {
+                happy_email_mark_confirmed($pdo, (int) $owner['id']);
+                happy_flash_set('status', t('confirm_done'));
+                happy_redirect(happy_current_user() === null ? '/account/login' : '/portal');
+            }
+            happy_flash_set('error', t('confirm_expired'));
+            happy_redirect('/account/email-bevestigen');
+        }
+        $user = require_auth('/account/email-bevestigen');
+        if (!happy_must_confirm_email($pdo, $user)) {
+            happy_redirect('/account');
+        }
+        if ($method === 'POST') {
+            $sent = happy_email_confirm_send($pdo, (int) $user['id'], (string) $user['email']);
+            happy_flash_set($sent ? 'status' : 'error', t($sent ? 'confirm_sent' : 'confirm_wait'));
+            happy_redirect('/account/email-bevestigen');
+        }
+        render_layout(t('confirm_title'), view_confirm_email((string) $user['email'], null, happy_flash_get('status'), happy_flash_get('error')), ['noindex' => true]);
+        exit;
+    }
+
     // 9. R2 Accounts: Dashboard & actions
     if ($path === '/account' && $method === 'GET') {
         require_portal_enabled($cfg);
         $user = require_auth('/account');
         $favorites = repo_user_favorites($pdo, (int) $user['id']);
-        render_layout('Mijn account', view_account($user, $favorites, happy_flash_get('status'), happy_flash_get('error')), ['noindex' => true]);
+        render_layout('Mijn account', view_confirm_notice($pdo, $user) . view_account($user, $favorites, happy_flash_get('status'), happy_flash_get('error')), ['noindex' => true]);
         exit;
     }
 
@@ -1094,7 +1148,7 @@ try {
         if ($portalStatus === null && isset($_GET['betaling'])) {
             $portalStatus = 'Bedankt! Zodra Mollie je betaling bevestigt, wordt je partnerstatus automatisch actief. Dat duurt meestal minder dan een minuut.';
         }
-        render_layout(t('portal_title'), view_portal($subs, $claims, $owned, $orders, $portalStatus, repo_listing_edits($pdo, (int) $user['id']), happy_schema_has($pdo, '17_listing_edits'), repo_invoices_by_order($pdo, $orders), repo_user_events($pdo, (int) $user['id'])), ['noindex' => true]);
+        render_layout(t('portal_title'), view_confirm_notice($pdo, $user) . view_portal($subs, $claims, $owned, $orders, $portalStatus, repo_listing_edits($pdo, (int) $user['id']), happy_schema_has($pdo, '17_listing_edits'), repo_invoices_by_order($pdo, $orders), repo_user_events($pdo, (int) $user['id'])), ['noindex' => true]);
         exit;
     }
 
@@ -1130,6 +1184,7 @@ try {
     if ($path === '/portal/partner') {
         require_portal_enabled($cfg);
         $user = require_auth('/portal/partner');
+        require_confirmed_email($pdo, $user);
         $owned = repo_owner_listings_with_insights($pdo, (int) $user['id'], 30);
         $withInvoice = happy_invoices_enabled($pdo);
         $preSlug = isset($_REQUEST['slug']) ? strtolower(trim((string) $_REQUEST['slug'])) : '';
@@ -1209,6 +1264,7 @@ try {
     if ($path === '/portal/aanmelden') {
         require_portal_enabled($cfg);
         $user = require_auth('/portal/aanmelden');
+        require_confirmed_email($pdo, $user);
         $withDetails = happy_schema_has($pdo, '19_event_times_and_details');
         if ($method === 'GET') {
             render_layout('Nieuwe plek aanmelden', view_portal_submit([], null, $withDetails), ['noindex' => true]);
@@ -1281,6 +1337,7 @@ try {
         require_portal_enabled($cfg);
         $slug = strtolower($m[1]);
         $user = require_auth('/portal/plek/' . $slug . '/bewerken');
+        require_confirmed_email($pdo, $user);
         $entry = happy_schema_has($pdo, '17_listing_edits') ? repo_owned_entry($pdo, (int) $user['id'], $slug) : null;
         if ($entry === null) {
             send_404();
@@ -1324,6 +1381,7 @@ try {
         require_portal_enabled($cfg);
         $slug = strtolower($m[1]);
         $user = require_auth('/portal/claim/' . $slug);
+        require_confirmed_email($pdo, $user);
         $entry = repo_find_entry_by_slug($pdo, $slug);
         if ($entry === null) {
             send_404();
@@ -1376,6 +1434,7 @@ try {
     if ($path === '/portal/agenda/nieuw') {
         require_portal_enabled($cfg);
         $user = require_auth('/portal/agenda/nieuw');
+        require_confirmed_email($pdo, $user);
         if ($method === 'GET') {
             render_layout(t('events_submit_cta'), view_event_submit_form('/portal/agenda/nieuw', false, [], null), ['noindex' => true]);
             exit;

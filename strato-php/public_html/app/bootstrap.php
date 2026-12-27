@@ -221,7 +221,8 @@ function happy_current_user(): ?array
     }
     try {
         $totpColumn = happy_schema_has(happy_pdo(), '16_admin_two_factor') ? 'totp_secret' : 'NULL AS totp_secret';
-        $stmt = happy_pdo()->prepare('SELECT id, email, role, pass_hash, ' . $totpColumn . ' FROM users WHERE id = ? LIMIT 1');
+        $confirmColumn = happy_schema_has(happy_pdo(), '21_email_confirmation') ? 'email_unconfirmed' : '0 AS email_unconfirmed';
+        $stmt = happy_pdo()->prepare('SELECT id, email, role, pass_hash, ' . $totpColumn . ', ' . $confirmColumn . ' FROM users WHERE id = ? LIMIT 1');
         $stmt->execute([$_SESSION['uid']]);
         $row = $stmt->fetch();
     } catch (Throwable $e) {
@@ -241,6 +242,7 @@ function happy_current_user(): ?array
         'email' => (string) $row['email'],
         'role' => (string) $row['role'],
         'totp_secret' => $row['totp_secret'],
+        'email_unconfirmed' => (int) $row['email_unconfirmed'],
     ];
     return $cache;
 }

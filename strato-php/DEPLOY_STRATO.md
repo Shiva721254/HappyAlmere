@@ -109,6 +109,11 @@ Run `strato-php/sql/19_event_times_and_details.sql` in phpMyAdmin after the file
 Upload the folder `assets/map/` (65 SVG files) and the changed files, then run `strato-php/sql/20_map_locations.sql` in phpMyAdmin (safe to re-run). Until the script has run, `/kaart` opens without markers.
 Then open `/admin/systeem`, section "Kaart". If addresses still have to be looked up, choose "Zoek adressen op"; this also shows whether the server can reach PDOK (`api.pdok.nl`). Correct the addresses listed under "Niet gevonden" in `/admin/plekken`; the marker appears by itself after saving.
 
+## Step 5j — E-mail confirmation at sign-up (27 December 2026)
+Needs working e-mail (step 5d) and `app_secret`. Upload the files, then run `strato-php/sql/21_email_confirmation.sql` in phpMyAdmin (safe to re-run). It switches the feature on for accounts created from then on; existing accounts are not affected.
+Check: create an account with an address of your own, open the link and press the button.
+To let someone in whose mail does not arrive: `UPDATE users SET email_unconfirmed = 0 WHERE email = '...';`
+
 ## Step 5b — Optional: Online Partner Payments via Mollie (R4)
 1. In STRATO phpMyAdmin, run `strato-php/sql/12_mollie_partner_payments.sql` (safe to re-run).
 2. In the Mollie dashboard (my.mollie.com), enable iDEAL and copy the **test** API key (`test_...`).
