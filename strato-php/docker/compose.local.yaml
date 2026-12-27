@@ -7,7 +7,7 @@ services:
       dockerfile: docker/Dockerfile
     ports:
       - "127.0.0.1:8089:80"
-    environment:
+    environment: &web-environment
       HAPPY_SITE_URL: "http://localhost:8089"
       HAPPY_DB_HOST: "mariadb"
       HAPPY_DB_PORT: "3306"
@@ -78,6 +78,22 @@ services:
       timeout: 5s
       retries: 20
     restart: unless-stopped
+    networks:
+      - phpnet
+
+  # Stand-in for the SSH shell of STRATO: `php` is php-cgi 8.5 there and prints notices to stdout.
+  # Only the backup test runs it, with "docker compose run".
+  strato-shell:
+    profiles: ["strato-shell"]
+    build:
+      context: ..
+      dockerfile_inline: |
+        FROM php:8.5-cli
+        RUN docker-php-ext-install pdo_mysql
+    entrypoint: ["php-cgi", "-d", "display_errors=1"]
+    environment: *web-environment
+    volumes:
+      - ../public_html/app:/app:ro
     networks:
       - phpnet
 

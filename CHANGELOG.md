@@ -1,5 +1,10 @@
 # Governance and integration chronology — 19 November 2026
 
+## Backup on PHP 8.5 (27 December 2026)
+
+- The dumper that came with the photos used a constant that PHP 8.5 deprecates. The shell of STRATO runs 8.5, and there the notice could end up between the SQL lines, which makes the backup impossible to restore. The dumper no longer triggers it, and sends any other PHP message to stderr.
+- The backup and restore test now runs the dumper the way STRATO does: on PHP 8.5 as CGI, read from standard input.
+
 ## Photos of a listing (27 December 2026)
 
 - A verified owner can add up to 3 photos (JPG, PNG or WebP, up to 10 MB) to a listing. Visitors see a photo only after an administrator approved it.

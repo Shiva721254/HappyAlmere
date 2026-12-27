@@ -18,11 +18,16 @@ if (PHP_SAPI !== 'cli' && isset($_SERVER['REQUEST_METHOD'])) {
     exit;
 }
 
+// STRATO's shell PHP may print notices to stdout. Between the SQL lines they make a backup unrestorable.
+ini_set('display_errors', 'stderr');
+
 $bootstrapPath = $argv[1] ?? '__REMOTE_BOOTSTRAP__';
 require $bootstrapPath;
 
 $pdo = happy_pdo();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+// PHP 8.5 deprecates the old name of this constant; the new one exists since PHP 8.4.
+$bufferedQuery = class_exists('Pdo\Mysql') ? Pdo\Mysql::ATTR_USE_BUFFERED_QUERY : PDO::MYSQL_ATTR_USE_BUFFERED_QUERY;
 
 // Every base table, so new tables (for example schema_migrations) are never forgotten.
 $tables = [];
@@ -46,7 +51,7 @@ foreach ($tables as $t) {
 
     $count = 0;
     // Unbuffered: photos can make a table larger than PHP's memory limit.
-    $rows = $pdo->prepare("SELECT * FROM $q", [PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => false]);
+    $rows = $pdo->prepare("SELECT * FROM $q", [$bufferedQuery => false]);
     $rows->execute();
     while ($row = $rows->fetch(PDO::FETCH_ASSOC)) {
         $cols = array_map(static fn(string $c): string => '`' . str_replace('`', '``', $c) . '`', array_keys($row));
