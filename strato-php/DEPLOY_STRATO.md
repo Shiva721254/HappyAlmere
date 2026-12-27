@@ -122,6 +122,9 @@ To let someone in whose mail does not arrive: `UPDATE users SET email_unconfirme
 
 New photos wait in `/admin/moderatie`. An approved photo can be taken off the site there as well, for example when someone in the picture objects.
 
+## Step 5l — Listing corrections (27 December 2026)
+Upload `app/schema.php`, then run `strato-php/sql/23_listing_corrections.sql` in phpMyAdmin (after 22, safe to re-run). It changes a value only while the old one is still there.
+
 ## Step 5b — Optional: Online Partner Payments via Mollie (R4)
 1. In STRATO phpMyAdmin, run `strato-php/sql/12_mollie_partner_payments.sql` (safe to re-run).
 2. In the Mollie dashboard (my.mollie.com), enable iDEAL and copy the **test** API key (`test_...`).
