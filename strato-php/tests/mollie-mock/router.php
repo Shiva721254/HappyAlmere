@@ -7,7 +7,7 @@ declare(strict_types=1);
  *
  *   POST /v2/payments                     create payment (status "open"), returns 201
  *   GET  /v2/payments/{id}                read payment
- *   POST /_test/payments/{id}             test control: set status, amount value and/or 'http' (answer reads with that error)
+ *   POST /_test/payments/{id}             test control: set status, amount value, amountRefunded, amountChargedBack and/or 'http' (answer reads with that error)
  *   GET  /checkout/{id}                   stand-in for Mollie's hosted checkout page
  */
 
@@ -70,6 +70,11 @@ if (preg_match('#^/_test/payments/(tr_[A-Za-z0-9]+)$#', $path, $m) && $method ==
     }
     if (!empty($_POST['value'])) {
         $payments[$m[1]]['amount']['value'] = (string) $_POST['value'];
+    }
+    foreach (['amountRefunded', 'amountChargedBack'] as $field) {
+        if (!empty($_POST[$field])) {
+            $payments[$m[1]][$field] = ['currency' => 'EUR', 'value' => (string) $_POST[$field]];
+        }
     }
     if (isset($_POST['http'])) {
         $payments[$m[1]]['_http'] = (int) $_POST['http'];

@@ -52,6 +52,8 @@ function Register([string]$Jar, [string]$Email) {
     Invoke-PreviewSql "UPDATE users SET email_unconfirmed = 0 WHERE email = '$Email'" | Out-Null
 }
 function Request-Partner([string]$Jar, [string]$Slug, [string]$Tier, [int]$Months) {
+    # These checks place more orders than the limit of 6 in 10 minutes allows.
+    Invoke-PreviewSql "DELETE FROM portal_rate_limits" | Out-Null
     $form = (& $Curl -sS -b $Jar -c $Jar "$BaseUrl/portal/partner") -join "`n"
     return (& $Curl -sS -i -b $Jar -c $Jar -X POST `
         --data-urlencode "_csrf=$(Extract-Csrf $form)" --data-urlencode "entrySlug=$Slug" `
@@ -60,6 +62,14 @@ function Request-Partner([string]$Jar, [string]$Slug, [string]$Tier, [int]$Month
         --data-urlencode "billingCity=1361 AA Almere" `
         "$BaseUrl/portal/partner") -join "`n"
 }
+function Start-Order([string]$Tier, [int]$Months) {
+    $answer = Request-Partner $ownerJar $slug $Tier $Months
+    return ([regex]::Match($answer, '(?im)^Refresh: 0; url=\S+/checkout/(tr_[a-f0-9]+)')).Groups[1].Value
+}
+function Get-Alerts([string]$PaymentId) {
+    return Invoke-PreviewSql "SELECT GROUP_CONCAT(summary) FROM portal_audit_events WHERE action = 'partner.payment_alert' AND summary LIKE '%$PaymentId%'"
+}
+function Get-Package { return Invoke-PreviewSql "SELECT CONCAT_WS('|', partner_tier, partner_until) FROM discovery_entries WHERE slug = '$slug'" }
 function Send-Webhook([string]$PaymentId) {
     return & $Curl -sS -o $NullDevice -w '%{http_code}' -X POST --data-urlencode "id=$PaymentId" "$BaseUrl/webhooks/mollie"
 }
@@ -70,10 +80,11 @@ function Open-Payment([string]$Jar, [string]$OrderId) {
     $portal = (& $Curl -sS -b $Jar -c $Jar "$BaseUrl/portal") -join "`n"
     return (& $Curl -sS -i -b $Jar -c $Jar -X POST --data-urlencode "_csrf=$(Extract-Csrf $portal)" "$BaseUrl/portal/partner/$OrderId/betalen") -join "`n"
 }
-function Set-MockPayment([string]$PaymentId, [string]$Status = '', [string]$Value = '', [int]$Http = -1) {
+function Set-MockPayment([string]$PaymentId, [string]$Status = '', [string]$Value = '', [int]$Http = -1, [string]$Refunded = '') {
     $args2 = @('-sS', '-o', $NullDevice, '-X', 'POST')
     if ($Status) { $args2 += @('--data-urlencode', "status=$Status") }
     if ($Value) { $args2 += @('--data-urlencode', "value=$Value") }
+    if ($Refunded) { $args2 += @('--data-urlencode', "amountRefunded=$Refunded") }
     if ($Http -ge 0) { $args2 += @('--data-urlencode', "http=$Http") }
     & $Curl @args2 "$MockUrl/_test/payments/$PaymentId" | Out-Null
 }
@@ -117,6 +128,8 @@ try {
     Assert-True ((Send-Webhook $paymentId) -eq '200') "Webhook for a tampered amount answers 200"
     Assert-True ((Invoke-PreviewSql "SELECT status FROM partner_orders WHERE id = $orderId") -eq 'requested') "Paid payment with the wrong amount does not activate the order"
 
+    Assert-True ((Get-Alerts $paymentId) -match 'klopt niet met de bestelling') "Administrators are told about a payment that does not match"
+
     # 4. The correct paid payment activates the package
     Set-MockPayment $paymentId -Value '240.79'
     Assert-True ((Send-Webhook $paymentId) -eq '200') "Webhook for the correct paid payment answers 200"
@@ -132,6 +145,33 @@ try {
     $invId = Invoke-PreviewSql "SELECT id FROM partner_invoices WHERE order_id = $orderId"
     $invPdf = (& $Curl -sS -b $ownerJar "$BaseUrl/portal/factuur/$invId.pdf") -join "`n"
     Assert-True ($invPdf -match 'TESTFACTUUR' -and $invPdf -match 'Betaald op \d{2}-\d{2}-\d{4}') "Invoice PDF is marked as a test and shows the payment date"
+
+    # 4b. A renewal adds to the time already paid for; another package is refused while this one runs
+    $until1 = Invoke-PreviewSql "SELECT activated_until FROM partner_orders WHERE id = $orderId"
+    $renewal = Start-Order 'featured' 3
+    Assert-True ((Invoke-PreviewSql "SELECT partner_tagline IS NULL FROM discovery_entries WHERE slug = '$slug'") -eq '1') "The listing has no slogan yet"
+    Set-MockPayment $renewal -Status 'paid'
+    Send-Webhook $renewal | Out-Null
+    $until2 = Invoke-PreviewSql "SELECT activated_until FROM partner_orders WHERE provider_payment_id = '$renewal'"
+    Assert-True ($until2 -eq (Invoke-PreviewSql "SELECT DATE('$until1') + INTERVAL 3 MONTH") -and (Get-Package) -eq "featured|$until2") "A renewal of 3 months starts when the running year ends"
+    $renewalInvoice = Invoke-PreviewSql "SELECT i.id FROM partner_invoices i JOIN partner_orders o ON o.id = i.order_id WHERE o.provider_payment_id = '$renewal'"
+    Assert-True (((& $Curl -sS -b $ownerJar "$BaseUrl/portal/factuur/$renewalInvoice.pdf") -join "`n") -match 'Verlenging met 3 maanden, t/m') "The invoice calls it a renewal"
+    Assert-True ((Request-Partner $ownerJar $slug 'supporter' 3) -match 'Kies hetzelfde pakket om te verlengen') "A cheaper package cannot replace a running one by accident"
+    $form = (& $Curl -sS -b $ownerJar -c $ownerJar "$BaseUrl/portal/partner") -join "`n"
+    & $Curl -sS -b $ownerJar -c $ownerJar -o $NullDevice --data-urlencode "_csrf=$(Extract-Csrf $form)" -d "entrySlug=$slug&tier=featured&billingMonths=3&billingName=Test&billingStreet=Weg 1&billingCity=Almere&taglineNl=Ongekeurde tekst" "$BaseUrl/portal/partner"
+    Assert-True ((Invoke-PreviewSql "SELECT partner_tagline IS NULL FROM discovery_entries WHERE slug = '$slug'") -eq '1' -and (Invoke-PreviewSql "SELECT COUNT(*) FROM partner_orders WHERE notes LIKE '%Ongekeurde tekst%'") -eq '1') "An unpaid request does not put new text on an active listing"
+
+    # 4c. Money that goes back, or that comes in while the package cannot start, is reported once
+    Set-MockPayment $renewal -Refunded '68.97'
+    Send-Webhook $renewal | Out-Null
+    Send-Webhook $renewal | Out-Null
+    Assert-True ((Get-Alerts $renewal) -match 'teruggegeven aan de klant' -and -not ((Get-Alerts $renewal) -match 'teruggegeven.*teruggegeven')) "A refund made in Mollie is reported once"
+    $lost = Start-Order 'featured' 3
+    Invoke-PreviewSql "UPDATE discovery_entries SET owner_verified_at = NULL WHERE slug = '$slug'" | Out-Null
+    Set-MockPayment $lost -Status 'paid'
+    $back = (& $Curl -sS -b $ownerJar -c $ownerJar "$BaseUrl/portal?betaling=$(Invoke-PreviewSql "SELECT invoice_reference FROM partner_orders WHERE provider_payment_id = '$lost'")") -join "`n"
+    Assert-True ($back -match 'kon niet vanzelf starten' -and (Get-Alerts $lost) -match 'geen geverifieerde eigenaar meer') "A payment without a package is reported, to the customer too"
+    Invoke-PreviewSql "UPDATE discovery_entries SET owner_verified_at = UTC_TIMESTAMP(), partner_tier = 'free', partner_until = NULL WHERE slug = '$slug'" | Out-Null
 
     # 5. Unknown and malformed payment ids
     Assert-True ((Send-Webhook 'tr_unknown123456') -eq '200') "Unknown payment id is ignored (200)"
@@ -197,6 +237,7 @@ try {
     Set-MockPayment $pay3 -Status 'paid'
     Assert-True ((Send-Webhook $pay3) -eq '200') "Webhook for a cancelled order answers 200"
     Assert-True ((Invoke-PreviewSql "SELECT status FROM partner_orders WHERE id = $order2") -eq 'cancelled') "Cancelled order stays cancelled after a paid webhook"
+    Assert-True ((Get-Alerts $pay3) -match 'nadat de bestelling was geannuleerd') "A payment for a cancelled order is reported"
 
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM partner_invoices WHERE order_id = $order2") -eq '0') "Order that was never paid has no invoice"
 

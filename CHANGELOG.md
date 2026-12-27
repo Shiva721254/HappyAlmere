@@ -1,5 +1,12 @@
 # Governance and integration chronology — 19 November 2026
 
+## Paid packages: nothing gets lost (27 December 2026)
+
+- A renewal now starts when the running period ends. It used to start on the day of payment, so an owner who renewed early lost the remaining time. While a package runs, only the same package can be ordered.
+- Cancelling one order keeps the package of another paid order for the same listing. A cancelled order can no longer be activated.
+- Administrators get an e-mail and a notice on `/admin/partners` when money needs a decision: paid but not activated, paid after cancelling, wrong amount, refunded or charged back. Before, this was only in the server log or nowhere.
+- New slogan and button texts in a request no longer appear at once on a listing with a running package. They are in the notes of the order.
+
 ## Online payment: checkout and duplicate payments (27 December 2026)
 
 - Fixed: in Chrome, Edge and Safari the order form and "Nu betalen" did not open Mollie. Those browsers apply `form-action 'self'` of the security policy to the redirect after a form as well. The site now shows a short page that moves on to Mollie, with a button for when that does not happen. The security policy is unchanged.

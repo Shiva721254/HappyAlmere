@@ -25,7 +25,7 @@ const sql = (query) => execFileSync('docker', ['compose', '--env-file', envFile,
     await page.fill('[name=confirmPassphrase]', 'AlmereBetaal2026Test!');
     await page.click('main form button[type=submit]');
     await page.waitForURL('**/account');
-    sql(`UPDATE users SET email_unconfirmed = 0 WHERE email = '${email}';
+    sql(`DELETE FROM portal_rate_limits; UPDATE users SET email_unconfirmed = 0 WHERE email = '${email}';
       UPDATE discovery_entries SET owner_user_id = (SELECT id FROM users WHERE email = '${email}'), owner_verified_at = UTC_TIMESTAMP(), partner_tier = 'free', partner_until = NULL WHERE slug = 'almeerderstrand'`);
 
     const checkout = /^http:\/\/127\.0\.0\.1:8090\/checkout\/tr_/;

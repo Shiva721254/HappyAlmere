@@ -204,6 +204,7 @@ function happy_mollie_return_message(PDO $pdo, int $userId, string $reference): 
     return match (true) {
         $order['status'] === 'paid' => 'Bedankt! Je betaling is ontvangen en je partnerpakket is actief t/m ' . $order['activated_until'] . '.',
         $order['status'] === 'cancelled' => null,
+        $result === 'mismatch', $result === 'needs_attention' => 'Je betaling is ontvangen, maar je pakket kon niet vanzelf starten. We hebben een melding gekregen en kijken ernaar.',
         $result === 'failed' => 'De betaling is niet gelukt of afgebroken. Er is niets betaald. Met "Nu betalen" kun je het opnieuw proberen.',
         default => 'We hebben nog geen bevestiging van je betaling. Heb je betaald, dan wordt je partnerpakket vanzelf actief zodra Mollie dat doorgeeft. Heb je de betaling afgebroken, kies dan "Nu betalen" om het opnieuw te proberen.',
     };
@@ -219,19 +220,23 @@ function happy_mollie_handle_webhook(PDO $pdo, string $paymentId): string
     if ($order === null) {
         return 'ignored';
     }
-    if (($order['status'] ?? '') !== 'requested') {
-        // Already paid (Mollie repeats webhooks) or cancelled by an admin: never (re)activate here.
-        if (($order['status'] ?? '') === 'cancelled') {
-            error_log('[happyalmere] Mollie webhook for cancelled partner order ' . (int) $order['id'] . '; check for a refund');
-        }
-        return 'not_open';
-    }
     $res = happy_mollie_request('GET', '/payments/' . rawurlencode($paymentId));
     if ($res === null || $res['status'] !== 200 || $res['body'] === null) {
         // Non-200 makes Mollie retry the webhook later.
         throw new RuntimeException('Mollie payment lookup failed for ' . $paymentId);
     }
     $p = $res['body'];
+    if (($order['status'] ?? '') !== 'requested') {
+        // Already paid (Mollie repeats webhooks) or cancelled by an admin: never (re)activate here.
+        $cents = static fn(string $field): int => (int) round((float) ($p[$field]['value'] ?? 0) * 100);
+        $returned = $cents('amountRefunded') + $cents('amountChargedBack');
+        if ($order['status'] === 'paid' && $returned > 0) {
+            happy_partner_payment_alert($pdo, $order, $paymentId, 'Mollie heeft (een deel van) het geld teruggegeven aan de klant, maar het pakket is nog actief. Annuleer de bestelling als het pakket moet stoppen.');
+        } elseif ($order['status'] === 'cancelled' && $order['paid_at'] === null && ($p['status'] ?? '') === 'paid' && $returned < $cents('amount')) {
+            happy_partner_payment_alert($pdo, $order, $paymentId, 'De klant heeft betaald nadat de bestelling was geannuleerd. Betaal het bedrag terug in Mollie.');
+        }
+        return 'not_open';
+    }
     if (($p['status'] ?? '') !== 'paid') {
         return in_array($p['status'] ?? '', ['expired', 'canceled', 'failed'], true) ? 'failed' : 'not_paid';
     }
@@ -243,10 +248,42 @@ function happy_mollie_handle_webhook(PDO $pdo, string $paymentId): string
         && (int) ($p['metadata']['order_id'] ?? 0) === (int) $order['id'];
     if (!$matches) {
         error_log('[happyalmere] Mollie payment ' . $paymentId . ' does not match order ' . (int) $order['id'] . '; not activated');
+        happy_partner_payment_alert($pdo, $order, $paymentId, 'Het betaalde bedrag of het ordernummer klopt niet met de bestelling. Het pakket is niet geactiveerd. Controleer de betaling in Mollie.');
         return 'mismatch';
     }
     if (repo_admin_activate_partner_order($pdo, (int) $order['id'], null, $paymentId)) {
         happy_issue_invoice_safely($pdo, (int) $order['id'], 'invoice');
+        return 'activated';
+    }
+    // Not activated: another webhook was first, or the money is in but the package cannot start.
+    $order = repo_find_partner_order_by_payment_id($pdo, $paymentId) ?? $order;
+    if ($order['status'] !== 'paid') {
+        happy_partner_payment_alert($pdo, $order, $paymentId, 'De klant heeft betaald, maar het pakket is niet geactiveerd: ' . (repo_partner_activation_problem($pdo, $order) ?? 'onbekende oorzaak.') . ' Activeer het na controle zelf of betaal het bedrag terug in Mollie.');
+        return 'needs_attention';
     }
     return 'activated';
+}
+
+/**
+ * Tells the administrators, once per payment and reason, about money that needs a decision: by
+ * e-mail and on /admin/partners. The audit log keeps it.
+ */
+function happy_partner_payment_alert(PDO $pdo, array $order, string $paymentId, string $what): void
+{
+    $summary = mb_substr($order['invoice_reference'] . ' (' . $paymentId . '): ' . $what, 0, 300, 'UTF-8');
+    $stmt = $pdo->prepare("SELECT 1 FROM portal_audit_events WHERE action = 'partner.payment_alert' AND summary = ? LIMIT 1");
+    $stmt->execute([$summary]);
+    if ($stmt->fetchColumn()) {
+        return;
+    }
+    repo_record_audit($pdo, null, 'partner.payment_alert', $summary);
+    foreach ($pdo->query("SELECT email FROM users WHERE role = 'admin'")->fetchAll(PDO::FETCH_COLUMN) as $email) {
+        happy_mail_later((string) $email, 'Betaling vraagt aandacht: ' . $order['invoice_reference'], "Hallo,\n\n" . $summary . "\n\n" . happy_load_config()['site_url'] . "/admin/partners\n\nHappyAlmere\n");
+    }
+}
+
+/** Alerts of the last 30 days, newest first. */
+function repo_partner_payment_alerts(PDO $pdo): array
+{
+    return $pdo->query("SELECT summary, created_at FROM portal_audit_events WHERE action = 'partner.payment_alert' AND created_at > (NOW() - INTERVAL 30 DAY) ORDER BY id DESC LIMIT 20")->fetchAll();
 }
