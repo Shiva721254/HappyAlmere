@@ -32,6 +32,7 @@ function happy_expected_schema_versions(): array
         '18_partner_invoices',
         '19_event_times_and_details',
         '20_map_locations',
+        '21_email_confirmation',
     ];
 }
 

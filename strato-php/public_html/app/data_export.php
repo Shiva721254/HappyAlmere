@@ -22,6 +22,7 @@ function happy_data_export(PDO $pdo, int $userId): array
         'SELECT email, role, created_at, failed_attempts, locked_until'
         . ($has('14_privacy_retention') ? ', last_login_at' : '')
         . ($has('16_admin_two_factor') ? ', totp_secret IS NOT NULL AS two_step_login' : '')
+        . ($has('21_email_confirmation') ? ', email_unconfirmed, confirm_mail_sent_at' : '')
         . ' FROM users WHERE id = ?'
     )[0];
 

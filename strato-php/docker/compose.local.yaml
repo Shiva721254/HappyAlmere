@@ -69,6 +69,7 @@ services:
       - ../sql/18_partner_invoices.sql:/docker-entrypoint-initdb.d/18_partner_invoices.sql:ro
       - ../sql/19_event_times_and_details.sql:/docker-entrypoint-initdb.d/19_event_times_and_details.sql:ro
       - ../sql/20_map_locations.sql:/docker-entrypoint-initdb.d/20_map_locations.sql:ro
+      - ../sql/21_email_confirmation.sql:/docker-entrypoint-initdb.d/21_email_confirmation.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "healthcheck.sh --connect --innodb_initialized"]
       interval: 5s

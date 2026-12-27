@@ -1,5 +1,13 @@
 # Governance and integration chronology — 19 November 2026
 
+## E-mail confirmation at sign-up (27 December 2026)
+
+- A new account gets an e-mail with a link (valid for 48 hours) to confirm the address. Until then it can sign in, save favourites and manage the account, but not send in listings, claims, changes, events or partner orders.
+- Existing accounts, administrators included, count as confirmed and notice nothing.
+- The link opens a page with a button, so mail scanners that open links cannot confirm an address. The link is signed with `app_secret`; nothing extra is stored.
+- A new link can be requested every 5 minutes. A completed password reset confirms the address too.
+- Without working e-mail settings nobody has to confirm. New SQL `21_email_confirmation.sql`.
+
 ## Map of Almere (27 December 2026)
 
 - New page `/kaart` (`/map` in English) with every listing that has an address, filters for category and district, zooming to street level, and a full text list below the map.
