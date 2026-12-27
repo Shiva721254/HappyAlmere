@@ -1280,9 +1280,16 @@ try {
     # to STRATO, restore into an empty database, and prove every table came back identical.
     $dumpFile = Join-Path $TempDir "happy-backup-$PID.sql"
     $rootSecretForRestore = Get-EnvValue $EnvFile 'DB_ROOT_SECRET'
-    & docker compose --env-file $EnvFile -f $ComposeFile cp (Join-Path $RepoRoot (Join-Path 'strato-php' (Join-Path 'tools' 'dump-database.php'))) web:/tmp/dump-database.php | Out-Null
-    $dumpLines = & docker compose --env-file $EnvFile -f $ComposeFile exec -T web php /tmp/dump-database.php /var/www/html/app/bootstrap.php
-    Assert-True ($LASTEXITCODE -eq 0) "Backup dumper runs inside the PHP container (exit 0)"
+    & docker compose --env-file $EnvFile -f $ComposeFile build strato-shell 2>&1 | Out-Null
+    Assert-True ($LASTEXITCODE -eq 0) "The PHP 8.5 stand-in for the STRATO shell builds"
+    # Same route as Backup-StratoDb.ps1: the dumper goes to php-cgi over stdin, and the HTTP headers before the dump are dropped.
+    $dumper = [System.IO.File]::ReadAllText((Join-Path $RepoRoot (Join-Path 'strato-php' (Join-Path 'tools' 'dump-database.php'))))
+    $dumpLines = @($dumper.Replace("'__REMOTE_BOOTSTRAP__'", "'/app/bootstrap.php'") | & docker compose --env-file $EnvFile -f $ComposeFile run --rm -T strato-shell)
+    Assert-True ($LASTEXITCODE -eq 0) "Backup dumper runs on PHP 8.5, as in the STRATO shell (exit 0)"
+    $dumpStart = [array]::FindIndex([string[]]$dumpLines, [Predicate[string]] { $args[0] -match '^-- HappyAlmere database backup' })
+    Assert-True ($dumpStart -ge 0) "Backup starts with the dump header"
+    $dumpLines = $dumpLines[$dumpStart..($dumpLines.Count - 1)]
+    Assert-True (@($dumpLines | Where-Object { $_ -match '^(<br />|<b>)' }).Count -eq 0) "No PHP notice ends up between the SQL lines of the backup"
     [System.IO.File]::WriteAllText($dumpFile, (($dumpLines -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
     $liveTables = @((Invoke-PreviewSql "SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'") -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { ($_ -split "`t")[0] } | Sort-Object)
     $markerMatch = [regex]::Match(@($dumpLines)[-1], '^-- HappyAlmere backup complete: (\d+) tables, (\d+) rows$')
