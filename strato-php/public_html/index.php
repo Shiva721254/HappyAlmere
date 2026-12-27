@@ -89,6 +89,23 @@ function require_confirmed_email(PDO $pdo, array $user): void
     }
 }
 
+/** Asks a signed-in user for the password again, with the same limits as the login page. */
+function require_account_password(PDO $pdo, int $userId, string $password, string $wrongMessage): void
+{
+    $stmt = $pdo->prepare('SELECT pass_hash, locked_until FROM users WHERE id = ?');
+    $stmt->execute([$userId]);
+    $row = $stmt->fetch();
+    if (!happy_rate_limit_allow($pdo, 'auth_login', 15, 300) || happy_login_locked($row['locked_until'])) {
+        happy_flash_set('error', t('account_export_wait'));
+        happy_redirect('/account');
+    }
+    if (!password_verify($password, (string) $row['pass_hash'])) {
+        happy_count_failed_login($pdo, $userId);
+        happy_flash_set('error', $wrongMessage);
+        happy_redirect('/account');
+    }
+}
+
 function require_csrf_or_400(): void
 {
     if (!happy_verify_csrf()) {
@@ -1024,13 +1041,7 @@ try {
         $new = (string) ($_POST['newPassphrase'] ?? '');
         $cnf = (string) ($_POST['confirmPassphrase'] ?? '');
 
-        $stmt = $pdo->prepare('SELECT pass_hash FROM users WHERE id = ? LIMIT 1');
-        $stmt->execute([$user['id']]);
-        $hash = (string) $stmt->fetchColumn();
-        if (!password_verify($cur, $hash)) {
-            happy_flash_set('error', 'Je huidige wachtwoord klopt niet.');
-            happy_redirect('/account');
-        }
+        require_account_password($pdo, (int) $user['id'], $cur, 'Je huidige wachtwoord klopt niet.');
         if ($new !== $cnf) {
             happy_flash_set('error', 'De nieuwe wachtwoorden komen niet overeen.');
             happy_redirect('/account');
@@ -1118,18 +1129,7 @@ try {
         require_portal_enabled($cfg);
         $user = require_auth('/account');
         require_csrf_or_400();
-        $stmt = $pdo->prepare('SELECT pass_hash, locked_until FROM users WHERE id = ?');
-        $stmt->execute([$user['id']]);
-        $row = $stmt->fetch();
-        if (!happy_rate_limit_allow($pdo, 'auth_login', 15, 300) || happy_login_locked($row['locked_until'])) {
-            happy_flash_set('error', t('account_export_wait'));
-            happy_redirect('/account');
-        }
-        if (!password_verify((string) ($_POST['exportPassphrase'] ?? ''), (string) $row['pass_hash'])) {
-            happy_count_failed_login($pdo, (int) $user['id']);
-            happy_flash_set('error', t('account_export_wrong'));
-            happy_redirect('/account');
-        }
+        require_account_password($pdo, (int) $user['id'], (string) ($_POST['exportPassphrase'] ?? ''), t('account_export_wrong'));
         happy_send_data_export($pdo, (int) $user['id']);
     }
 
@@ -1139,13 +1139,7 @@ try {
         require_csrf_or_400();
         $confirmPass = (string) ($_POST['confirmPassphrase'] ?? '');
 
-        $stmt = $pdo->prepare('SELECT pass_hash FROM users WHERE id = ? LIMIT 1');
-        $stmt->execute([$user['id']]);
-        $hash = (string) $stmt->fetchColumn();
-        if (!password_verify($confirmPass, $hash)) {
-            happy_flash_set('error', 'Bevestig met je juiste wachtwoord om je account te verwijderen.');
-            happy_redirect('/account');
-        }
+        require_account_password($pdo, (int) $user['id'], $confirmPass, 'Bevestig met je juiste wachtwoord om je account te verwijderen.');
 
         repo_record_audit($pdo, null, 'account.deleted', 'Gebruiker heeft eigen account verwijderd (AVG/GDPR).');
         $pdo->prepare('UPDATE discovery_entries SET owner_user_id = NULL, owner_verified_at = NULL WHERE owner_user_id = ?')->execute([$user['id']]);

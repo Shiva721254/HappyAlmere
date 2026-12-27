@@ -180,6 +180,7 @@ $privNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/privacy") -join "`n"
 Assert-True ($privNl -match 'Verwerkingsverantwoordelijke' -and $privNl -match 'Autoriteit Persoonsgegevens') "NL privacy page names the controller and the right to complain to the AP"
 Assert-True ($privNl -match 'STRATO AG' -and $privNl -match 'Mollie B\.V\.' -and $privNl -match '7 jaar') "NL privacy page lists processors and retention periods"
 $privEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/privacy") -join "`n"
+Assert-True ($privNl -match 'Btw-identificatienummer NL000000000B00' -and $privEn -match 'VAT ID NL000000000B00') "Privacy page shows the VAT ID"
 Assert-True ($privEn -match 'Dutch Data Protection Authority' -and $privEn -match 'Legal basis') "EN privacy page has legal bases and the complaint right"
 
 # 3. R1 Public routes, 34 spots, SVG icons, 3-way filters, detail official link, SEO canonical/Microdata, www 301, 404, robots, sitemap
@@ -1028,6 +1029,18 @@ try {
     $exTables = Invoke-PreviewSql "SELECT GROUP_CONCAT(DISTINCT TABLE_NAME ORDER BY TABLE_NAME) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'happyalmere' AND COLUMN_NAME LIKE '%user_id'"
     # password_reset_tokens and user_recovery_codes only hold hashes of security keys.
     Assert-True ($exTables -eq 'business_claims,business_submissions,discovery_entries,listing_edits,listing_photos,local_events,partner_orders,password_reset_tokens,portal_audit_events,user_favorites,user_recovery_codes') "Every table linked to a user is covered by the download"
+
+    # 5i. Guessing the password inside an open session: the same lock as on the login page
+    $guessJar = Join-Path $TempDir ("ha_guess_" + [guid]::NewGuid().ToString('N') + ".txt")
+    $guessEmail = "raden-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + "@almere.test"
+    Invoke-PreviewSql "DELETE FROM portal_rate_limits WHERE bucket_key <> '~housekeeping'" | Out-Null
+    New-PortalSession $guessJar $guessEmail 'AlmereRaden2026Test!' -Register
+    foreach ($i in 1..3) { Send-Form $guessJar '/account' '/account/verwijderen' @("confirmPassphrase=Verkeerd$i") | Out-Null }
+    foreach ($i in 1..2) { Send-Form $guessJar '/account' '/account/wachtwoord' @("currentPassphrase=Verkeerd$i", 'newPassphrase=AlmereNieuw2026Test!', 'confirmPassphrase=AlmereNieuw2026Test!') | Out-Null }
+    Send-Form $guessJar '/account' '/account/verwijderen' @('confirmPassphrase=AlmereRaden2026Test!') | Out-Null
+    Assert-True ((Invoke-PreviewSql "SELECT locked_until > UTC_TIMESTAMP() FROM users WHERE email = '$guessEmail'") -eq '1') "Five wrong passwords on /account lock the account, and then the right one cannot delete it either"
+    Invoke-PreviewSql "DELETE FROM users WHERE email = '$guessEmail'; DELETE FROM portal_rate_limits WHERE bucket_key <> '~housekeeping'" | Out-Null
+    Remove-Item -Force $guessJar
 
     # 6. AVG/GDPR Self-Service Account Deletion (also cleanly unlinks owner_user_id without deleting public spot)
     $acctForDel = (& $Curl -sS -b $userJar -c $userJar "$BaseUrl/account") -join "`n"

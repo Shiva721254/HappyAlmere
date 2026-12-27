@@ -1,5 +1,11 @@
 # Governance and integration chronology — 19 November 2026
 
+## Account password checks and company details (27 December 2026)
+
+- Changing the password and deleting the account now count wrong passwords like the login page does: after five the account is locked for 15 minutes. "Download my data" already did.
+- The privacy page shows the VAT ID (`company_vat_id`) with the other company details. Dutch law requires it on a site that sells something.
+- `/ondernemers` and `/business` no longer say that there is no paid placement at all: search results cannot be bought, but a partner can have a labelled highlight on a district page.
+
 ## Backup on PHP 8.5 (27 December 2026)
 
 - The dumper that came with the photos used a constant that PHP 8.5 deprecates. The shell of STRATO runs 8.5, and there the notice could end up between the SQL lines, which makes the backup impossible to restore. The dumper no longer triggers it, and sends any other PHP message to stderr.

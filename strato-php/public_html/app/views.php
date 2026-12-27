@@ -613,7 +613,7 @@ function view_business(): string
     <div class="info-grid">
         <article class="info-card">
             <h2>Fair local discovery</h2>
-            <p>Visitors browse by category, district, and keyword. Listings appear on relevance without paid bidding or intrusive ads.</p>
+            <p>Visitors browse by category, district, and keyword. Search results appear on relevance; nobody can pay for a higher place in them. A paid highlight on a district page is always labelled as a partner.</p>
         </article>
         <article class="info-card">
             <h2>Free updates or removal</h2>
@@ -671,7 +671,7 @@ HTML;
     <div class="info-grid">
         <article class="info-card">
             <h2>Eerlijke vindbaarheid</h2>
-            <p>Bezoekers zoeken op categorie, stadsdeel en trefwoord. Resultaten worden op relevantie getoond, zonder betaalde voorrang of verborgen advertenties.</p>
+            <p>Bezoekers zoeken op categorie, stadsdeel en trefwoord. Zoekresultaten worden op relevantie getoond; niemand kan daarin een hogere plek kopen. Een betaalde uitgelichte plek op een stadsdeelpagina is altijd herkenbaar als partner.</p>
         </article>
         <article class="info-card">
             <h2>Gratis aanpassen of verwijderen</h2>
@@ -740,6 +740,10 @@ function view_privacy(): string
     $kvk = trim((string) ($cfg['controller_kvk'] ?? ''));
     if ($kvk !== '') {
         $controller .= '<br>' . ($isEn ? 'Chamber of Commerce (KvK) no. ' : 'KvK-nummer ') . e($kvk);
+    }
+    $vatId = trim((string) ($cfg['company_vat_id'] ?? ''));
+    if ($vatId !== '') {
+        $controller .= '<br>' . ($isEn ? 'VAT ID ' : 'Btw-identificatienummer ') . e($vatId);
     }
     $auditMonths = max(1, (int) ($cfg['audit_retention_months'] ?? 12));
     $tipMonths = max(1, (int) ($cfg['tip_retention_months'] ?? 12));
