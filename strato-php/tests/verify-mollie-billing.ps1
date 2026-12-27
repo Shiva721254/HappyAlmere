@@ -63,16 +63,25 @@ function Request-Partner([string]$Jar, [string]$Slug, [string]$Tier, [int]$Month
 function Send-Webhook([string]$PaymentId) {
     return & $Curl -sS -o $NullDevice -w '%{http_code}' -X POST --data-urlencode "id=$PaymentId" "$BaseUrl/webhooks/mollie"
 }
-function Set-MockPayment([string]$PaymentId, [string]$Status = '', [string]$Value = '') {
+function Get-Reference([string]$OrderId) {
+    return Invoke-PreviewSql "SELECT invoice_reference FROM partner_orders WHERE id = $OrderId"
+}
+function Open-Payment([string]$Jar, [string]$OrderId) {
+    $portal = (& $Curl -sS -b $Jar -c $Jar "$BaseUrl/portal") -join "`n"
+    return (& $Curl -sS -i -b $Jar -c $Jar -X POST --data-urlencode "_csrf=$(Extract-Csrf $portal)" "$BaseUrl/portal/partner/$OrderId/betalen") -join "`n"
+}
+function Set-MockPayment([string]$PaymentId, [string]$Status = '', [string]$Value = '', [int]$Http = -1) {
     $args2 = @('-sS', '-o', $NullDevice, '-X', 'POST')
     if ($Status) { $args2 += @('--data-urlencode', "status=$Status") }
     if ($Value) { $args2 += @('--data-urlencode', "value=$Value") }
+    if ($Http -ge 0) { $args2 += @('--data-urlencode', "http=$Http") }
     & $Curl @args2 "$MockUrl/_test/payments/$PaymentId" | Out-Null
 }
 
 Write-Host "=== Verifying R4 Mollie partner billing at $BaseUrl (test double $MockUrl) ===" -ForegroundColor Cyan
 $ownerJar = Join-Path $TempDir ("ha_mollie_owner_" + [guid]::NewGuid().ToString('N') + ".txt")
 $otherJar = Join-Path $TempDir ("ha_mollie_other_" + [guid]::NewGuid().ToString('N') + ".txt")
+$phoneJar = Join-Path $TempDir ("ha_mollie_phone_" + [guid]::NewGuid().ToString('N') + ".txt")
 $slug = 'almeerderstrand'
 
 try {
@@ -85,9 +94,9 @@ try {
     $partnerForm = (& $Curl -sS -b $ownerJar -c $ownerJar "$BaseUrl/portal/partner") -join "`n"
     Assert-True ($partnerForm -match 'incl\. 21% btw') "Partner form explains online payment incl. 21% VAT"
     $reqRaw = Request-Partner $ownerJar $slug 'featured' 12
-    $loc = [regex]::Match($reqRaw, '(?im)^Location:\s*(\S+)')
-    Assert-True ($reqRaw -match 'HTTP/1\.[01] 303') "Partner request answers 303 See Other"
-    Assert-True ($loc.Success -and $loc.Groups[1].Value -match '^http://127\.0\.0\.1:8090/checkout/tr_[a-f0-9]+$') "Owner is sent to the Mollie checkout"
+    $loc = [regex]::Match($reqRaw, '(?im)^Refresh: 0; url=(\S+)')
+    Assert-True ($reqRaw -match 'HTTP/1\.[01] 200' -and -not ($reqRaw -match '(?im)^Location:')) "Partner request answers with a page, not a redirect that form-action blocks"
+    Assert-True ($reqRaw.Contains("href=`"$($loc.Groups[1].Value)`"") -and $loc.Groups[1].Value -match '^http://127\.0\.0\.1:8090/checkout/tr_[a-f0-9]+$') "Owner is sent to the Mollie checkout"
     $paymentId = ($loc.Groups[1].Value -split '/')[-1]
     $orderRow = Invoke-PreviewSql "SELECT CONCAT_WS('|', id, status, provider, amount_cents, amount_gross_cents) FROM partner_orders WHERE provider_payment_id = '$paymentId'"
     $orderParts = $orderRow -split '\|'
@@ -130,18 +139,53 @@ try {
 
     # 6. 'Nu betalen' resumes the open payment; other users cannot use someone else's order
     $req2 = Request-Partner $ownerJar $slug 'supporter' 3
-    $pay2 = ([regex]::Match($req2, '(?im)^Location:\s*\S+/checkout/(tr_[a-f0-9]+)')).Groups[1].Value
+    $pay2 = ([regex]::Match($req2, '(?im)^Refresh: 0; url=\S+/checkout/(tr_[a-f0-9]+)')).Groups[1].Value
     Assert-True ($pay2 -ne '') "Second order also starts a Mollie payment"
     $order2 = Invoke-PreviewSql "SELECT id FROM partner_orders WHERE provider_payment_id = '$pay2'"
     $portal = (& $Curl -sS -b $ownerJar -c $ownerJar "$BaseUrl/portal") -join "`n"
     Assert-True ($portal -match "action=`"/portal/partner/$order2/betalen`"") "Portal offers 'Nu betalen' for the open order"
     $resume = (& $Curl -sS -i -b $ownerJar -c $ownerJar -X POST --data-urlencode "_csrf=$(Extract-Csrf $portal)" "$BaseUrl/portal/partner/$order2/betalen") -join "`n"
-    Assert-True ($resume -match "(?im)^Location:\s*http://127\.0\.0\.1:8090/checkout/$pay2") "'Nu betalen' returns to the same open checkout"
+    Assert-True ($resume -match "(?im)^Refresh: 0; url=http://127\.0\.0\.1:8090/checkout/$pay2") "'Nu betalen' returns to the same open checkout"
+    # When Mollie gives no clear answer, no second payment may start: the first could still be paid.
+    foreach ($errorCode in @(500, 429, 401)) {
+        Set-MockPayment $pay2 -Http $errorCode
+        Open-Payment $ownerJar $order2 | Out-Null
+        Assert-True ((Invoke-PreviewSql "SELECT provider_payment_id FROM partner_orders WHERE id = $order2") -eq $pay2) "No second payment while Mollie answers $errorCode"
+    }
+    Set-MockPayment $pay2 -Http 0
+    $back = (& $Curl -sS -b $ownerJar -c $ownerJar "$BaseUrl/portal?betaling=$(Get-Reference $order2)") -join "`n"
+    Assert-True ($back -match 'nog geen bevestiging') "Coming back without paying does not say thank you"
     Set-MockPayment $pay2 -Status 'expired'
+    $back = (& $Curl -sS -b $ownerJar -c $ownerJar "$BaseUrl/portal?betaling=$(Get-Reference $order2)") -join "`n"
+    Assert-True ($back -match 'niet gelukt of afgebroken') "Coming back from a failed payment says so"
     $portal = (& $Curl -sS -b $ownerJar -c $ownerJar "$BaseUrl/portal") -join "`n"
     $resume2 = (& $Curl -sS -i -b $ownerJar -c $ownerJar -X POST --data-urlencode "_csrf=$(Extract-Csrf $portal)" "$BaseUrl/portal/partner/$order2/betalen") -join "`n"
-    $pay3 = ([regex]::Match($resume2, '(?im)^Location:\s*\S+/checkout/(tr_[a-f0-9]+)')).Groups[1].Value
+    $pay3 = ([regex]::Match($resume2, '(?im)^Refresh: 0; url=\S+/checkout/(tr_[a-f0-9]+)')).Groups[1].Value
     Assert-True ($pay3 -ne '' -and $pay3 -ne $pay2) "Expired payment is replaced by a new one"
+
+    # Two clicks at the same moment after an expired payment lead to one new payment
+    Set-MockPayment $pay3 -Status 'expired'
+    $before = Invoke-PreviewSql "SELECT COUNT(*) FROM portal_audit_events WHERE action = 'partner.payment_created'"
+    # From two devices: PHP already handles requests of one session one after the other.
+    $login = (& $Curl -sS -c $phoneJar "$BaseUrl/account/login") -join "`n"
+    & $Curl -sS -b $phoneJar -c $phoneJar -o $NullDevice --data-urlencode "_csrf=$(Extract-Csrf $login)" --data-urlencode "email=$ownerEmail" --data-urlencode "passphrase=AlmereBetaal2026Test!" "$BaseUrl/account/login"
+    $click = foreach ($jar in @($ownerJar, $phoneJar)) {
+        $csrf = Extract-Csrf ((& $Curl -sS -b $jar -c $jar "$BaseUrl/portal") -join "`n")
+        , @('-sS', '-b', $jar, '-o', $NullDevice, '--data-urlencode', "_csrf=$csrf", "$BaseUrl/portal/partner/$order2/betalen")
+    }
+    $first = $click[0]; $second = $click[1]
+    & $Curl --parallel --parallel-immediate @first --next @second
+    Assert-True ([int](Invoke-PreviewSql "SELECT COUNT(*) FROM portal_audit_events WHERE action = 'partner.payment_created'") -eq [int]$before + 1) "Paying from two devices at once starts one payment"
+    $pay3 = Invoke-PreviewSql "SELECT provider_payment_id FROM partner_orders WHERE id = $order2"
+
+    # Coming back after paying activates the package, also when the webhook has not arrived yet
+    $req5 = Request-Partner $ownerJar $slug 'supporter' 3
+    $pay5 = ([regex]::Match($req5, '(?im)^Refresh: 0; url=\S+/checkout/(tr_[a-f0-9]+)')).Groups[1].Value
+    Set-MockPayment $pay5 -Status 'paid'
+    $order5 = Invoke-PreviewSql "SELECT id FROM partner_orders WHERE provider_payment_id = '$pay5'"
+    $back = (& $Curl -sS -b $ownerJar -c $ownerJar "$BaseUrl/portal?betaling=$(Get-Reference $order5)") -join "`n"
+    Assert-True ($back -match 'betaling is ontvangen' -and (Invoke-PreviewSql "SELECT CONCAT(status, (SELECT COUNT(*) FROM partner_invoices i WHERE i.order_id = o.id)) FROM partner_orders o WHERE id = $order5") -eq 'paid1') "Coming back after paying activates the package and makes the invoice"
+    Assert-True ((Send-Webhook $pay5) -eq '200' -and (Invoke-PreviewSql "SELECT COUNT(*) FROM partner_invoices WHERE order_id = $order5") -eq '1') "The webhook that follows changes nothing"
 
     Register $otherJar ("ander-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + "@almere.test")
     $otherPortal = (& $Curl -sS -b $otherJar -c $otherJar "$BaseUrl/portal/partner") -join "`n"
@@ -159,7 +203,7 @@ try {
     # 7b. Without sql/18 a paid order still activates, only without an invoice
     Invoke-PreviewSql "DELETE FROM schema_migrations WHERE version = '18_partner_invoices'" | Out-Null
     $req4 = Request-Partner $ownerJar $slug 'supporter' 3
-    $pay4 = ([regex]::Match($req4, '(?im)^Location:\s*\S+/checkout/(tr_[a-f0-9]+)')).Groups[1].Value
+    $pay4 = ([regex]::Match($req4, '(?im)^Refresh: 0; url=\S+/checkout/(tr_[a-f0-9]+)')).Groups[1].Value
     Set-MockPayment $pay4 -Status 'paid'
     Assert-True ((Send-Webhook $pay4) -eq '200' -and (Invoke-PreviewSql "SELECT CONCAT(status, (SELECT COUNT(*) FROM partner_invoices i WHERE i.order_id = o.id)) FROM partner_orders o WHERE provider_payment_id = '$pay4'") -eq 'paid0') "Without sql/18 payment works as before, without an invoice"
     Invoke-PreviewSql "INSERT INTO schema_migrations (version) VALUES ('18_partner_invoices')" | Out-Null
@@ -170,7 +214,7 @@ try {
     Assert-True (-not ($formNo12 -match 'incl\. 21% btw')) "Online payment is switched off while sql/12 is not recorded"
     Invoke-PreviewSql "INSERT INTO schema_migrations (version) VALUES ('12_mollie_partner_payments')" | Out-Null
 } finally {
-    Remove-Item -Force -ErrorAction SilentlyContinue $ownerJar, $otherJar
+    Remove-Item -Force -ErrorAction SilentlyContinue $ownerJar, $otherJar, $phoneJar
 }
 
 Write-Host ""

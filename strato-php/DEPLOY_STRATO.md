@@ -129,7 +129,7 @@ Upload `app/schema.php`, then run `strato-php/sql/23_listing_corrections.sql` in
 1. In STRATO phpMyAdmin, run `strato-php/sql/12_mollie_partner_payments.sql` (safe to re-run).
 2. In the Mollie dashboard (my.mollie.com), enable iDEAL and copy the **test** API key (`test_...`).
 3. Add to `config.local.php`: `'mollie_api_key' => 'test_...'` and, if needed, `'vat_rate_percent' => 21`.
-4. As a verified owner, request a partner package on `https://happyalmere.nl/portal/partner`, finish the Mollie test checkout with status "paid", and check that `/portal` shows "Betaald & actief" and the listing shows the partner badge. Mollie must reach `https://happyalmere.nl/webhooks/mollie` (public HTTPS).
+4. In a normal browser (Chrome, Edge or Safari), as a verified owner, request a partner package on `https://happyalmere.nl/portal/partner`, finish the Mollie test checkout with status "paid", and check that `/portal` shows "Betaald & actief" and the listing shows the partner badge. Mollie must reach `https://happyalmere.nl/webhooks/mollie` (public HTTPS).
 5. Only then replace the key with the **live** key (`live_...`). Without any key, orders stay manual invoices.
 
 ## Step 6 — Open to Google Search (1-Line Flip)

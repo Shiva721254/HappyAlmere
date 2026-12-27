@@ -2648,6 +2648,15 @@ function view_portal_partner(array $ownedListings, array $input, ?string $error,
     return (string) ob_get_clean();
 }
 
+/** Shown for a moment before the browser moves on to Mollie; the link works when it does not. */
+function view_checkout_handoff(string $url): string
+{
+    return '<section class="wrap section"><div class="auth-card"><h1>Je gaat naar Mollie</h1>'
+        . '<p class="muted">Mollie handelt je betaling af. Gebeurt er niets? Gebruik dan de knop.</p>'
+        . '<div class="page-actions"><a class="button" href="' . e($url) . '" rel="noreferrer">Verder naar de betaling</a>'
+        . '<a class="reset-link" href="/portal">Terug naar het portaal</a></div></div></section>';
+}
+
 /** Download links for the invoice and credit note of one order. */
 function view_invoice_links(array $invoices, string $base): string
 {

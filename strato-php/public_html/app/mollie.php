@@ -37,7 +37,9 @@ function happy_mollie_enabled(): bool
 }
 
 /**
- * Sends the browser to Mollie's hosted checkout. Only Mollie's own https hosts are allowed
+ * Sends the browser to Mollie's hosted checkout, through a page of our own. A direct redirect does
+ * not work: Chrome, Edge and Safari apply "form-action 'self'" of our security policy to the
+ * redirect after a form as well, and then silently stay on the form. Only Mollie's own https hosts are allowed
  * (plus one explicitly configured test host), so this can never become an open redirect.
  */
 function happy_redirect_to_checkout(string $url): never
@@ -52,7 +54,8 @@ function happy_redirect_to_checkout(string $url): never
         happy_flash_set('status', 'De online betaling kon niet worden gestart. Probeer het later opnieuw.');
         happy_redirect('/portal');
     }
-    header('Location: ' . $url, true, 303);
+    header('Refresh: 0; url=' . $url);
+    render_layout('Naar de betaling', view_checkout_handoff($url), ['noindex' => true]);
     exit;
 }
 
@@ -104,6 +107,7 @@ function happy_mollie_request(string $method, string $path, ?array $body = null)
 /**
  * Creates a Mollie payment for a partner order and stores its id. Returns the checkout URL,
  * or null when Mollie is off or the call failed (the order then stays a manual invoice).
+ * Call happy_mollie_checkout_url() instead: it guards against a second payment for the same order.
  */
 function happy_mollie_start_partner_payment(PDO $pdo, array $order): ?string
 {
@@ -130,27 +134,79 @@ function happy_mollie_start_partner_payment(PDO $pdo, array $order): ?string
 }
 
 /**
- * Returns the checkout URL of the order's open Mollie payment, creating a new payment when the
- * previous one is missing, expired, cancelled or failed. Null when nothing can be paid now.
+ * The checkout URL for an open order: that of its running Mollie payment, or of a new one when there
+ * is none or the previous one has ended. Null when nothing can be paid now.
+ *
+ * An order must never have two payments that can both be paid, because only the last one is linked
+ * to it. So a new payment starts only when Mollie says that the previous one has ended; when the
+ * answer is unclear (an error, no answer) the owner has to try again later. The lock keeps two
+ * clicks at the same moment from both creating one.
  */
-function happy_mollie_resume_partner_payment(PDO $pdo, array $order): ?string
+function happy_mollie_checkout_url(PDO $pdo, int $orderId): ?string
 {
-    if (!happy_mollie_enabled() || ($order['status'] ?? '') !== 'requested') {
+    if (!happy_mollie_enabled()) {
         return null;
     }
-    $existing = (string) ($order['provider_payment_id'] ?? '');
-    if ($existing !== '') {
-        $res = happy_mollie_request('GET', '/payments/' . rawurlencode($existing));
-        $status = (string) ($res['body']['status'] ?? '');
-        $checkout = (string) ($res['body']['_links']['checkout']['href'] ?? '');
-        if ($status === 'open' && $checkout !== '') {
-            return $checkout;
-        }
-        if (in_array($status, ['paid', 'pending', 'authorized'], true) || $res === null) {
-            return null; // already paid or being processed: never start a second charge
-        }
+    $lock = 'happy-pay-' . substr(hash('sha256', (string) happy_load_config()['db_name']), 0, 12) . '-' . $orderId;
+    $stmt = $pdo->prepare('SELECT GET_LOCK(?, 20)');
+    $stmt->execute([$lock]);
+    if ((int) $stmt->fetchColumn() !== 1) {
+        return null;
     }
-    return happy_mollie_start_partner_payment($pdo, $order);
+    try {
+        $stmt = $pdo->prepare("SELECT * FROM partner_orders WHERE id = ? AND status = 'requested'");
+        $stmt->execute([$orderId]);
+        $order = $stmt->fetch();
+        if (!$order) {
+            return null;
+        }
+        $existing = (string) ($order['provider_payment_id'] ?? '');
+        if ($existing !== '') {
+            $res = happy_mollie_request('GET', '/payments/' . rawurlencode($existing));
+            $status = $res !== null && $res['status'] === 200 ? (string) ($res['body']['status'] ?? '') : '';
+            $checkout = (string) ($res['body']['_links']['checkout']['href'] ?? '');
+            if ($status === 'open' && $checkout !== '') {
+                return $checkout;
+            }
+            // 404: made with another key, for example the test key before the switch to live.
+            if (!in_array($status, ['expired', 'canceled', 'failed'], true) && ($res['status'] ?? 0) !== 404) {
+                return null;
+            }
+        }
+        return happy_mollie_start_partner_payment($pdo, $order);
+    } finally {
+        $pdo->prepare('SELECT RELEASE_LOCK(?)')->execute([$lock]);
+    }
+}
+
+/**
+ * What to tell an owner who comes back from the checkout. Asks Mollie itself, so the package is
+ * active at once and also when the webhook is late. Null when the order is not theirs.
+ */
+function happy_mollie_return_message(PDO $pdo, int $userId, string $reference): ?string
+{
+    $find = $pdo->prepare('SELECT status, provider_payment_id, activated_until FROM partner_orders WHERE invoice_reference = ? AND user_id = ?');
+    $find->execute([$reference, $userId]);
+    $order = $find->fetch();
+    if (!$order) {
+        return null;
+    }
+    $result = '';
+    if ($order['status'] === 'requested' && !empty($order['provider_payment_id']) && happy_mollie_enabled()) {
+        try {
+            $result = happy_mollie_handle_webhook($pdo, (string) $order['provider_payment_id']);
+        } catch (Throwable $e) {
+            error_log('[happyalmere] payment check on return: ' . $e->getMessage());
+        }
+        $find->execute([$reference, $userId]);
+        $order = $find->fetch();
+    }
+    return match (true) {
+        $order['status'] === 'paid' => 'Bedankt! Je betaling is ontvangen en je partnerpakket is actief t/m ' . $order['activated_until'] . '.',
+        $order['status'] === 'cancelled' => null,
+        $result === 'failed' => 'De betaling is niet gelukt of afgebroken. Er is niets betaald. Met "Nu betalen" kun je het opnieuw proberen.',
+        default => 'We hebben nog geen bevestiging van je betaling. Heb je betaald, dan wordt je partnerpakket vanzelf actief zodra Mollie dat doorgeeft. Heb je de betaling afgebroken, kies dan "Nu betalen" om het opnieuw te proberen.',
+    };
 }
 
 /**
@@ -177,7 +233,7 @@ function happy_mollie_handle_webhook(PDO $pdo, string $paymentId): string
     }
     $p = $res['body'];
     if (($p['status'] ?? '') !== 'paid') {
-        return 'not_paid';
+        return in_array($p['status'] ?? '', ['expired', 'canceled', 'failed'], true) ? 'failed' : 'not_paid';
     }
     $expectedGross = (int) ($order['amount_gross_cents'] ?? 0);
     $matches = ($p['id'] ?? '') === $paymentId

@@ -1158,14 +1158,14 @@ try {
     if ($path === '/portal' && $method === 'GET') {
         require_portal_enabled($cfg);
         $user = require_auth('/portal');
+        // Before the lists are read: this can activate a package that has just been paid.
+        $paymentMessage = is_string($_GET['betaling'] ?? null) ? happy_mollie_return_message($pdo, (int) $user['id'], $_GET['betaling']) : null;
         $subs = repo_user_submissions($pdo, (int) $user['id']);
         $claims = repo_user_claims($pdo, (int) $user['id']);
         $owned = repo_owner_listings_with_insights($pdo, (int) $user['id'], 30);
         $orders = repo_user_partner_orders($pdo, (int) $user['id']);
-        $portalStatus = happy_flash_get('status');
-        if ($portalStatus === null && isset($_GET['betaling'])) {
-            $portalStatus = 'Bedankt! Zodra Mollie je betaling bevestigt, wordt je partnerstatus automatisch actief. Dat duurt meestal minder dan een minuut.';
-        }
+        $flash = happy_flash_get('status');
+        $portalStatus = $paymentMessage ?? $flash;
         render_layout(t('portal_title'), view_confirm_notice($pdo, $user) . view_portal($subs, $claims, $owned, $orders, $portalStatus, repo_listing_edits($pdo, (int) $user['id']), happy_schema_has($pdo, '17_listing_edits'), repo_invoices_by_order($pdo, $orders), repo_user_events($pdo, (int) $user['id']), happy_photos_available($pdo)), ['noindex' => true]);
         exit;
     }
@@ -1190,7 +1190,7 @@ try {
         if ($order === null) {
             send_404();
         }
-        $checkout = happy_mollie_resume_partner_payment($pdo, $order);
+        $checkout = happy_mollie_checkout_url($pdo, (int) $order['id']);
         if ($checkout !== null) {
             happy_redirect_to_checkout($checkout);
         }
@@ -1261,7 +1261,7 @@ try {
             }
             $eur = number_format($created['amount_cents'] / 100, 2, ',', '.');
             if (happy_mollie_enabled()) {
-                $checkout = happy_mollie_start_partner_payment($pdo, $created);
+                $checkout = happy_mollie_checkout_url($pdo, (int) $created['id']);
                 if ($checkout !== null) {
                     happy_redirect_to_checkout($checkout);
                 }
