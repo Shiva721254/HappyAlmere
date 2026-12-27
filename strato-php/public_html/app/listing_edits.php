@@ -62,6 +62,17 @@ function happy_listing_posted_values(array $post): array
     return $values;
 }
 
+/** Shared by the first submission and the owner's editor. */
+function happy_location_error(string $streetAddress, string $postalCode, string $openingHoursNote): ?string
+{
+    return match (true) {
+        mb_strlen($streetAddress, 'UTF-8') > 160 => 'Het adres mag maximaal 160 tekens zijn.',
+        $postalCode !== '' && !preg_match('/^[1-9]\d{3} ?[A-Z]{2}$/', $postalCode) => 'Vul een geldige postcode in, bijvoorbeeld 1315 TA.',
+        mb_strlen($openingHoursNote, 'UTF-8') > 220 => 'De openingstijden mogen maximaal 220 tekens zijn.',
+        default => null,
+    };
+}
+
 function happy_listing_values_error(array $v): ?string
 {
     $length = static fn(string $s): int => mb_strlen($s, 'UTF-8');
@@ -71,10 +82,8 @@ function happy_listing_values_error(array $v): ?string
         $length($v['titleEn']) > 180 => 'De Engelse naam mag maximaal 180 tekens zijn.',
         $length($v['descriptionEn']) > 800 => 'De Engelse beschrijving mag maximaal 800 tekens zijn.',
         $v['officialDomain'] !== '' && !happy_is_valid_public_domain($v['officialDomain']) => 'Vul alleen een geldige domeinnaam in, bijvoorbeeld almere.nl.',
-        $length($v['streetAddress']) > 160 => 'Het adres mag maximaal 160 tekens zijn.',
-        $v['postalCode'] !== '' && !preg_match('/^[1-9]\d{3} ?[A-Z]{2}$/', $v['postalCode']) => 'Vul een geldige postcode in, bijvoorbeeld 1315 TA.',
-        $length($v['openingHoursNote']) > 220 || $length($v['openingHoursNoteEn']) > 220 => 'De openingstijden mogen maximaal 220 tekens zijn.',
-        default => null,
+        $length($v['openingHoursNoteEn']) > 220 => 'De openingstijden mogen maximaal 220 tekens zijn.',
+        default => happy_location_error($v['streetAddress'], $v['postalCode'], $v['openingHoursNote']),
     };
 }
 

@@ -284,10 +284,15 @@ function repo_record_audit(PDO $pdo, ?int $actorUserId, string $action, string $
         ->execute([$actorUserId, substr($action, 0, 60), substr($summary, 0, 300)]);
 }
 
+function happy_submission_extra_columns(PDO $pdo): string
+{
+    return happy_schema_has($pdo, '19_event_times_and_details') ? ', street_address, postal_code, opening_hours_note' : '';
+}
+
 function repo_user_submissions(PDO $pdo, int $userId): array
 {
     $stmt = $pdo->prepare(
-        'SELECT id, title, category, district, description, official_domain, contact_note, status, moderator_note, published_slug, created_at '
+        'SELECT id, title, category, district, description, official_domain, contact_note, status, moderator_note, published_slug, created_at' . happy_submission_extra_columns($pdo) . ' '
         . 'FROM business_submissions WHERE user_id = ? ORDER BY created_at DESC LIMIT 50'
     );
     $stmt->execute([$userId]);
@@ -312,7 +317,8 @@ function repo_create_submission(
     string $district,
     string $description,
     ?string $officialDomain,
-    ?string $contactNote
+    ?string $contactNote,
+    array $details = []
 ): int {
     $stmt = $pdo->prepare(
         'INSERT INTO business_submissions (user_id, title, category, district, description, official_domain, contact_note, status) '
@@ -320,6 +326,10 @@ function repo_create_submission(
     );
     $stmt->execute([$userId, $title, $category, $district, $description, $officialDomain, $contactNote]);
     $id = (int) $pdo->lastInsertId();
+    if ($details !== []) {
+        $pdo->prepare('UPDATE business_submissions SET street_address = ?, postal_code = ?, opening_hours_note = ? WHERE id = ?')
+            ->execute([$details['streetAddress'] ?: null, $details['postalCode'] ?: null, $details['openingHoursNote'] ?: null, $id]);
+    }
     repo_record_audit($pdo, $userId, 'submission.created', 'Nieuwe plek aangemeld: ' . $title . ' (' . $district . ')');
     return $id;
 }
@@ -361,7 +371,7 @@ function repo_withdraw_claim(PDO $pdo, int $id, int $userId): bool
 function repo_pending_submissions(PDO $pdo): array
 {
     $stmt = $pdo->query(
-        'SELECT id, user_id, title, category, district, description, official_domain, contact_note, created_at '
+        'SELECT id, user_id, title, category, district, description, official_domain, contact_note, created_at' . happy_submission_extra_columns($pdo) . ' '
         . "FROM business_submissions WHERE status = 'pending' ORDER BY created_at ASC LIMIT 100"
     );
     return $stmt->fetchAll();
@@ -416,9 +426,9 @@ function repo_approve_submission(PDO $pdo, int $id, int $adminUserId, ?string $n
         }
 
         $pdo->prepare(
-            'INSERT INTO discovery_entries (slug, category, title, description, district, is_published, owner_user_id, owner_verified_at) '
-            . 'VALUES (?, ?, ?, ?, ?, 1, ?, UTC_TIMESTAMP())'
-        )->execute([$slug, $sub['category'], $sub['title'], $desc, $sub['district'], (int) $sub['user_id']]);
+            'INSERT INTO discovery_entries (slug, category, title, description, district, is_published, owner_user_id, owner_verified_at, street_address, postal_code, opening_hours_note) '
+            . 'VALUES (?, ?, ?, ?, ?, 1, ?, UTC_TIMESTAMP(), ?, ?, ?)'
+        )->execute([$slug, $sub['category'], $sub['title'], $desc, $sub['district'], (int) $sub['user_id'], $sub['street_address'] ?? null, $sub['postal_code'] ?? null, $sub['opening_hours_note'] ?? null]);
 
         $pdo->prepare(
             "UPDATE business_submissions SET status = 'approved', moderator_note = ?, published_slug = ?, reviewed_at = UTC_TIMESTAMP() WHERE id = ?"
@@ -693,7 +703,7 @@ function repo_list_active_events(PDO $pdo, ?string $category, ?string $district)
     }
 
     $sql = 'SELECT id, slug, title, title_en, description, description_en, category, district, '
-        . 'venue_name, official_domain, starts_at, ends_at, is_recurring_weekly, recurrence_note_nl, recurrence_note_en '
+        . 'venue_name, official_domain, starts_at, ends_at, is_recurring_weekly, recurrence_note_nl, recurrence_note_en' . happy_event_extra_columns($pdo) . ' '
         . 'FROM local_events WHERE ' . implode(' AND ', $where)
         . ' ORDER BY is_recurring_weekly ASC, starts_at ASC, id ASC LIMIT 100';
     $stmt = $pdo->prepare($sql);
@@ -705,7 +715,7 @@ function repo_find_active_event_by_slug(PDO $pdo, string $slug): ?array
 {
     $stmt = $pdo->prepare(
         'SELECT id, slug, title, title_en, description, description_en, category, district, '
-        . 'venue_name, official_domain, starts_at, ends_at, is_recurring_weekly, recurrence_note_nl, recurrence_note_en '
+        . 'venue_name, official_domain, starts_at, ends_at, is_recurring_weekly, recurrence_note_nl, recurrence_note_en' . happy_event_extra_columns($pdo) . ' '
         . "FROM local_events WHERE city_slug = ? AND slug = ? AND status = 'approved' "
         . 'AND (is_recurring_weekly = 1 OR COALESCE(ends_at, starts_at) >= UTC_TIMESTAMP()) LIMIT 1'
     );
@@ -753,19 +763,25 @@ function repo_admin_list_events(PDO $pdo): array
 {
     $stmt = $pdo->query(
         'SELECT id, slug, title, title_en, category, district, venue_name, starts_at, ends_at, '
-        . 'is_recurring_weekly, recurrence_note_nl, status, created_at '
+        . 'is_recurring_weekly, recurrence_note_nl, recurrence_note_en, status, created_at' . happy_event_extra_columns($pdo) . ' '
         . "FROM local_events ORDER BY FIELD(status, 'pending', 'approved', 'hidden', 'rejected'), starts_at ASC LIMIT 200"
     );
     return $stmt->fetchAll();
 }
 
-function repo_admin_set_event_status(PDO $pdo, int $adminUserId, int $id, string $newStatus): bool
+/** A reason is kept only with a declined event. */
+function repo_admin_set_event_status(PDO $pdo, int $adminUserId, int $id, string $newStatus, string $reason = ''): bool
 {
     if (!in_array($newStatus, ['approved', 'rejected', 'hidden'], true)) {
         return false;
     }
-    $stmt = $pdo->prepare('UPDATE local_events SET status = ? WHERE id = ?');
-    $stmt->execute([$newStatus, $id]);
+    if (happy_schema_has($pdo, '19_event_times_and_details')) {
+        $stmt = $pdo->prepare('UPDATE local_events SET status = ?, moderator_note = ? WHERE id = ?');
+        $stmt->execute([$newStatus, $newStatus === 'rejected' && $reason !== '' ? $reason : null, $id]);
+    } else {
+        $stmt = $pdo->prepare('UPDATE local_events SET status = ? WHERE id = ?');
+        $stmt->execute([$newStatus, $id]);
+    }
     $ok = $stmt->rowCount() > 0;
     if ($ok) {
         repo_record_audit($pdo, $adminUserId, 'event.' . $newStatus, 'Agenda-item #' . $id . ' -> ' . $newStatus);

@@ -30,6 +30,7 @@ function happy_expected_schema_versions(): array
         '16_admin_two_factor',
         '17_listing_edits',
         '18_partner_invoices',
+        '19_event_times_and_details',
     ];
 }
 

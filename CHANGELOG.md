@@ -1,5 +1,14 @@
 # Governance and integration chronology — 19 November 2026
 
+## Event times, decline reason and first-submission details (27 December 2026)
+
+- Recurring events show their stored start and end time next to the note ("Elke zaterdag · 10:00 – 14:00"), so visitors see an edited time right away. The form no longer accepts times inside the note, which kept old times visible.
+- "De tijden wisselen per keer" hides the time for events without a fixed one; set for the two repair cafés, the library help desks and the nature walks.
+- Search engines get the start in Dutch local time; it was wrongly marked as UTC, one or two hours off.
+- A declined event shows the reason to the submitter in `/portal` (and in the e-mail, when e-mail is on).
+- The form for a new listing asks for address, postal code and opening hours; approval copies them to the listing.
+- New SQL `19_event_times_and_details.sql`. Until it has run, everything works as before.
+
 ## Event management (22 December 2026)
 
 - Administrators edit every event at `/admin/agenda/{id}/bewerken`; status and web address stay the same.

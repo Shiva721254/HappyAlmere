@@ -1366,6 +1366,7 @@ function view_portal(array $submissions, array $claims, array $ownedListings, ar
                         <?php if (!empty($sub['official_domain'])): ?>
                             <p class="muted">Website: <?= e($sub['official_domain']) ?></p>
                         <?php endif; ?>
+                        <?= view_submission_details($sub) ?>
                         <?php if (!empty($sub['moderator_note'])): ?>
                             <p class="mod-note">Redactienotitie: <?= e($sub['moderator_note']) ?></p>
                         <?php endif; ?>
@@ -1458,7 +1459,15 @@ function view_portal(array $submissions, array $claims, array $ownedListings, ar
     return (string) ob_get_clean();
 }
 
-function view_portal_submit(array $input, ?string $error): string
+/** Address and opening hours of a submission, when filled in. */
+function view_submission_details(array $sub): string
+{
+    $address = implode(', ', array_filter([$sub['street_address'] ?? '', $sub['postal_code'] ?? '']));
+    return ($address !== '' ? '<p class="muted">Adres: ' . e($address) . '</p>' : '')
+        . (!empty($sub['opening_hours_note']) ? '<p class="muted">Openingstijden: ' . e((string) $sub['opening_hours_note']) . '</p>' : '');
+}
+
+function view_portal_submit(array $input, ?string $error, bool $withDetails = false): string
 {
     $csrf = happy_csrf_token();
     $cats = happy_valid_categories();
@@ -1502,6 +1511,21 @@ function view_portal_submit(array $input, ?string $error): string
                 <label for="officialDomain">Officiële website (optioneel, alleen domeinnaam)</label>
                 <input id="officialDomain" name="officialDomain" type="text" maxlength="100" placeholder="bijvoorbeeld: mijnplekalmere.nl" value="<?= e($input['officialDomain'] ?? '') ?>">
             </div>
+            <?php if ($withDetails): ?>
+                <div class="form-field">
+                    <label for="streetAddress">Straat en huisnummer (optioneel)</label>
+                    <input id="streetAddress" name="streetAddress" type="text" maxlength="160" aria-describedby="streetAddress-hint" value="<?= e($input['streetAddress'] ?? '') ?>">
+                    <span class="field-hint" id="streetAddress-hint">Het adres dat bezoekers mogen zien. Vul geen privéadres in.</span>
+                </div>
+                <div class="form-field">
+                    <label for="postalCode">Postcode (optioneel)</label>
+                    <input id="postalCode" name="postalCode" type="text" maxlength="7" placeholder="bijvoorbeeld: 1315 TA" value="<?= e($input['postalCode'] ?? '') ?>">
+                </div>
+                <div class="form-field">
+                    <label for="openingHoursNote">Openingstijden (optioneel)</label>
+                    <input id="openingHoursNote" name="openingHoursNote" type="text" maxlength="220" placeholder="bijvoorbeeld: di t/m za 09:00 - 17:00" value="<?= e($input['openingHoursNote'] ?? '') ?>">
+                </div>
+            <?php endif; ?>
             <div class="form-field">
                 <label for="contactNote">Opmerking voor de redactie (optioneel, niet publiek)</label>
                 <input id="contactNote" name="contactNote" type="text" maxlength="300" aria-describedby="contactNote-hint" value="<?= e($input['contactNote'] ?? '') ?>">
@@ -1596,6 +1620,7 @@ function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $
                         <?php if (!empty($sub['official_domain'])): ?>
                             <p class="muted">Website: <?= e($sub['official_domain']) ?></p>
                         <?php endif; ?>
+                        <?= view_submission_details($sub) ?>
                         <?php if (!empty($sub['contact_note'])): ?>
                             <p class="muted">Opmerking indiener: <?= e($sub['contact_note']) ?></p>
                         <?php endif; ?>
@@ -1927,19 +1952,6 @@ function view_admin_entry_form(?int $entryId, array $input, ?string $error): str
     return (string) ob_get_clean();
 }
 
-function happy_format_event_schedule(array $ev): string
-{
-    if (!empty($ev['is_recurring_weekly'])) {
-        $note = happy_is_en()
-            ? (string) ($ev['recurrence_note_en'] ?: $ev['recurrence_note_nl'] ?: 'Weekly / recurring')
-            : (string) ($ev['recurrence_note_nl'] ?: 'Wekelijks / terugkerend');
-        return $note;
-    }
-    $start = substr((string) ($ev['starts_at'] ?? ''), 0, 16);
-    $end = !empty($ev['ends_at']) ? substr((string) $ev['ends_at'], 11, 5) : '';
-    return $end !== '' ? ($start . ' – ' . $end) : $start;
-}
-
 function render_event_card_html(array $ev): string
 {
     $locEv = happy_localized_entry($ev);
@@ -2073,7 +2085,7 @@ function view_event_detail(array $ev): string
     $when = happy_format_event_schedule($ev);
     $eventsIndex = happy_route_path('events');
     $canonical = rtrim((string) $cfg['site_url'], '/') . happy_route_path('event_detail', null, (string) $ev['slug']);
-    $startIso = str_replace(' ', 'T', substr((string) $ev['starts_at'], 0, 19)) . 'Z';
+    $startIso = happy_event_start_iso($ev);
     $domain = !empty($ev['official_domain']) && happy_is_valid_public_domain((string) $ev['official_domain'])
         ? strtolower((string) $ev['official_domain'])
         : null;
@@ -2190,11 +2202,18 @@ function view_event_submit_form(string $actionPath, bool $isAdmin, array $input,
                 </label>
             </div>
             <div class="form-field">
-                <label for="recurrenceNote">Herhalingsnotitie (optioneel, bijv. "Elke zaterdag 10:00 - 14:00")</label>
+                <label>
+                    <input type="checkbox" name="timesVary" value="1" aria-describedby="timesVary-hint" <?= !empty($input['timesVary']) ? 'checked' : '' ?>>
+                    De tijden wisselen per keer
+                </label>
+                <span class="field-hint" id="timesVary-hint">Alleen bij een terugkerende activiteit. De agenda toont dan geen tijd; verwijs in de notitie naar de website.</span>
+            </div>
+            <div class="form-field">
+                <label for="recurrenceNote">Herhalingsnotitie (optioneel, zonder tijden, bijv. "Elke zaterdag")</label>
                 <input id="recurrenceNote" name="recurrenceNote" type="text" maxlength="140" value="<?= e($input['recurrenceNote'] ?? '') ?>">
             </div>
             <div class="form-field">
-                <label for="recurrenceNoteEn">Recurrence note in English (optional, e.g. "Every Saturday 10:00 - 14:00")</label>
+                <label for="recurrenceNoteEn">Recurrence note in English (optional, without times, e.g. "Every Saturday")</label>
                 <input id="recurrenceNoteEn" name="recurrenceNoteEn" type="text" maxlength="140" value="<?= e($input['recurrenceNoteEn'] ?? '') ?>">
             </div>
             <div class="form-field">
@@ -2254,6 +2273,10 @@ function view_admin_events(array $events, ?string $status): string
                         <span class="status-pill status-<?= e($ev['status'] === 'hidden' ? 'withdrawn' : $ev['status']) ?>"><?= e(happy_status_label($ev['status'])) ?></span>
                     </div>
                     <h3><?= e($ev['title']) ?></h3>
+                    <p class="muted">In de agenda: <?= e(happy_format_event_schedule($ev)) ?></p>
+                    <?php if ($ev['status'] === 'rejected' && !empty($ev['moderator_note'])): ?>
+                        <p class="mod-note">Reden van afwijzing: <?= e((string) $ev['moderator_note']) ?></p>
+                    <?php endif; ?>
                     <p class="muted"><?= e($ev['venue_name']) ?><?= !empty($ev['is_recurring_weekly']) ? ' · Terugkerend' : (happy_event_is_past($ev) ? ' · Voorbij, niet meer in de agenda' : '') ?></p>
                     <div class="page-actions">
                         <a class="reset-link" href="/admin/agenda/<?= (int) $ev['id'] ?>/bewerken">Bewerken</a>
@@ -2276,6 +2299,9 @@ function view_admin_events(array $events, ?string $status): string
                                 <form method="post" action="/admin/agenda/<?= (int) $ev['id'] ?>/status" class="inline-form">
                                     <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
                                     <input type="hidden" name="newStatus" value="rejected">
+                                    <?php if (array_key_exists('moderator_note', $ev)): ?>
+                                        <input type="text" name="moderatorNote" maxlength="400" aria-label="Reden van afwijzing" placeholder="Reden van afwijzing (zichtbaar voor indiener)">
+                                    <?php endif; ?>
                                     <button type="submit" class="button-danger">Afwijzen</button>
                                 </form>
                             <?php endif; ?>

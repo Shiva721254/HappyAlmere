@@ -1189,8 +1189,9 @@ try {
     if ($path === '/portal/aanmelden') {
         require_portal_enabled($cfg);
         $user = require_auth('/portal/aanmelden');
+        $withDetails = happy_schema_has($pdo, '19_event_times_and_details');
         if ($method === 'GET') {
-            render_layout('Nieuwe plek aanmelden', view_portal_submit([], null), ['noindex' => true]);
+            render_layout('Nieuwe plek aanmelden', view_portal_submit([], null, $withDetails), ['noindex' => true]);
             exit;
         }
         if ($method === 'POST') {
@@ -1202,27 +1203,30 @@ try {
                 'description' => trim((string) ($_POST['description'] ?? '')),
                 'officialDomain' => strtolower(trim((string) ($_POST['officialDomain'] ?? ''))),
                 'contactNote' => trim((string) ($_POST['contactNote'] ?? '')),
+                'streetAddress' => trim((string) ($_POST['streetAddress'] ?? '')),
+                'postalCode' => strtoupper(trim((string) ($_POST['postalCode'] ?? ''))),
+                'openingHoursNote' => trim((string) ($_POST['openingHoursNote'] ?? '')),
             ];
 
             if (!happy_rate_limit_allow($pdo, 'portal_submit', 10, 600)) {
                 http_response_code(429);
-                render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Je hebt tijdelijk te veel aanmeldingen ingediend. Probeer het later opnieuw.'), ['noindex' => true]);
+                render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Je hebt tijdelijk te veel aanmeldingen ingediend. Probeer het later opnieuw.', $withDetails), ['noindex' => true]);
                 exit;
             }
             if (mb_strlen($input['title'], 'UTF-8') < 3 || mb_strlen($input['title'], 'UTF-8') > 140) {
-                render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Geef een geldige naam op (3 tot 140 tekens).'), ['noindex' => true]);
+                render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Geef een geldige naam op (3 tot 140 tekens).', $withDetails), ['noindex' => true]);
                 exit;
             }
             if (!array_key_exists($input['category'], happy_valid_categories())) {
-                render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Kies een geldige categorie.'), ['noindex' => true]);
+                render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Kies een geldige categorie.', $withDetails), ['noindex' => true]);
                 exit;
             }
             if (!in_array($input['district'], happy_valid_districts(), true)) {
-                render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Kies een geldig stadsdeel in Almere.'), ['noindex' => true]);
+                render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Kies een geldig stadsdeel in Almere.', $withDetails), ['noindex' => true]);
                 exit;
             }
             if (mb_strlen($input['description'], 'UTF-8') < 20 || mb_strlen($input['description'], 'UTF-8') > 600) {
-                render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Geef een beschrijving op van 20 tot 600 tekens.'), ['noindex' => true]);
+                render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Geef een beschrijving op van 20 tot 600 tekens.', $withDetails), ['noindex' => true]);
                 exit;
             }
             $domain = null;
@@ -1230,14 +1234,23 @@ try {
                 $cleanDom = preg_replace('#^https?://#i', '', $input['officialDomain']) ?? '';
                 $cleanDom = rtrim(explode('/', $cleanDom)[0], '.');
                 if (!happy_is_valid_public_domain($cleanDom)) {
-                    render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Vul alleen een geldige domeinnaam in (bijv. mijnplek.nl).'), ['noindex' => true]);
+                    render_layout('Nieuwe plek aanmelden', view_portal_submit($input, 'Vul alleen een geldige domeinnaam in (bijv. mijnplek.nl).', $withDetails), ['noindex' => true]);
                     exit;
                 }
                 $domain = $cleanDom;
             }
+            $details = [];
+            if ($withDetails) {
+                $details = array_intersect_key($input, ['streetAddress' => 1, 'postalCode' => 1, 'openingHoursNote' => 1]);
+                $detailsErr = happy_location_error(...$details);
+                if ($detailsErr !== null) {
+                    render_layout('Nieuwe plek aanmelden', view_portal_submit($input, $detailsErr, true), ['noindex' => true]);
+                    exit;
+                }
+            }
             $note = $input['contactNote'] !== '' ? mb_substr($input['contactNote'], 0, 300, 'UTF-8') : null;
 
-            repo_create_submission($pdo, (int) $user['id'], $input['title'], $input['category'], $input['district'], $input['description'], $domain, $note);
+            repo_create_submission($pdo, (int) $user['id'], $input['title'], $input['category'], $input['district'], $input['description'], $domain, $note, $details);
             happy_flash_set('status', 'Bedankt! Je aanmelding staat in de wachtrij voor redactionele controle.');
             happy_redirect('/portal');
         }
@@ -1349,7 +1362,7 @@ try {
         }
         if ($method === 'POST') {
             require_csrf_or_400();
-            [$input, $columns, $err] = happy_event_input($_POST);
+            [$input, $columns, $err] = happy_event_input($pdo, $_POST);
             if (!happy_rate_limit_allow($pdo, 'portal_event_submit', 10, 600)) {
                 http_response_code(429);
                 $err = 'Te veel aanmeldingen. Probeer het later opnieuw.';
@@ -1685,7 +1698,7 @@ try {
             }
             if ($method === 'POST') {
                 require_csrf_or_400();
-                [$input, $columns, $err] = happy_event_input($_POST);
+                [$input, $columns, $err] = happy_event_input($pdo, $_POST);
                 if ($err !== null) {
                     render_layout('Activiteit toevoegen', view_event_submit_form('/admin/agenda/nieuw', true, $input, $err), ['noindex' => true]);
                     exit;
@@ -1705,7 +1718,7 @@ try {
             $err = null;
             if ($method === 'POST') {
                 require_csrf_or_400();
-                [$input, $columns, $err] = happy_event_input($_POST);
+                [$input, $columns, $err] = happy_event_input($pdo, $_POST);
                 if ($err === null) {
                     repo_admin_update_event($pdo, (int) $user['id'], (int) $event['id'], $columns);
                     happy_flash_set('status', 'Activiteit "' . $columns['title'] . '" is opgeslagen.');
@@ -1719,7 +1732,8 @@ try {
         if (preg_match('#^/admin/agenda/(\d+)/status$#', $path, $m) && $method === 'POST') {
             require_csrf_or_400();
             $newStatus = strtolower(trim((string) ($_POST['newStatus'] ?? '')));
-            if (repo_admin_set_event_status($pdo, (int) $user['id'], (int) $m[1], $newStatus)) {
+            $reason = mb_substr(trim((string) ($_POST['moderatorNote'] ?? '')), 0, 400, 'UTF-8');
+            if (repo_admin_set_event_status($pdo, (int) $user['id'], (int) $m[1], $newStatus, $reason)) {
                 if ($newStatus !== 'hidden') {
                     happy_mail_decision($pdo, 'event', (int) $m[1], $newStatus === 'approved');
                 }

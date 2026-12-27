@@ -480,8 +480,14 @@ try {
         --data-urlencode "description=Lokale fietswerkplaats in Almere Poort voor snelle reparaties en onderhoud aan stadsfietsen en bakfietsen." `
         --data-urlencode "officialDomain=fietsatelieralmere.nl" `
         --data-urlencode "contactNote=Testaanmelding" `
+        --data-urlencode "streetAddress=Europalaan 1" `
+        --data-urlencode "postalCode=1363 ab" `
+        --data-urlencode "openingHoursNote=di t/m za 09:00 - 17:00" `
         "$BaseUrl/portal/aanmelden"
     Assert-True ($subCode -eq '302') "Business submission created via /portal/aanmelden (302)"
+    $subPortal = (& $Curl -sS -b $userJar "$BaseUrl/portal") -join "`n"
+    Assert-True ($subPortal -match 'Adres: Europalaan 1, 1363 AB' -and $subPortal -match 'Openingstijden: di t/m za 09:00 - 17:00') "The portal shows the submitted address and opening hours"
+    Assert-True ((Send-Form $userJar '/portal/aanmelden' '/portal/aanmelden' @('title=Foute postcode', 'category=diensten', 'district=Almere Poort', 'description=Lang genoeg voor een geldige omschrijving.', 'postalCode=0123 AB')) -match 'geldige postcode') "A new listing with an invalid postal code is refused"
 
     # 5. Admin Login + Approve & Publish Live!
     # The accessibility run may have set up two-step login for this admin already; start clean.
@@ -527,6 +533,7 @@ try {
     # Verify newly approved spot is IMMEDIATELY LIVE in public search!
     $liveSearch = (& $Curl -sS "$BaseUrl/?q=fietswerkplaats") -join "`n"
     Assert-True ($liveSearch -match [regex]::Escape($spotTitle)) "Approved submission is IMMEDIATELY LIVE in public search"
+    Assert-True ((Invoke-PreviewSql "SELECT CONCAT_WS('|', street_address, postal_code, opening_hours_note) FROM discovery_entries WHERE title = '$spotTitle'") -eq 'Europalaan 1|1363 AB|di t/m za 09:00 - 17:00') "Approval copies address and opening hours to the listing"
 
     # 5b. Admin Listing Manager (/admin/plekken): Non-admin 403, Admin create, edit, unpublish (404), republish (200)
     $nonAdminCmsCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/plekken"
@@ -662,6 +669,34 @@ try {
     $evPortal = (& $Curl -sS -b $userJar "$BaseUrl/portal") -join "`n"
     Assert-True ($evPortal -match "(?s)>Verborgen</span>\s*</div>\s*<h3>$evTitle</h3>") "A hidden event is shown as hidden, not as pending"
     Assert-True ((Send-Form $userJar '/portal/agenda/nieuw' '/portal/agenda/nieuw' @("title=$('x' * 50)", "titleEn=$('x' * 181)", 'category=activiteiten', 'district=Almere Stad', 'venueName=Plein', "startsDate=$futureDate", 'startsTime=10:00', 'description=Lang genoeg voor een geldige omschrijving.')) -match 'Engelse titel mag maximaal 180') "A too long English title gives a message instead of a server error"
+
+    # 5c3. Recurring events: an edited time is visible to visitors at once
+    $recId = Invoke-PreviewSql "SELECT id FROM local_events WHERE slug = 'weekmarkt-almere-haven'"
+    $recEdit = "/admin/agenda/$recId/bewerken"
+    Assert-True ($agendaNl -match 'Elke vrijdag · controleer actuele tijden via almere\.nl · 09:00 – 14:00' -and $eventsEn -match 'verify current hours on almere\.nl · 09:00 – 14:00') "Recurring events show note and time (NL and EN)"
+    Assert-True ($agendaNl -match '<strong>Terugkerende bijeenkomsten · bekijk actuele data op de website</strong>') "An event with varying times shows no time"
+    $recFields = @('title=Weekmarkt Almere Haven', 'category=winkelen', 'district=Almere Haven', 'venueName=Marktgracht', 'startsDate=2026-12-04', 'startsTime=08:30', 'endsTime=13:30', 'isRecurring=1', 'description=Wekelijkse warenmarkt in het centrum van Almere Haven.')
+    Assert-True ((Send-Form $adminJar $recEdit $recEdit ($recFields + 'recurrenceNote=Elke vrijdag 09:00 - 14:00')) -match 'niet in de herhalingsnotitie') "A time inside the note is refused, so it can never contradict the real time"
+    Assert-True ((Send-Form $adminJar $recEdit $recEdit ($recFields + 'recurrenceNote=Elke vrijdag, ook op 1.1.2027')) -match 'Location: /admin/agenda\s') "A date in the note is allowed"
+    $recNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/agenda/weekmarkt-almere-haven") -join "`n"
+    Assert-True ($recNl -match 'Elke vrijdag, ook op 1\.1\.2027 · 08:30 – 13:30' -and -not ($recNl -match '09:00')) "Visitors see the new time and not the old one"
+    Assert-True ($recNl -match 'itemprop="startDate" content="2026-12-04T08:30:00\+01:00"') "Search engines get the start in Dutch local time"
+    Assert-True (((& $Curl -sS "$BaseUrl/api/v1/events") -join '') -match '08:30 – 13:30') "The public API shows the new time as well"
+    Invoke-PreviewSql "UPDATE local_events SET recurrence_note_nl = 'Elke vrijdag 09:00 - 14:00' WHERE id = $recId" | Out-Null
+    $recOld = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/agenda/weekmarkt-almere-haven") -join "`n"
+    Assert-True ($recOld -match 'Elke vrijdag 09:00 - 14:00' -and -not ($recOld -match '· 08:30')) "An older note with a time is shown alone, never with a second time"
+    Send-Form $adminJar $recEdit $recEdit ($recFields + @('recurrenceNote=Elke vrijdag', 'timesVary=1')) | Out-Null
+    Assert-True ((Invoke-PreviewSql "SELECT times_vary FROM local_events WHERE id = $recId") -eq '1') "Admin can mark the times as varying"
+
+    # 5c4. A declined event shows the reason to the submitter
+    Send-Form $userJar '/portal/agenda/nieuw' '/portal/agenda/nieuw' @('title=Buurtbarbecue zonder adres', 'category=activiteiten', 'district=Almere Stad', 'venueName=Ergens', "startsDate=$futureDate", 'startsTime=17:00', 'description=Gezellige barbecue met de hele buurt in de zomer.') | Out-Null
+    $decId = Invoke-PreviewSql "SELECT id FROM local_events WHERE title = 'Buurtbarbecue zonder adres'"
+    Send-Form $adminJar '/admin/agenda' "/admin/agenda/$decId/status" @('newStatus=rejected', 'moderatorNote=Het adres ontbreekt <b>nog</b>.') | Out-Null
+    $decPortal = (& $Curl -sS -b $userJar "$BaseUrl/portal") -join "`n"
+    Assert-True ($decPortal -match 'Reden van afwijzing: Het adres ontbreekt &lt;b&gt;nog&lt;/b&gt;\.') "The submitter sees why the event was declined (escaped)"
+    Assert-True ((Get-LastMail $testEmail) -match 'Het adres ontbreekt') "The decision mail holds the reason as well"
+    Send-Form $adminJar '/admin/agenda' "/admin/agenda/$decId/status" @('newStatus=approved') | Out-Null
+    Assert-True ((Invoke-PreviewSql "SELECT moderator_note IS NULL FROM local_events WHERE id = $decId") -eq '1') "Approving later removes the old reason"
 
     # 5d. Admin Cookieless Insights (/admin/statistieken): Non-admin 403, Admin 200 showing recorded views & clicks
     $nonAdminInsCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/statistieken"
@@ -974,7 +1009,7 @@ try {
 
     # 7e. Service e-mail: decisions, password reset, transport security
     Assert-True ($claimMail -match 'Goedgekeurd: Kunstlinie' -and $claimMail -match 'Eigenaar geverifieerd!' -and $claimMail -match 'has been approved') "Claim decision is mailed to the claimant in Dutch and English, with the editor's note"
-    Assert-True ($claimMailCount -eq 3) "Submission, event and claim decisions each sent one message"
+    Assert-True ($claimMailCount -eq 5) "Submission, claim and three event decisions each sent one message"
 
     $rsEmail = "herstel-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + "@almere.test"
     $rsNew = "AlmereWolk2026Test!"
@@ -1088,16 +1123,18 @@ try {
 
     # 9. Schema version ledger and safe re-run of every SQL script (upgrade path on populated data)
     $sysHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join "`n"
-    Assert-True ($sysHtml -match 'Alle 18 databasescripts zijn toegepast') "/admin/systeem reports all 18 SQL scripts applied"
+    Assert-True ($sysHtml -match 'Alle 19 databasescripts zijn toegepast') "/admin/systeem reports all 19 SQL scripts applied"
     $sysUserCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/systeem"
     Assert-True ($sysUserCode -eq '403' -or $sysUserCode -eq '302') "Non-admin cannot open /admin/systeem"
     $spotsBefore = Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries"
     $usersBefore = Invoke-PreviewSql "SELECT COUNT(*) FROM users"
     $rootSecret = Get-EnvValue $EnvFile 'DB_ROOT_SECRET'
+    Invoke-PreviewSql "UPDATE local_events SET times_vary = 0 WHERE slug = 'repair-cafe-de-ruimte-poort'" | Out-Null
     & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb `
         sh -c 'for f in /docker-entrypoint-initdb.d/*.sql; do mariadb -uroot happyalmere < "$f" || exit 1; done'
     Assert-True ($LASTEXITCODE -eq 0) "All SQL scripts re-run cleanly on the populated database"
-    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '18') "schema_migrations holds exactly 18 versions after re-run"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '19') "schema_migrations holds exactly 19 versions after re-run"
+    Assert-True ((Invoke-PreviewSql "SELECT CONCAT(times_vary, (SELECT times_vary FROM local_events WHERE slug = 'repair-cafe-de-draaikolk-stad')) FROM local_events WHERE slug = 'repair-cafe-de-ruimte-poort'") -eq '01') "Re-running SQL 19 keeps an administrator's choice about varying times"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries").Trim() -eq $spotsBefore.Trim()) "Re-run keeps every listing (no duplicates, no loss)"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM users").Trim() -eq $usersBefore.Trim()) "Re-run keeps every user account"
 
