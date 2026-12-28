@@ -761,6 +761,20 @@ try {
     $claimMail = Get-LastMail $testEmail
     $claimMailCount = Get-MailCount $testEmail
 
+    # A correction by somebody else never changes the owner, and replacing an owner needs a separate tick
+    $ownerSql = "SELECT CONCAT(u.email, '|', (SELECT status FROM business_claims ORDER BY id DESC LIMIT 1)) FROM discovery_entries d JOIN users u ON u.id = d.owner_user_id WHERE d.slug = 'kunstlinie-almere'"
+    $fixForm = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/portal/claim/kunstlinie-almere") -join "`n"
+    & $Curl -sS -b $adminJar -c $adminJar -o $NullDevice --data-urlencode "_csrf=$(Extract-Csrf $fixForm)" -d 'claimantRole=Bezoeker' --data-urlencode 'proposedChanges=De openingstijden op zondag kloppen niet.' "$BaseUrl/portal/claim/kunstlinie-almere"
+    $modForFix = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/moderatie") -join "`n"
+    $fixId = Invoke-PreviewSql "SELECT MAX(id) FROM business_claims"
+    Assert-True ($modForFix -match "Huidige eigenaar: $([regex]::Escape($testEmail))" -and $modForFix -match 'name="replaceOwner"') "Moderation shows the current owner of a claimed listing"
+    & $Curl -sS -b $adminJar -c $adminJar -o $NullDevice --data-urlencode "_csrf=$(Extract-Csrf $modForFix)" "$BaseUrl/admin/moderatie/claim/$fixId/goedkeuren"
+    Assert-True ((Invoke-PreviewSql $ownerSql) -eq "$testEmail|pending") "Approving a claim does not replace another owner without the extra tick"
+    & $Curl -sS -b $adminJar -c $adminJar -o $NullDevice --data-urlencode "_csrf=$(Extract-Csrf $modForFix)" "$BaseUrl/admin/moderatie/claim/$fixId/verwerkt"
+    Assert-True ((Invoke-PreviewSql $ownerSql) -eq "$testEmail|approved") "A handled correction leaves the owner as it is"
+    $tabUrl = & $Curl -sS -o $NullDevice -w '%{redirect_url}' -b $userJar "$BaseUrl/account/login?returnUrl=/%09/evil.example"
+    Assert-True ($tabUrl -eq "$BaseUrl/account") "The login page does not redirect to another site through a tab in returnUrl"
+
     $verifiedDetailNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
     Assert-True ($verifiedDetailNl -match 'Geverifieerde lokale eigenaar') "Approved claim displays Dutch Verified Local Owner badge on /ontdek/kunstlinie-almere"
     $verifiedDetailEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"

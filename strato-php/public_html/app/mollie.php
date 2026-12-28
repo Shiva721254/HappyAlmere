@@ -205,6 +205,7 @@ function happy_mollie_return_message(PDO $pdo, int $userId, string $reference): 
         $order['status'] === 'paid' => 'Bedankt! Je betaling is ontvangen en je partnerpakket is actief t/m ' . $order['activated_until'] . '.',
         $order['status'] === 'cancelled' => null,
         $result === 'mismatch', $result === 'needs_attention' => 'Je betaling is ontvangen, maar je pakket kon niet vanzelf starten. We hebben een melding gekregen en kijken ernaar.',
+        $result === 'returned' => 'Je betaling is (deels) teruggestort. Je partnerpakket is niet gestart.',
         $result === 'failed' => 'De betaling is niet gelukt of afgebroken. Er is niets betaald. Met "Nu betalen" kun je het opnieuw proberen.',
         default => 'We hebben nog geen bevestiging van je betaling. Heb je betaald, dan wordt je partnerpakket vanzelf actief zodra Mollie dat doorgeeft. Heb je de betaling afgebroken, kies dan "Nu betalen" om het opnieuw te proberen.',
     };
@@ -226,10 +227,10 @@ function happy_mollie_handle_webhook(PDO $pdo, string $paymentId): string
         throw new RuntimeException('Mollie payment lookup failed for ' . $paymentId);
     }
     $p = $res['body'];
+    $cents = static fn(string $field): int => (int) round((float) ($p[$field]['value'] ?? 0) * 100);
+    $returned = $cents('amountRefunded') + $cents('amountChargedBack');
     if (($order['status'] ?? '') !== 'requested') {
         // Already paid (Mollie repeats webhooks) or cancelled by an admin: never (re)activate here.
-        $cents = static fn(string $field): int => (int) round((float) ($p[$field]['value'] ?? 0) * 100);
-        $returned = $cents('amountRefunded') + $cents('amountChargedBack');
         if ($order['status'] === 'paid' && $returned > 0) {
             happy_partner_payment_alert($pdo, $order, $paymentId, 'Mollie heeft (een deel van) het geld teruggegeven aan de klant, maar het pakket is nog actief. Annuleer de bestelling als het pakket moet stoppen.');
         } elseif ($order['status'] === 'cancelled' && $order['paid_at'] === null && ($p['status'] ?? '') === 'paid' && $returned < $cents('amount')) {
@@ -239,6 +240,11 @@ function happy_mollie_handle_webhook(PDO $pdo, string $paymentId): string
     }
     if (($p['status'] ?? '') !== 'paid') {
         return in_array($p['status'] ?? '', ['expired', 'canceled', 'failed'], true) ? 'failed' : 'not_paid';
+    }
+    // Mollie keeps the status "paid" after a refund or chargeback, so look at the money as well.
+    if ($returned > 0) {
+        happy_partner_payment_alert($pdo, $order, $paymentId, 'Mollie heeft (een deel van) het geld teruggegeven voordat het pakket was gestart. Het pakket start niet vanzelf. Annuleer de bestelling.');
+        return 'returned';
     }
     $expectedGross = (int) ($order['amount_gross_cents'] ?? 0);
     $matches = ($p['id'] ?? '') === $paymentId

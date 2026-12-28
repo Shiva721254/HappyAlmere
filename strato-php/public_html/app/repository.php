@@ -380,8 +380,11 @@ function repo_pending_submissions(PDO $pdo): array
 function repo_pending_claims(PDO $pdo): array
 {
     $stmt = $pdo->query(
-        'SELECT id, user_id, entry_slug, claimant_role, proposed_changes, created_at '
-        . "FROM business_claims WHERE status = 'pending' ORDER BY created_at ASC LIMIT 100"
+        'SELECT c.id, c.user_id, c.entry_slug, c.claimant_role, c.proposed_changes, c.created_at, '
+        . 'u.email AS sender_email, d.owner_user_id, o.email AS owner_email '
+        . 'FROM business_claims c JOIN users u ON u.id = c.user_id '
+        . 'LEFT JOIN discovery_entries d ON d.slug = c.entry_slug LEFT JOIN users o ON o.id = d.owner_user_id '
+        . "WHERE c.status = 'pending' ORDER BY c.created_at ASC LIMIT 100"
     );
     return $stmt->fetchAll();
 }
@@ -458,7 +461,11 @@ function repo_reject_submission(PDO $pdo, int $id, int $adminUserId, ?string $no
     return $ok;
 }
 
-function repo_decide_claim(PDO $pdo, int $id, int $adminUserId, string $decision, ?string $note): bool
+/**
+ * Approves or rejects a request. Approving changes the owner only with $makeOwner, and takes a listing
+ * from another owner only with $replaceOwner as well. A correction is approved without $makeOwner.
+ */
+function repo_decide_claim(PDO $pdo, int $id, int $adminUserId, string $decision, ?string $note, bool $makeOwner = false, bool $replaceOwner = false): bool
 {
     if (!in_array($decision, ['approved', 'rejected'], true)) {
         return false;
@@ -472,13 +479,23 @@ function repo_decide_claim(PDO $pdo, int $id, int $adminUserId, string $decision
             $pdo->rollBack();
             return false;
         }
+        $makeOwner = $makeOwner && $decision === 'approved';
+        if ($makeOwner) {
+            $own = $pdo->prepare('SELECT owner_user_id FROM discovery_entries WHERE slug = ? FOR UPDATE');
+            $own->execute([(string) $claim['entry_slug']]);
+            $ownerId = $own->fetchColumn();
+            if ($ownerId !== false && $ownerId !== null && (int) $ownerId !== (int) $claim['user_id'] && !$replaceOwner) {
+                $pdo->rollBack();
+                return false;
+            }
+        }
 
         $stmt = $pdo->prepare(
             "UPDATE business_claims SET status = ?, moderator_note = ?, reviewed_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'pending'"
         );
         $stmt->execute([$decision, $note !== '' ? $note : null, $id]);
 
-        if ($decision === 'approved') {
+        if ($makeOwner) {
             $pdo->prepare(
                 'UPDATE discovery_entries SET owner_user_id = ?, owner_verified_at = UTC_TIMESTAMP() WHERE slug = ?'
             )->execute([(int) $claim['user_id'], (string) $claim['entry_slug']]);
@@ -488,6 +505,8 @@ function repo_decide_claim(PDO $pdo, int $id, int $adminUserId, string $decision
                 'claim.approved',
                 'Claim #' . $id . ' goedgekeurd — eigenaar geverifieerd voor /ontdek/' . $claim['entry_slug']
             );
+        } elseif ($decision === 'approved') {
+            repo_record_audit($pdo, $adminUserId, 'claim.handled', 'Verzoek #' . $id . ' verwerkt voor /ontdek/' . $claim['entry_slug'] . ', eigenaar niet gewijzigd');
         } else {
             repo_record_audit($pdo, $adminUserId, 'claim.rejected', 'Claim #' . $id . ' afgewezen voor /ontdek/' . $claim['entry_slug']);
         }
