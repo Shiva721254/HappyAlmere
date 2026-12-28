@@ -1,5 +1,10 @@
 # Governance and integration chronology — 19 November 2026
 
+## Honest text about paid partners (28 December 2026)
+
+- The page of a listing with an active partner package no longer says "zonder betaalde plaatsing" / "no paid placement" next to the partner label. It now says that the business has a paid partner package, and that this gives no higher place in the search results. Other listings keep their text.
+- `/over` and `/about` no longer say that there are no paid placements or sponsored labels at all. They say that search results cannot be bought and that paid partners are always labelled.
+
 ## Account password checks and company details (27 December 2026)
 
 - Changing the password and deleting the account now count wrong passwords like the login page does: after five the account is locked for 15 minutes. "Download my data" already did.
