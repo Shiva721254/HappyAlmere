@@ -23,8 +23,8 @@ const publicPages = [
   ['/', 'nl'], ['/ontdek/kunstlinie-almere', 'nl'], ['/?q=strand', 'nl'],
   ['/kaart', 'nl'], ['/kaart?z=4&x=1090&y=925', 'nl'], ['/map', 'en'],
   ['/agenda', 'nl'], ['/wijk/almere-poort', 'nl'], ['/gids/nieuw-in-almere', 'nl'], ['/over', 'nl'],
-  ['/privacy', 'nl'], ['/ondernemers', 'nl'], ['/account/login', 'nl'], ['/account/register', 'nl'], ['/account/wachtwoord-vergeten', 'nl'],
-  ['/', 'en'], ['/events', 'en'], ['/about', 'en'],
+  ['/privacy', 'nl'], ['/voorwaarden', 'nl'], ['/ondernemers', 'nl'], ['/account/login', 'nl'], ['/account/register', 'nl'], ['/account/wachtwoord-vergeten', 'nl'],
+  ['/', 'en'], ['/events', 'en'], ['/about', 'en'], ['/voorwaarden', 'en'],
 ];
 const adminPages = ['/admin/systeem', '/admin/plekken/nieuw', '/admin/agenda', '/admin/agenda/1/bewerken', '/admin/statistieken', '/admin/plekken', '/admin/moderatie', '/admin/partners', '/account', '/account/tweestaps', '/portal'];
 

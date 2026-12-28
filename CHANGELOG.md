@@ -1,5 +1,13 @@
 # Governance and integration chronology — 19 November 2026
 
+## Terms of sale for partner packages (28 December 2026)
+
+- New page `/voorwaarden` and the same text as `/voorwaarden.pdf` (`app/terms.php`), with a link in the footer. Prices come from the catalogue that the order form charges. The refund rule: the full amount back until 14 days after the start of a new package, then none.
+- The order form has a required checkbox for the terms, and the server refuses an order without it. The accepted version is kept with the order (new SQL `24_order_terms.sql`) and shown on `/admin/partners`.
+- `/ondernemers` and `/business` say that the partner prices do not include VAT.
+- New optional setting `company_phone`, shown in the terms.
+- The text is a draft: a legal review and the owner's approval are needed before it goes live.
+
 ## Honest text about paid partners (28 December 2026)
 
 - The page of a listing with an active partner package no longer says "zonder betaalde plaatsing" / "no paid placement" next to the partner label. It now says that the business has a paid partner package, and that this gives no higher place in the search results. Other listings keep their text.

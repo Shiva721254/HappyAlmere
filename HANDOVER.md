@@ -1,5 +1,13 @@
 # HappyAlmere implementation handover
 
+## Terms of sale handover (28 December 2026)
+
+- **Base:** `main` @ `0873690`. **Branch:** `feature/partner-terms-of-sale`, draft pull request into `main`. Not merged, not deployed.
+- **Changes:** new `app/terms.php` (one text for page, PDF and version number) and `sql/24_order_terms.sql`; `app/invoices.php` (PDF writer now makes several pages), `index.php`, `app/repository.php`, `app/views.php`, `app/i18n.php`, `app/schema.php`, config, deploy list, tests.
+- **Design:** the checkbox sends the version that the form showed, so an order placed with an older form after an update is refused. The time of acceptance is `created_at` of the order.
+- **Results (local, Linux, Docker preview):** main harness 490 checks, Mollie billing 50, accessibility 40, checkout in Chromium 2, all passed. Accessibility ran before the last CSS change to the price table; CI repeats it.
+- **Open (owner):** legal review; approval of the liability limit, who can order, bank transfer time and downtime rule; VAT rate by the bookkeeper; phone number; check that `info@happyalmere.nl` receives mail. The site cannot make a partial credit note (needed for article 7.4).
+
 ## G06/G07 security and privacy handover (11 December 2026)
 
 - **Base:** `main` @ `c04feb7`. **Branch:** `fix/g06-g07-security-privacy`, pull request into `main`. Not merged, not deployed.
