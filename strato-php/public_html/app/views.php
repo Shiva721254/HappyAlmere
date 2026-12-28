@@ -747,19 +747,22 @@ function view_privacy(): string
     }
     $auditMonths = max(1, (int) ($cfg['audit_retention_months'] ?? 12));
     $tipMonths = max(1, (int) ($cfg['tip_retention_months'] ?? 12));
+    [$inactiveMonths, $warningDays, $unconfirmedDays, $declinedMonths] = [HAPPY_INACTIVE_MONTHS, HAPPY_INACTIVE_WARNING_DAYS, HAPPY_UNCONFIRMED_DAYS, HAPPY_DECLINED_MONTHS];
 
     if ($isEn) {
         $rows = [
-            ['Account (e-mail address, hashed password, role, last sign-in, whether the address is confirmed, encrypted two-step login key of administrators)', 'Your account, favourites and business portal', 'Contract (Art. 6(1)(b) GDPR)', 'Until you delete your account'],
+            ['Account (e-mail address, hashed password, role, last sign-in, whether the address is confirmed, encrypted two-step login key of administrators)', 'Your account, favourites and business portal', 'Contract (Art. 6(1)(b) GDPR)', "Until you delete your account, or after {$inactiveMonths} months without signing in; we e-mail you {$warningDays} days before. Without a confirmed e-mail address: {$unconfirmedDays} days"],
             ['Password reset link (only an irreversible code of the link)', 'Letting you choose a new password', 'Contract', 'Valid for 60 minutes, deleted after use or within about a day'],
-            ['Favourites, business submissions, claims and listing changes', 'The features you use', 'Contract', 'Deleted together with your account'],
+            ['Favourites, business submissions, claims and listing changes', 'The features you use', 'Contract', "Deleted together with your account; a declined submission or claim {$declinedMonths} months after the decision"],
+            ['Events you submit', 'The public events calendar', 'Contract', 'The event can stay after you delete your account, without a link to you'],
             ['Photos you add to your listing (we remove location and camera data; every photo is checked before it is shown)', 'Showing your business to visitors', 'Contract; for people in the photo: legitimate interest (Art. 6(1)(f))', 'Until you delete the photo or your account; a declined photo is erased at once'],
             ['Partner orders and invoices (company name, address, VAT number, e-mail address, amount, invoice number, Mollie payment id)', 'Partner packages and bookkeeping', 'Contract and legal obligation (Art. 6(1)(b) and (c))', '7 years (Dutch tax law); kept after account deletion'],
             ['Anonymous correction tips', 'Keeping listings accurate', 'Legitimate interest (Art. 6(1)(f))', $tipMonths . ' months after they are handled'],
             ['Security log (which account did what, without e-mail addresses)', 'Security and accountability', 'Legitimate interest', $auditMonths . ' months'],
             ['Abuse protection (an irreversible code, a keyed hash, of your IP address)', 'Stopping password guessing and spam', 'Legitimate interest', '24 hours'],
             ['Session cookie (only after you sign in)', 'Keeping you signed in', 'Strictly necessary', 'Until you sign out, after 30 minutes of inactivity, or after 12 hours'],
-            ['Web server logs at our host (IP address, page, browser)', 'Hosting security', 'Legitimate interest', 'As set by our hosting provider STRATO'],
+            ['Web server logs at our host (IP address, page, browser)', 'Hosting security', 'Legitimate interest', '6 weeks; error logs 5 days (set by our hosting provider STRATO)'],
+            ['Backups (a copy of the database)', 'Recovery after a failure', 'Legitimate interest', 'At most about 3 months; deleted data disappears from them within that time'],
         ];
         $tableRows = '';
         foreach ($rows as $r) {
@@ -792,7 +795,7 @@ function view_privacy(): string
         <tbody>{$tableRows}</tbody>
     </table>
     <h2>Who else processes your data</h2>
-    <p><strong>STRATO AG</strong> (Germany) hosts this website, its database and e-mail on our behalf, under a data processing agreement. When you pay for a partner package online, <strong>Mollie B.V.</strong> (Amsterdam) handles the payment; Mollie receives your payment details and is itself responsible for them. STRATO stores the data in data centres in Germany. We draw the map of Almere ourselves, so looking at it sends nothing to a map provider. To place a listing on the map, our server looks up its public address at PDOK, the address service of the Dutch government. We do not sell or share personal data for marketing.</p>
+    <p><strong>STRATO GmbH</strong> (Germany) hosts this website, its database and e-mail on our behalf, under a data processing agreement. When you pay for a partner package online, <strong>Mollie B.V.</strong> (Amsterdam) handles the payment; Mollie receives your payment details and is itself responsible for them. STRATO stores the data in data centres in Germany. We draw the map of Almere ourselves, so looking at it sends nothing to a map provider. To place a listing on the map, our server looks up its public address at PDOK, the address service of the Dutch government. We do not sell or share personal data for marketing.</p>
     <h2>Your GDPR rights</h2>
     <p>Under the General Data Protection Regulation (GDPR / AVG), you have the right to access, rectify, erase, restrict and object to the processing of your personal data, and to receive it in a usable format. Contact <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>; we respond within one month. Under My Account you can download your data and delete your account yourself; invoices that tax law requires us to keep are then kept without a link to your account.</p>
     <p>If you are not satisfied with how we handle your data, you have the right to lodge a complaint with the Dutch Data Protection Authority, the <a href="https://autoriteitpersoonsgegevens.nl/" rel="noopener noreferrer">Autoriteit Persoonsgegevens</a>.</p>
@@ -813,16 +816,18 @@ HTML;
     }
 
     $rows = [
-        ['Account (e-mailadres, versleuteld wachtwoord, rol, laatste inlog, of het adres is bevestigd, versleutelde sleutel voor tweestapslogin van beheerders)', 'Je account, favorieten en ondernemersportaal', 'Overeenkomst (art. 6 lid 1 sub b AVG)', 'Tot je je account verwijdert'],
+        ['Account (e-mailadres, versleuteld wachtwoord, rol, laatste inlog, of het adres is bevestigd, versleutelde sleutel voor tweestapslogin van beheerders)', 'Je account, favorieten en ondernemersportaal', 'Overeenkomst (art. 6 lid 1 sub b AVG)', "Tot je je account verwijdert, of na {$inactiveMonths} maanden zonder inloggen; je krijgt {$warningDays} dagen vooraf een e-mail. Zonder bevestigd e-mailadres: {$unconfirmedDays} dagen"],
         ['Herstellink voor je wachtwoord (alleen een onomkeerbare code van de link)', 'Je een nieuw wachtwoord laten kiezen', 'Overeenkomst', '60 minuten geldig, na gebruik of binnen ongeveer een dag verwijderd'],
-        ['Favorieten, aanmeldingen, claims en wijzigingen van plekken', 'De functies die je gebruikt', 'Overeenkomst', 'Samen met je account verwijderd'],
+        ['Favorieten, aanmeldingen, claims en wijzigingen van plekken', 'De functies die je gebruikt', 'Overeenkomst', "Samen met je account verwijderd; een afgewezen aanmelding of claim {$declinedMonths} maanden na de beslissing"],
+        ['Activiteiten die je instuurt', 'De openbare agenda', 'Overeenkomst', 'De activiteit kan blijven staan nadat je je account verwijdert, zonder koppeling aan jou'],
         ['Foto\'s die je bij je plek plaatst (we verwijderen locatie- en cameragegevens; elke foto wordt gecontroleerd voordat hij zichtbaar is)', 'Je zaak laten zien aan bezoekers', 'Overeenkomst; voor mensen op de foto: gerechtvaardigd belang (art. 6 lid 1 sub f)', 'Tot je de foto of je account verwijdert; een afgewezen foto wordt meteen gewist'],
         ['Partnerbestellingen en facturen (bedrijfsnaam, adres, btw-nummer, e-mailadres, bedrag, factuurnummer, Mollie-betaalkenmerk)', 'Partnerpakketten en boekhouding', 'Overeenkomst en wettelijke plicht (art. 6 lid 1 sub b en c)', '7 jaar (fiscale bewaarplicht); blijft bewaard na verwijderen van je account'],
         ['Anonieme correctietips', 'Vermeldingen actueel houden', 'Gerechtvaardigd belang (art. 6 lid 1 sub f)', $tipMonths . ' maanden na verwerking'],
         ['Beveiligingslogboek (welk account wat deed, zonder e-mailadressen)', 'Beveiliging en verantwoording', 'Gerechtvaardigd belang', $auditMonths . ' maanden'],
         ['Misbruikbescherming (onomkeerbare code, een hash met geheime sleutel, van je IP-adres)', 'Wachtwoordraden en spam tegengaan', 'Gerechtvaardigd belang', '24 uur'],
         ['Sessiecookie (alleen na inloggen)', 'Ingelogd blijven', 'Strikt noodzakelijk', 'Tot je uitlogt, na 30 minuten inactiviteit of na 12 uur'],
-        ['Webserverlogs bij onze hostingpartij (IP-adres, pagina, browser)', 'Beveiliging van de hosting', 'Gerechtvaardigd belang', 'Zoals ingesteld door onze hostingpartij STRATO'],
+        ['Webserverlogs bij onze hostingpartij (IP-adres, pagina, browser)', 'Beveiliging van de hosting', 'Gerechtvaardigd belang', '6 weken; foutlogs 5 dagen (ingesteld door onze hostingpartij STRATO)'],
+        ['Back-ups (een kopie van de database)', 'Herstel na een storing', 'Gerechtvaardigd belang', 'Hooguit ongeveer 3 maanden; verwijderde gegevens verdwijnen er binnen die tijd uit'],
     ];
     $tableRows = '';
     foreach ($rows as $r) {
@@ -855,7 +860,7 @@ HTML;
         <tbody>{$tableRows}</tbody>
     </table>
     <h2>Wie verwerkt je gegevens nog meer</h2>
-    <p><strong>STRATO AG</strong> (Duitsland) host deze website, de database en e-mail in onze opdracht, op basis van een verwerkersovereenkomst. Betaal je een partnerpakket online, dan verwerkt <strong>Mollie B.V.</strong> (Amsterdam) de betaling; Mollie ontvangt je betaalgegevens en is daar zelf verantwoordelijk voor. STRATO slaat de gegevens op in datacenters in Duitsland. De kaart van Almere tekenen we zelf: als je die bekijkt, gaat er niets naar een kaartaanbieder. Om een vermelding op de kaart te zetten, zoekt onze server het openbare adres ervan op bij PDOK, de adressendienst van de overheid. We verkopen of delen geen persoonsgegevens voor marketing.</p>
+    <p><strong>STRATO GmbH</strong> (Duitsland) host deze website, de database en e-mail in onze opdracht, op basis van een verwerkersovereenkomst. Betaal je een partnerpakket online, dan verwerkt <strong>Mollie B.V.</strong> (Amsterdam) de betaling; Mollie ontvangt je betaalgegevens en is daar zelf verantwoordelijk voor. STRATO slaat de gegevens op in datacenters in Duitsland. De kaart van Almere tekenen we zelf: als je die bekijkt, gaat er niets naar een kaartaanbieder. Om een vermelding op de kaart te zetten, zoekt onze server het openbare adres ervan op bij PDOK, de adressendienst van de overheid. We verkopen of delen geen persoonsgegevens voor marketing.</p>
     <h2>Jouw rechten onder de AVG (GDPR)</h2>
     <p>Onder de Algemene Verordening Gegevensbescherming (AVG) heb je recht op inzage, rectificatie, verwijdering, beperking van en bezwaar tegen de verwerking van je persoonsgegevens, en op ontvangst van je gegevens in een bruikbaar formaat. Neem contact op via <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>; we reageren binnen een maand. Via Mijn account download je zelf je gegevens en verwijder je zelf je account; facturen die we volgens de belastingwet moeten bewaren, blijven dan bewaard zonder koppeling aan je account.</p>
     <p>Ben je niet tevreden over hoe we met je gegevens omgaan, dan heb je het recht een klacht in te dienen bij de <a href="https://autoriteitpersoonsgegevens.nl/" rel="noopener noreferrer">Autoriteit Persoonsgegevens</a>.</p>

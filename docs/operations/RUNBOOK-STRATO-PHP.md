@@ -29,7 +29,7 @@
 
 **What:** a full SQL dump of every table (the dumper lists tables itself, so new tables are never missed), streamed over SSH to the operator's computer and gzipped. STRATO's own backups are a second, independent copy, not the only one.
 
-**How often:** weekly, before every deploy, and before running any SQL script on live. Keep at least the last 8 weekly backups plus one per month for 12 months, on an encrypted disk. Delete older ones (retention, see the privacy draft).
+**How often:** weekly, before every deploy, and before running any SQL script on live. Keep the last 8 weekly backups plus one per month for 3 months, on an encrypted disk (Windows: check that BitLocker or device encryption is on). Delete older ones by hand, once a month together with the restore drill: the privacy page promises that deleted data is gone from the backups after about 3 months.
 
 ```powershell
 pwsh -File .\scripts\Backup-StratoDb.ps1 -SshTarget "<stu-account>@<host>.ssh.w1.strato.hosting"
@@ -51,8 +51,9 @@ It restores into a throwaway MariaDB container and compares the row count of eve
 2. Take a backup of the current (damaged) state first, so nothing is lost twice.
 3. Run the restore drill (section 3) on the backup you plan to use, so you know it is complete.
 4. In STRATO Klantenlogin → Datenbanken → phpMyAdmin, select the database, Import → the `.sql` file (unzip first). The dump drops and recreates each table.
-5. Undo step 1, then check `/healthz`, a detail page, login, and `/admin/systeem`.
-6. Write what happened in the incident log (section 6). Measure how long steps 1–5 took: that is your real recovery time.
+5. Delete again every account that was removed after that backup was made; otherwise a deleted person comes back. Compare the `users` table of the backup from step 2 with the restored one: an `id` that is only in the restored table was deleted in between. (Skip this only if the `users` table itself was damaged, and write that in the incident log.)
+6. Undo step 1, then check `/healthz`, a detail page, login, and `/admin/systeem`.
+7. Write what happened in the incident log (section 6). Measure how long steps 1–6 took: that is your real recovery time.
 
 ## 5. Incident playbooks
 
@@ -60,7 +61,7 @@ It restores into a throwaway MariaDB container and compares the row count of eve
 
 **5b. Suspected account takeover or admin misuse.** Demote the account in phpMyAdmin (`UPDATE users SET role='user' WHERE email=…`); since PR #78 this signs the account out on its next request. Changing the password also ends all other sessions. Check `portal_audit_events` for what the account did.
 
-**5c. Personal data breach (AVG/GDPR).** Contain first (5b, or take the site offline). Then the privacy contact decides within 72 hours of discovery whether to notify the Autoriteit Persoonsgegevens (Meldloket datalekken), and whether to inform the people affected. Record every breach in the incident log, also the ones that are not reported.
+**5c. Personal data breach (AVG/GDPR).** Contain first (5b, or take the site offline). Then the privacy contact decides within 72 hours of discovery whether to notify the Autoriteit Persoonsgegevens (Meldloket datalekken), and whether to inform the people affected. Mollie must hear about it as well, within 48 hours of discovery (Mollie User Agreement, article 7.2): that is earlier than the 72 hours. Record every breach in the incident log, also the ones that are not reported.
 
 **5d. Paid partner order not activated.** In Mollie dashboard find the payment, check its status. Mollie retries webhooks; once it arrives the order activates. If the webhook URL is wrong, fix `site_url` in `config.local.php`; for payments made in the meantime, ask Mollie support to resend the webhook or confirm the payment and activate the order by hand in `/admin/partners`.
 

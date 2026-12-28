@@ -284,6 +284,17 @@ function repo_record_audit(PDO $pdo, ?int $actorUserId, string $action, string $
         ->execute([$actorUserId, substr($action, 0, 60), substr($summary, 0, 300)]);
 }
 
+/**
+ * Deletes an account. Foreign keys remove what belongs to it (favourites, requests, photos) and keep
+ * orders, invoices and events without the link. The audit line does not say whose account it was.
+ */
+function repo_delete_account(PDO $pdo, int $userId, string $action, string $summary): void
+{
+    repo_record_audit($pdo, null, $action, $summary);
+    $pdo->prepare('UPDATE discovery_entries SET owner_user_id = NULL, owner_verified_at = NULL WHERE owner_user_id = ?')->execute([$userId]);
+    $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$userId]);
+}
+
 function happy_submission_extra_columns(PDO $pdo): string
 {
     return happy_schema_has($pdo, '19_event_times_and_details') ? ', street_address, postal_code, opening_hours_note' : '';

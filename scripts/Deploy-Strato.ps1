@@ -43,6 +43,7 @@ $appFiles = @(
     (Join-Path $PublicDir 'app\events.php'),
     (Join-Path $PublicDir 'app\map.php'),
     (Join-Path $PublicDir 'app\photos.php'),
+    (Join-Path $PublicDir 'app\retention.php'),
     (Join-Path $PublicDir 'app\qr.php'),
     (Join-Path $PublicDir 'app\twofactor.php'),
     (Join-Path $PublicDir 'app\schema.php'),

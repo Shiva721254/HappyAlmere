@@ -178,10 +178,11 @@ Assert-True ($dotCode -eq '403' -and $gitCode -eq '403') "Other dot-paths (/.wel
 # 2c. G07 P2: the privacy notice gives the AVG art. 13 information
 $privNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/privacy") -join "`n"
 Assert-True ($privNl -match 'Verwerkingsverantwoordelijke' -and $privNl -match 'Autoriteit Persoonsgegevens') "NL privacy page names the controller and the right to complain to the AP"
-Assert-True ($privNl -match 'STRATO AG' -and $privNl -match 'Mollie B\.V\.' -and $privNl -match '7 jaar') "NL privacy page lists processors and retention periods"
+Assert-True ($privNl -match 'STRATO GmbH' -and $privNl -match 'Mollie B\.V\.' -and $privNl -match '7 jaar') "NL privacy page lists processors and retention periods"
 $privEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/privacy") -join "`n"
 Assert-True ($privNl -match 'Btw-identificatienummer NL000000000B00' -and $privEn -match 'VAT ID NL000000000B00') "Privacy page shows the VAT ID"
 Assert-True ($privEn -match 'Dutch Data Protection Authority' -and $privEn -match 'Legal basis') "EN privacy page has legal bases and the complaint right"
+Assert-True ($privNl -match 'na 24 maanden zonder inloggen; je krijgt 30 dagen vooraf' -and $privNl -match 'claim 12 maanden na de beslissing' -and $privNl -match 'Back-ups' -and $privEn -match 'after 24 months without signing in; we e-mail you 30 days before' -and $privEn -match 'Backups') "Privacy page (NL + EN) gives the periods for accounts, declined requests and backups"
 
 # 3. R1 Public routes, 34 spots, SVG icons, 3-way filters, detail official link, SEO canonical/Microdata, www 301, 404, robots, sitemap
 $wwwRaw = (& $Curl -sS -i -H "Host: www.happyalmere.nl" "$BaseUrl/ontdek/kunstlinie-almere") -join "`n"
@@ -1258,7 +1259,8 @@ try {
 
     # 9. Schema version ledger and safe re-run of every SQL script (upgrade path on populated data)
     $sysHtml = (& $Curl -sS -b $adminJar -c $adminJar "$BaseUrl/admin/systeem") -join "`n"
-    Assert-True ($sysHtml -match 'Alle 23 databasescripts zijn toegepast') "/admin/systeem reports all 23 SQL scripts applied"
+    $sqlCount = @(Get-ChildItem (Join-Path $RepoRoot 'strato-php/sql') -Filter '*.sql').Count
+    Assert-True ($sysHtml -match "Alle $sqlCount databasescripts zijn toegepast") "/admin/systeem reports all $sqlCount SQL scripts applied"
     $sysUserCode = & $Curl -sS -b $userJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/systeem"
     Assert-True ($sysUserCode -eq '403' -or $sysUserCode -eq '302') "Non-admin cannot open /admin/systeem"
 
@@ -1313,7 +1315,7 @@ try {
     Invoke-PreviewSql "UPDATE discovery_entries SET street_address = 'Marinaweg 26', postal_code = '1361 AA', latitude = NULL, longitude = NULL, location_key = 'Marinaweg 26|1361AA' WHERE slug = 'marina-muiderzand'" | Out-Null
     & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$rootSecret" mariadb sh -c 'mariadb -uroot happyalmere < /docker-entrypoint-initdb.d/23_listing_corrections.sql'
     Assert-True ((Invoke-PreviewSql "SELECT CONCAT_WS('|', location_key, latitude) FROM discovery_entries WHERE slug = 'marina-muiderzand'") -eq 'Marinaweg 26|1361AC|52.341647') "SQL 23 finishes an address that was corrected by hand for one half"
-    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq '23') "schema_migrations holds exactly 23 versions after re-run"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM schema_migrations").Trim() -eq "$sqlCount") "schema_migrations holds exactly $sqlCount versions after re-run"
     Assert-True ((Invoke-PreviewSql "SELECT CONCAT(times_vary, (SELECT times_vary FROM local_events WHERE slug = 'repair-cafe-de-draaikolk-stad')) FROM local_events WHERE slug = 'repair-cafe-de-ruimte-poort'") -eq '01') "Re-running SQL 19 keeps an administrator's choice about varying times"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM discovery_entries").Trim() -eq $spotsBefore.Trim()) "Re-run keeps every listing (no duplicates, no loss)"
     Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM users").Trim() -eq $usersBefore.Trim()) "Re-run keeps every user account"
@@ -1369,6 +1371,69 @@ try {
     & $Curl -sS -o $NullDevice "$BaseUrl/api/v1/meta" | Out-Null
     $hk = Invoke-PreviewSql "SELECT (SELECT COUNT(*) FROM portal_rate_limits WHERE bucket_key = 'old-test-bucket'), (SELECT COUNT(*) FROM portal_audit_events WHERE action = 'test.old'), (SELECT COUNT(*) FROM portal_audit_events WHERE action = 'test.recent'), (SELECT COUNT(*) FROM listing_correction_tips WHERE message = 'Oude verwerkte testtip')"
     Assert-True (($hk.Trim() -split '\s+') -join ',' -eq '0,0,1,0') "Housekeeping deletes old rate-limit rows, audit events > 12 months and handled tips > 12 months, keeps recent ones (P3)"
+
+    # 8e. G07 R2, R3 and R6: unused and unconfirmed accounts, declined requests
+    $ret = @(
+        # name, last sign-in, created, warned, unconfirmed, role
+        @('warn',        'NOW() - INTERVAL 710 DAY',  'NOW() - INTERVAL 3 YEAR',  'NULL', 0, 'user'),
+        @('unwarned',    'NOW() - INTERVAL 30 MONTH', 'NOW() - INTERVAL 3 YEAR',  'NULL', 0, 'user'),
+        @('gone',        'NOW() - INTERVAL 25 MONTH', 'NOW() - INTERVAL 3 YEAR',  'NOW() - INTERVAL 31 DAY', 0, 'user'),
+        @('justwarned',  'NOW() - INTERVAL 25 MONTH', 'NOW() - INTERVAL 3 YEAR',  'NOW() - INTERVAL 10 DAY', 0, 'user'),
+        @('cameback',    'NOW() - INTERVAL 1 MONTH',  'NOW() - INTERVAL 3 YEAR',  'NOW() - INTERVAL 2 MONTH', 0, 'user'),
+        @('oldwarning',  'NOW() - INTERVAL 25 MONTH', 'NOW() - INTERVAL 6 YEAR',  'NOW() - INTERVAL 26 MONTH', 0, 'user'),
+        @('norecord',    'NULL',                      'NOW() - INTERVAL 3 YEAR',  'NULL', 0, 'user'),
+        @('partner',     'NOW() - INTERVAL 25 MONTH', 'NOW() - INTERVAL 3 YEAR',  'NOW() - INTERVAL 31 DAY', 0, 'user'),
+        @('admin',       'NOW() - INTERVAL 25 MONTH', 'NOW() - INTERVAL 3 YEAR',  'NOW() - INTERVAL 31 DAY', 0, 'admin'),
+        @('unconfirmed', 'NULL',                      'NOW() - INTERVAL 31 DAY',  'NULL', 1, 'user'),
+        @('newcomer',    'NULL',                      'NOW() - INTERVAL 29 DAY',  'NULL', 1, 'user'),
+        @('confirmed',   'NULL',                      'NOW() - INTERVAL 31 DAY',  'NULL', 0, 'user')
+    )
+    foreach ($r in $ret) {
+        Invoke-PreviewSql "INSERT INTO users (email, pass_hash, last_login_at, created_at, inactive_warned_at, email_unconfirmed, role) VALUES ('ret-$($r[0])@example.test', 'x', $($r[1]), $($r[2]), $($r[3]), $($r[4]), '$($r[5])')" | Out-Null
+    }
+    $retSlugs = @((Invoke-PreviewSql "SELECT slug FROM discovery_entries WHERE owner_user_id IS NULL AND partner_tier = 'free' ORDER BY id DESC LIMIT 2") -split "`n" | ForEach-Object { $_.Trim() })
+    Invoke-PreviewSql "UPDATE discovery_entries SET owner_user_id = (SELECT id FROM users WHERE email = 'ret-gone@example.test'), owner_verified_at = NOW() WHERE slug = '$($retSlugs[0])'; UPDATE discovery_entries SET owner_user_id = (SELECT id FROM users WHERE email = 'ret-partner@example.test'), owner_verified_at = NOW(), partner_tier = 'supporter', partner_until = UTC_DATE() WHERE slug = '$($retSlugs[1])'" | Out-Null
+    Invoke-PreviewSql "INSERT INTO partner_orders (user_id, entry_slug, tier, billing_months, amount_cents, currency, status, provider, invoice_reference, customer_email) SELECT id, '$($retSlugs[0])', 'supporter', 3, 100, 'EUR', 'paid', 'manual', 'HA-RET-1', email FROM users WHERE email = 'ret-gone@example.test'" | Out-Null
+    foreach ($c in @(@('rejected', 13), @('rejected', 11), @('approved', 13))) {
+        $when = "UTC_TIMESTAMP() - INTERVAL $($c[1]) MONTH"
+        Invoke-PreviewSql "INSERT INTO business_claims (user_id, entry_slug, claimant_role, proposed_changes, status, reviewed_at) SELECT id, 'kunstlinie-almere', 'Test', 'ret-$($c[0])-$($c[1])', '$($c[0])', $when FROM users WHERE email = 'ret-confirmed@example.test'; INSERT INTO business_submissions (user_id, title, category, district, description, status, reviewed_at) SELECT id, 'ret-$($c[0])-$($c[1])', 'food', 'Almere Stad', 'Test', '$($c[0])', $when FROM users WHERE email = 'ret-confirmed@example.test'" | Out-Null
+    }
+    function Invoke-Housekeeping {
+        Invoke-PreviewSql "UPDATE portal_rate_limits SET window_start = 0 WHERE bucket_key = '~housekeeping'" | Out-Null
+        & $Curl -sS -o $NullDevice "$BaseUrl/api/v1/meta" | Out-Null
+    }
+    $left = "SELECT GROUP_CONCAT(SUBSTRING_INDEX(SUBSTRING(email, 5), '@', 1) ORDER BY id) FROM users WHERE email LIKE 'ret-%'"
+    $kept = 'warn,unwarned,justwarned,cameback,oldwarning,norecord,partner,admin,newcomer,confirmed'
+
+    # The switch: nothing is deleted before SQL 25 is recorded
+    Invoke-PreviewSql "DELETE FROM schema_migrations WHERE version = '25_account_retention'" | Out-Null
+    Invoke-Housekeeping
+    Assert-True ((Invoke-PreviewSql $left).Trim() -eq (($ret | ForEach-Object { $_[0] }) -join ',')) "No account is cleaned up while SQL 25 is not recorded"
+    Get-Content -Raw (Join-Path $RepoRoot 'strato-php/sql/25_account_retention.sql') | & docker compose --env-file $EnvFile -f $ComposeFile exec -T -e "MYSQL_PWD=$(Get-EnvValue $EnvFile 'DB_ROOT_SECRET')" mariadb mariadb -uroot happyalmere
+    Assert-True ($LASTEXITCODE -eq 0) "SQL 25 can be run again"
+
+    # Mail goes out after the response: wait for the last of the three
+    Invoke-Housekeeping
+    $warnedNow = "SELECT COUNT(*) FROM users WHERE email IN ('ret-warn@example.test', 'ret-unwarned@example.test', 'ret-oldwarning@example.test') AND inactive_warned_at > NOW() - INTERVAL 1 HOUR"
+    for ($i = 0; $i -lt 20 -and (Invoke-PreviewSql $warnedNow).Trim() -ne '3'; $i++) { Start-Sleep -Milliseconds 500 }
+    Assert-True ((Invoke-PreviewSql $left).Trim() -eq $kept) "Only the warned unused account and the unconfirmed account are deleted; administrators, running packages and people who came back stay (R2, R3)"
+    Assert-True ((Invoke-PreviewSql $warnedNow).Trim() -eq '3') "Accounts close to or past 24 months are warned first, also when an older warning was followed by a sign-in"
+    $retMail = Get-LastMail 'ret-warn@example.test'
+    $expectedDay = (Invoke-PreviewSql "SELECT DATE_FORMAT(GREATEST(last_login_at + INTERVAL 24 MONTH, NOW() + INTERVAL 30 DAY), '%d-%m-%Y') FROM users WHERE email = 'ret-warn@example.test'").Trim()
+    Assert-True ($retMail -match "vanaf $expectedDay" -and $retMail -match '/account/login' -and $retMail -match 'We will therefore delete your account') "The warning (NL + EN) names the date and how to keep the account"
+    Assert-True ((Get-MailCount 'ret-norecord@example.test') + (Get-MailCount 'ret-justwarned@example.test') + (Get-MailCount 'ret-cameback@example.test') + (Get-MailCount 'ret-partner@example.test') + (Get-MailCount 'ret-admin@example.test') -eq 0) "Nobody else gets a warning"
+    Assert-True ((Invoke-PreviewSql "SELECT CONCAT((SELECT COUNT(*) FROM partner_orders WHERE invoice_reference = 'HA-RET-1' AND user_id IS NULL AND customer_email = 'ret-gone@example.test'), (SELECT COUNT(*) FROM discovery_entries WHERE slug = '$($retSlugs[0])' AND owner_user_id IS NULL AND owner_verified_at IS NULL AND is_published = 1), (SELECT COUNT(*) FROM portal_audit_events WHERE action IN ('account.inactive_deleted', 'account.unconfirmed_deleted') AND actor_user_id IS NULL))").Trim() -eq '112') "After the clean-up the order is kept without the account, the listing stays online without owner, and both deletions are in the audit log"
+    Assert-True ((Invoke-PreviewSql "SELECT CONCAT_WS('|', (SELECT GROUP_CONCAT(proposed_changes ORDER BY id) FROM business_claims WHERE proposed_changes LIKE 'ret-%'), (SELECT GROUP_CONCAT(title ORDER BY id) FROM business_submissions WHERE title LIKE 'ret-%'))").Trim() -eq 'ret-rejected-11,ret-approved-13|ret-rejected-11,ret-approved-13') "Declined submissions and claims go 12 months after the decision; recent and approved ones stay (R6)"
+    Invoke-Housekeeping
+    Assert-True ((Invoke-PreviewSql $left).Trim() -eq $kept -and (Get-MailCount 'ret-warn@example.test') -eq 1) "The next run sends no second warning and deletes nobody else"
+
+    # No mail server: no warning is recorded, so nobody can be deleted for inactivity
+    Invoke-PreviewSql "UPDATE users SET inactive_warned_at = NULL WHERE email = 'ret-unwarned@example.test'" | Out-Null
+    & docker compose --env-file $EnvFile -f $ComposeFile stop mail-sink 2>&1 | Out-Null
+    Invoke-Housekeeping
+    Start-Sleep -Seconds 2
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM users WHERE email = 'ret-unwarned@example.test' AND inactive_warned_at IS NULL").Trim() -eq '1') "A warning that could not be sent is not recorded"
+    & docker compose --env-file $EnvFile -f $ComposeFile start mail-sink 2>&1 | Out-Null
 
     # 8. Low-risk hardening from the 7 Dec 2026 review (F6, F7, F8)
     # 8a. F6: a client-sent X-Forwarded-Proto header must not switch on HTTPS-only behaviour

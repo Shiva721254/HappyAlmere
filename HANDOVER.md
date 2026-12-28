@@ -1,5 +1,13 @@
 # HappyAlmere implementation handover
 
+## Retention handover (28 December 2026)
+
+- **Base:** `main` @ `0873690`. **Branch:** `feature/account-retention`. Not merged, not deployed.
+- **Changes:** new `app/retention.php` and `sql/25_account_retention.sql`; `app/mail.php` (`happy_mail_later()` can report acceptance), `repo_delete_account()` shared with the delete button, privacy page, runbook, harness section 8e.
+- **Design:** nothing is deleted until SQL 25 is recorded. A warning counts only when the mail server accepted it and no sign-in followed. Every deletion checks its conditions again under a row lock.
+- **Number 24** belongs to the terms of sale (pull request #110). The two branches touch the same lists; merge the second one with both lines kept.
+- **Open (owner):** check the STRATO log period and the backups on the PC before the deploy (DEPLOY step 5n).
+
 ## G06/G07 security and privacy handover (11 December 2026)
 
 - **Base:** `main` @ `c04feb7`. **Branch:** `fix/g06-g07-security-privacy`, pull request into `main`. Not merged, not deployed.

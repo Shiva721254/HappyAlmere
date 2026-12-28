@@ -1,5 +1,13 @@
 # Governance and integration chronology — 19 November 2026
 
+## Data is kept no longer than needed (28 December 2026)
+
+- Accounts without a sign-in for 24 months are deleted, 30 days after a warning e-mail (NL + EN). Signing in once keeps the account. Administrators and owners with a running partner package are left out, and without an accepted warning nothing is deleted.
+- Accounts that never confirm their e-mail address are deleted after 30 days; the confirmation e-mail says so. Declined submissions and claims are deleted 12 months after the decision.
+- Orders and invoices stay for 7 years, without a link to the account.
+- The privacy page names these periods, the backups (about 3 months), the server logs (6 weeks, error logs 5 days) and submitted events, and calls the host by its current name, STRATO GmbH.
+- New SQL `25_account_retention.sql`, which also switches the clean-up on.
+
 ## Honest text about paid partners (28 December 2026)
 
 - The page of a listing with an active partner package no longer says "zonder betaalde plaatsing" / "no paid placement" next to the partner label. It now says that the business has a paid partner package, and that this gives no higher place in the search results. Other listings keep their text.

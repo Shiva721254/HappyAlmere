@@ -145,8 +145,9 @@ function happy_mail_send(string $to, string $subject, string $body): bool
 /**
  * Sends after the response, so a slow mail server does not hold up the page and (where PHP runs as
  * FastCGI) the response time does not reveal whether an address has an account.
+ * $onSent runs only when the mail server accepted the message.
  */
-function happy_mail_later(string $to, string $subject, string $body): void
+function happy_mail_later(string $to, string $subject, string $body, ?Closure $onSent = null): void
 {
     if (!happy_mail_enabled()) {
         return;
@@ -161,12 +162,14 @@ function happy_mail_later(string $to, string $subject, string $body): void
             if (function_exists('fastcgi_finish_request')) {
                 fastcgi_finish_request();
             }
-            foreach ($queue as [$to, $subject, $body]) {
-                happy_mail_send($to, $subject, $body);
+            foreach ($queue as [$to, $subject, $body, $onSent]) {
+                if (happy_mail_send($to, $subject, $body) && $onSent !== null) {
+                    $onSent();
+                }
             }
         });
     }
-    $queue->append([$to, $subject, $body]);
+    $queue->append([$to, $subject, $body, $onSent]);
 }
 
 // --- Password reset ---
@@ -296,6 +299,7 @@ function happy_email_confirm_send(PDO $pdo, int $userId, string $email): bool
     happy_mail_later($email, t('confirm_mail_subject'), t('confirm_mail_body', [
         'link' => happy_load_config()['site_url'] . '/account/email-bevestigen?token=' . $token,
         'hours' => (string) HAPPY_CONFIRM_HOURS,
+        'days' => (string) HAPPY_UNCONFIRMED_DAYS,
     ]));
     return true;
 }

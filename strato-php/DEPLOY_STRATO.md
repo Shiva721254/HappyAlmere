@@ -125,6 +125,13 @@ New photos wait in `/admin/moderatie`. An approved photo can be taken off the si
 ## Step 5l — Listing corrections (27 December 2026)
 Upload `app/schema.php`, then run `strato-php/sql/23_listing_corrections.sql` in phpMyAdmin (after 22, safe to re-run). It changes a value only while the old one is still there.
 
+## Step 5n — Retention of accounts and declined requests (28 December 2026)
+Needs working e-mail (step 5d) and `app_secret`.
+1. **Check first**, because the new privacy page says so: the STRATO logs go back 6 weeks (customer login, Databases en webspace, Statistiek, Logfiles), and backups older than about 3 months are deleted from your computer.
+2. Make a backup. Upload the files, then run `strato-php/sql/25_account_retention.sql` in phpMyAdmin right away (safe to re-run). It adds one column and **switches the automatic deletion on**; until then the site deletes nothing extra.
+
+From then on, at most once an hour: accounts without a confirmed address go after 30 days, declined submissions and claims 12 months after the decision, and accounts without a sign-in for 24 months after a warning e-mail 30 days before. Sign-ins are recorded since SQL 14, so the first warning for inactivity cannot go out before November 2028. Deletions are in `portal_audit_events` (`account.inactive_deleted`, `account.unconfirmed_deleted`).
+
 ## Step 5b — Optional: Online Partner Payments via Mollie (R4)
 1. In STRATO phpMyAdmin, run `strato-php/sql/12_mollie_partner_payments.sql` (safe to re-run).
 2. In the Mollie dashboard (my.mollie.com), enable iDEAL and copy the **test** API key (`test_...`).

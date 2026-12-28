@@ -486,7 +486,8 @@ function happy_rate_limit_allow(PDO $pdo, string $scope, int $maxHits, int $wind
  * P3 (G07) storage limitation without a cron job: piggy-backs on the first rate-limited request
  * after an hour has passed. The time of the last run is kept in a marker row in portal_rate_limits.
  * Deletes rate-limit rows older than one day, audit events older than audit_retention_months and
- * handled correction tips older than tip_retention_months. A failure is logged, never shown.
+ * handled correction tips older than tip_retention_months, and runs app/retention.php for accounts
+ * and declined requests. A failure is logged, never shown.
  */
 function happy_housekeeping(PDO $pdo): void
 {
@@ -522,6 +523,7 @@ function happy_housekeeping(PDO $pdo): void
             // One day after expiry; the hourly request limit only looks back one hour.
             $pdo->exec('DELETE FROM password_reset_tokens WHERE expires_at < (UTC_TIMESTAMP() - INTERVAL 1 DAY)');
         }
+        happy_retention_run($pdo);
     } catch (Throwable $e) {
         error_log('[happyalmere] housekeeping skipped: ' . get_class($e) . ': ' . $e->getMessage());
     }
