@@ -1267,6 +1267,12 @@ nav a.nav-lang:hover {
 
 .price-table td + td { white-space: nowrap; }
 
+@media (max-width: 374px) {
+    .price-table { font-size: 0.8rem; }
+    .price-table th,
+    .price-table td { padding: 0.5rem 0.2rem; }
+}
+
 /* Owner edits: comparison table and checkbox group */
 .edit-diff { table-layout: fixed; }
 fieldset.form-field { border: 0; padding: 0; margin: 0; }
