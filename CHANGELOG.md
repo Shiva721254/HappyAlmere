@@ -1,5 +1,14 @@
 # Governance and integration chronology — 19 November 2026
 
+## Security review fixes (28 December 2026)
+
+- A payment that was refunded or charged back before the package started no longer starts it. Administrators are told to cancel the order.
+- `/admin/moderatie` separates "Goedkeuren als eigenaar" from "Alleen wijziging verwerkt", and shows who sent the request and who owns the listing now. Replacing an existing owner needs an extra tick.
+- `returnUrl` refuses every control character, so a login link cannot lead to another site.
+- Login limits count first and decide afterwards, and one password or code is checked at a time per account, so simultaneous requests get no extra attempts.
+- Logging in with an unknown address takes as long as with a known one. The claim form has the same limit as the other forms: 10 in 10 minutes.
+- PHP messages are never shown to visitors, whatever the server's own setting is.
+
 ## Honest text about paid partners (28 December 2026)
 
 - The page of a listing with an active partner package no longer says "zonder betaalde plaatsing" / "no paid placement" next to the partner label. It now says that the business has a paid partner package, and that this gives no higher place in the search results. Other listings keep their text.

@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+// Visitors never see PHP messages (they contain folder names), whatever the server's own setting is.
+ini_set('display_errors', '0');
+
 /**
  * HappyAlmere STRATO Shared Hosting Front Controller (R1 + R2 + R3).
  */
@@ -92,10 +95,11 @@ function require_confirmed_email(PDO $pdo, array $user): void
 /** Asks a signed-in user for the password again, with the same limits as the login page. */
 function require_account_password(PDO $pdo, int $userId, string $password, string $wrongMessage): void
 {
+    $free = happy_login_one_at_a_time($pdo, $userId);
     $stmt = $pdo->prepare('SELECT pass_hash, locked_until FROM users WHERE id = ?');
     $stmt->execute([$userId]);
     $row = $stmt->fetch();
-    if (!happy_rate_limit_allow($pdo, 'auth_login', 15, 300) || happy_login_locked($row['locked_until'])) {
+    if (!$free || !happy_rate_limit_allow($pdo, 'auth_login', 15, 300) || happy_login_locked($row['locked_until'])) {
         happy_flash_set('error', t('account_export_wait'));
         happy_redirect('/account');
     }
@@ -771,7 +775,18 @@ try {
             $stmt = $pdo->prepare('SELECT id, email, pass_hash, role, locked_until, ' . $totpColumn . ' FROM users WHERE email = ? LIMIT 1');
             $stmt->execute([$email]);
             $u = $stmt->fetch();
+            $free = true;
+            if ($u) {
+                $free = happy_login_one_at_a_time($pdo, (int) $u['id']);
+                $stmt->execute([$email]); // again: another request may have locked the account meanwhile
+                $u = $stmt->fetch();
+            }
 
+            if ($u && !$free) {
+                http_response_code(429);
+                render_layout('Inloggen', view_login('Te veel inlogpogingen. Probeer het over enkele minuten opnieuw.', null, $email, $returnUrl, happy_password_reset_available($pdo)), ['noindex' => true]);
+                exit;
+            }
             if ($u && happy_login_locked($u['locked_until'])) {
                 render_layout('Inloggen', view_login('Dit account is tijdelijk vergrendeld na te veel mislukte pogingen. Probeer het over 15 minuten opnieuw.', null, $email, $returnUrl, happy_password_reset_available($pdo)), ['noindex' => true]);
                 exit;
@@ -797,6 +812,9 @@ try {
 
             if ($u) {
                 happy_count_failed_login($pdo, (int) $u['id']);
+            } else {
+                // The same work as checking a password, so the response time does not reveal who has an account.
+                happy_hash_passphrase($pass);
             }
 
             render_layout('Inloggen', view_login('Onjuist e-mailadres of wachtwoord.', null, $email, $returnUrl, happy_password_reset_available($pdo)), ['noindex' => true]);
@@ -816,6 +834,7 @@ try {
         $err = null;
         if ($method === 'POST') {
             require_csrf_or_400();
+            $free = happy_login_one_at_a_time($pdo, (int) $step2['uid']);
             $stmt = $pdo->prepare('SELECT id, pass_hash, totp_secret, locked_until FROM users WHERE id = ?');
             $stmt->execute([$step2['uid']]);
             $u = $stmt->fetch();
@@ -824,7 +843,7 @@ try {
                 unset($_SESSION['login_step2']); // password or two-step login changed in the meantime
                 happy_redirect('/account/login');
             }
-            if (!happy_rate_limit_allow($pdo, 'auth_login', 15, 300)) {
+            if (!$free || !happy_rate_limit_allow($pdo, 'auth_login', 15, 300)) {
                 http_response_code(429);
                 $err = 'Te veel inlogpogingen. Probeer het over enkele minuten opnieuw.';
             } elseif (happy_login_locked($u['locked_until'])) {
@@ -1073,6 +1092,7 @@ try {
         $newCodes = null;
         if ($method === 'POST') {
             require_csrf_or_400();
+            $free = happy_login_one_at_a_time($pdo, (int) $user['id']);
             $stmt = $pdo->prepare('SELECT pass_hash, locked_until FROM users WHERE id = ?');
             $stmt->execute([$user['id']]);
             $row = $stmt->fetch();
@@ -1080,7 +1100,7 @@ try {
             $code = (string) ($_POST['code'] ?? '');
             $action = (string) ($_POST['action'] ?? '');
             $passwordOk = password_verify((string) ($_POST['currentPassphrase'] ?? ''), $hash);
-            if (!happy_rate_limit_allow($pdo, 'auth_login', 15, 300) || happy_login_locked($row['locked_until'])) {
+            if (!$free || !happy_rate_limit_allow($pdo, 'auth_login', 15, 300) || happy_login_locked($row['locked_until'])) {
                 http_response_code(429);
                 $err = 'Te veel pogingen. Probeer het over 15 minuten opnieuw.';
             } elseif (!$passwordOk) {
@@ -1472,6 +1492,11 @@ try {
                 render_layout('Claim of wijziging', view_portal_claim($entry, $input, 'Beschrijf de gewenste wijziging (min. 15 tekens).'), ['noindex' => true]);
                 exit;
             }
+            if (!happy_rate_limit_allow($pdo, 'portal_claim', 10, 600)) {
+                http_response_code(429);
+                render_layout('Claim of wijziging', view_portal_claim($entry, $input, 'Te veel verzoeken kort achter elkaar. Probeer het later opnieuw.'), ['noindex' => true]);
+                exit;
+            }
             repo_create_claim($pdo, (int) $user['id'], $slug, $input['claimantRole'], $input['proposedChanges']);
             happy_flash_set('status', 'Je claim / wijzigingsverzoek is ontvangen en wordt beoordeeld.');
             happy_redirect('/portal');
@@ -1571,13 +1596,15 @@ try {
             happy_redirect('/admin/moderatie');
         }
 
-        if (preg_match('#^/admin/moderatie/claim/(\d+)/(goedkeuren|afwijzen)$#', $path, $m) && $method === 'POST') {
+        if (preg_match('#^/admin/moderatie/claim/(\d+)/(goedkeuren|verwerkt|afwijzen)$#', $path, $m) && $method === 'POST') {
             require_csrf_or_400();
             $note = mb_substr(trim((string) ($_POST['moderatorNote'] ?? '')), 0, 400, 'UTF-8');
-            $decision = $m[2] === 'goedkeuren' ? 'approved' : 'rejected';
-            if (repo_decide_claim($pdo, (int) $m[1], (int) $user['id'], $decision, $note)) {
+            $decision = $m[2] === 'afwijzen' ? 'rejected' : 'approved';
+            if (repo_decide_claim($pdo, (int) $m[1], (int) $user['id'], $decision, $note, $m[2] === 'goedkeuren', ($_POST['replaceOwner'] ?? '') === '1')) {
                 happy_mail_decision($pdo, 'claim', (int) $m[1], $decision === 'approved');
-                happy_flash_set('status', $decision === 'approved' ? 'Claim goedgekeurd.' : 'Claim afgewezen.');
+                happy_flash_set('status', ['goedkeuren' => 'Claim goedgekeurd.', 'verwerkt' => 'Verzoek verwerkt. De eigenaar is niet gewijzigd.', 'afwijzen' => 'Claim afgewezen.'][$m[2]]);
+            } else {
+                happy_flash_set('status', 'Niet uitgevoerd: het verzoek is al behandeld, of deze plek heeft al een andere eigenaar. Vink dan eerst aan dat je die wilt vervangen.');
             }
             happy_redirect('/admin/moderatie');
         }
