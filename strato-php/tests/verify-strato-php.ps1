@@ -909,10 +909,12 @@ try {
 
     Assert-True ($bizNlHtml -match '€199/jaar\) excl\. btw' -and $bizEnHtml -match '€199/yr\) excl\. VAT') "Partner prices say that VAT is not included (NL and EN)"
     $termsHtml = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/voorwaarden") -join "`n"
-    foreach ($part in @('handelsnaam van Voorbeeld Handelsnaam', 'KvK-nummer: 00000000', 'Telefoon: 036 000 00 00', '€ 27,00</td><td>€ 32,67', '€ 199,00</td><td>€ 240,79', 'tot en met 14 dagen na de start', 'Mollie B\.V\.')) {
+    foreach ($part in @('handelsnaam van Voorbeeld Handelsnaam', 'KvK-nummer: 00000000', 'Telefoon: <a href="tel:0360000000">036 000 00 00</a>', '€ 27,00</td><td>€ 32,67', '€ 199,00</td><td>€ 240,79', 'tot en met 14 dagen na de start', 'Mollie B\.V\.')) {
         Assert-True ($termsHtml -match $part) "Terms of sale show: $part"
     }
     Assert-True (((& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/voorwaarden") -join '') -match 'the Dutch text is binding') "The English site says that the terms are in Dutch"
+    Assert-True ($termsHtml -match 'Partnervoorwaarden</a>') "The footer links to the terms"
+    Assert-True ($bizNlHtml -match 'Liever bellen\? <a href="tel:0360000000">' -and $bizEnHtml -match 'Prefer to call\? <a href="tel:' -and ((& $Curl -sS "$BaseUrl/privacy") -join '') -match 'Telefoon: <a href="tel:0360000000">') "The phone number is on the pages for businesses and the privacy page"
     $termsPdf = Get-Pdf $userJar '/voorwaarden.pdf'
     Assert-True ($termsPdf -match '^%PDF-1\.4' -and $termsPdf -match '%%EOF\s*$' -and $termsPdf -match 'Versie 1\.0, pagina 1 van [2-9]' -and $termsPdf -match '14\.4') "The terms can be saved as a PDF of several pages"
     $mollieCode = & $Curl -sS -o $NullDevice -w '%{http_code}' -X POST -d "id=tr_test12345" "$BaseUrl/webhooks/mollie"

@@ -5,8 +5,8 @@
 - New page `/voorwaarden` and the same text as `/voorwaarden.pdf` (`app/terms.php`), with a link in the footer. Prices come from the catalogue that the order form charges. The refund rule: the full amount back until 14 days after the start of a new package, then none.
 - The order form has a required checkbox for the terms, and the server refuses an order without it. The accepted version is kept with the order (new SQL `24_order_terms.sql`) and shown on `/admin/partners`.
 - `/ondernemers` and `/business` say that the partner prices do not include VAT.
-- New optional setting `company_phone`, shown in the terms.
-- The text is a draft: a legal review and the owner's approval are needed before it goes live.
+- New optional setting `company_phone`: the public phone number in the terms, on `/ondernemers` and `/business`, and on the privacy page.
+- Uploading the files publishes the terms, so the owner decides when.
 
 ## Honest text about paid partners (28 December 2026)
 

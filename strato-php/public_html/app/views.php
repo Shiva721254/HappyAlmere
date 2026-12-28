@@ -602,6 +602,10 @@ function view_business(): string
 {
     $cfg = happy_load_config();
     $portalOn = (bool) ($cfg['portal_enabled'] ?? true);
+    $phone = happy_phone_link();
+    if ($phone !== '') {
+        $phone = '<p>' . (happy_is_en() ? 'Prefer to call? ' : 'Liever bellen? ') . $phone . '</p>';
+    }
     if (happy_is_en()) {
         $cta = $portalOn
             ? '<a class="button" href="/portal/aanmelden">Submit your spot via portal</a><a class="button-secondary" href="/">Back to overview</a>'
@@ -653,6 +657,7 @@ function view_business(): string
             <p>Create a free account and submit your place via the business portal, or email <a href="mailto:info@happyalmere.nl">info@happyalmere.nl</a>.</p>
         </article>
     </div>
+    {$phone}
     <div class="page-actions">
         {$cta}
         <a class="reset-link" href="/privacy#correctie">Correction &amp; privacy policy</a>
@@ -716,6 +721,7 @@ HTML;
             <p>We gaan graag in gesprek met Almeerse ondernemers om te horen wat echt helpt — altijd met behoud van rust, transparantie en privacy voor bezoekers.</p>
         </article>
     </div>
+    {$phone}
     <div class="page-actions">
         {$cta}
         <a class="reset-link" href="/privacy#correctie">Correctie- en privacybeleid</a>
@@ -748,6 +754,10 @@ function view_privacy(): string
     if ($vatId !== '') {
         $controller .= '<br>' . ($isEn ? 'VAT ID ' : 'Btw-identificatienummer ') . e($vatId);
     }
+    $phone = happy_phone_link();
+    if ($phone !== '') {
+        $phone = '<br>' . ($isEn ? 'Phone: ' : 'Telefoon: ') . $phone;
+    }
     $auditMonths = max(1, (int) ($cfg['audit_retention_months'] ?? 12));
     $tipMonths = max(1, (int) ($cfg['tip_retention_months'] ?? 12));
 
@@ -774,7 +784,7 @@ function view_privacy(): string
     <h1>Privacy and data protection</h1>
     <p class="lead">HappyAlmere is built on data minimization: we collect as little data as possible, set zero tracking cookies, and never sell personal data.</p>
     <h2>Who is responsible</h2>
-    <p>The controller for the personal data on this website is:<br>{$controller}<br>E-mail: <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a></p>
+    <p>The controller for the personal data on this website is:<br>{$controller}<br>E-mail: <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>{$phone}</p>
     <div class="info-grid">
         <article class="info-card">
             <h2>No tracking or ads</h2>
@@ -837,7 +847,7 @@ HTML;
     <h1>Privacy en gegevensbescherming</h1>
     <p class="lead">HappyAlmere is gebouwd volgens het principe van dataminimalisatie: we verzamelen zo min mogelijk gegevens, plaatsen geen trackingcookies en verkopen nooit data.</p>
     <h2>Wie is verantwoordelijk</h2>
-    <p>Verwerkingsverantwoordelijke voor de persoonsgegevens op deze website is:<br>{$controller}<br>E-mail: <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a></p>
+    <p>Verwerkingsverantwoordelijke voor de persoonsgegevens op deze website is:<br>{$controller}<br>E-mail: <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>{$phone}</p>
     <div class="info-grid">
         <article class="info-card">
             <h2>Geen tracking of advertenties</h2>

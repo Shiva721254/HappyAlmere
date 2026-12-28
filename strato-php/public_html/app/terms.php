@@ -132,6 +132,13 @@ function happy_terms_articles(): array
     ];
 }
 
+/** The public phone number as a link to call, or '' when it is not set. */
+function happy_phone_link(): string
+{
+    $phone = trim((string) (happy_load_config()['company_phone'] ?? ''));
+    return $phone === '' ? '' : '<a href="tel:' . e((string) preg_replace('/[^0-9+]/', '', $phone)) . '">' . e($phone) . '</a>';
+}
+
 function view_terms(): string
 {
     $inline = static fn(string $s): string => str_replace(
@@ -143,7 +150,10 @@ function view_terms(): string
     foreach (happy_terms_articles() as $i => $article) {
         $body .= '<h2>' . ($i + 1) . '. ' . e($article['title']) . '</h2>';
         if (($article['block'] ?? '') === 'seller') {
-            $body .= '<p>' . implode('<br>', array_map($inline, happy_terms_seller_lines())) . '</p>';
+            $body .= '<p>' . implode('<br>', array_map(
+                static fn(string $line): string => str_starts_with($line, 'Telefoon: ') ? 'Telefoon: ' . happy_phone_link() : $inline($line),
+                happy_terms_seller_lines()
+            )) . '</p>';
         } elseif (($article['block'] ?? '') === 'prices') {
             $body .= '<table class="data-table price-table"><thead><tr><th scope="col">Pakket</th><th scope="col">Looptijd</th><th scope="col">Excl. btw</th><th scope="col">Incl. '
                 . happy_vat_rate_percent() . '% btw</th></tr></thead><tbody>';
