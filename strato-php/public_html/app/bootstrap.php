@@ -438,7 +438,37 @@ function happy_validate_passphrase(string $plain): ?string
     if (!preg_match('/[A-Z]/', $plain) || !preg_match('/[a-z]/', $plain) || !preg_match('/[0-9]/', $plain)) {
         return 'Gebruik minimaal 1 hoofdletter, 1 kleine letter en 1 cijfer.';
     }
+    if (happy_passphrase_is_guessable($plain)) {
+        return 'Dit wachtwoord is te makkelijk te raden. Gebruik bijvoorbeeld drie of vier losse woorden met een cijfer.';
+    }
     return null;
+}
+
+/**
+ * True for a common word or keyboard row dressed up with digits and symbols, such as "Welkom123456!".
+ * These pass the length and character rules but are the first ones an attacker tries. A common word
+ * inside a longer phrase is fine.
+ */
+function happy_passphrase_is_guessable(string $plain): bool
+{
+    $common = [
+        'admin', 'administrator', 'almere', 'amsterdam', 'azerty', 'beheer', 'beheerder', 'dragon', 'flevoland',
+        'geheim', 'happy', 'happyalmere', 'iloveyou', 'letmein', 'login', 'nederland', 'password', 'qwerty',
+        'qwertyuiop', 'secret', 'test', 'user', 'wachtwoord', 'welcome', 'welkom', 'winter', 'zomer', 'lente',
+        'herfst', 'summer', 'spring', 'autumn',
+    ];
+    // Digits and symbols around the word go first, then "p@ssw0rd" is read as "password".
+    $core = (string) preg_replace('/^[^a-z]+|[^a-z]+$/', '', strtolower($plain));
+    $plainLetters = (string) preg_replace('/[^a-z]+/', '', $core);
+    $readLetters = (string) preg_replace('/[^a-z]+/', '', strtr($core, ['0' => 'o', '1' => 'i', '3' => 'e', '4' => 'a', '5' => 's', '@' => 'a', '$' => 's']));
+    foreach ([$plainLetters, $readLetters] as $letters) {
+        // The same word twice ("Welkom1Welkom1") counts as that word.
+        if (in_array((string) preg_replace('/^(.+?)\1+$/', '$1', $letters), $common, true)) {
+            return true;
+        }
+    }
+    // Hardly any letters and a counting row or one repeated character: "Aa1234567890".
+    return strlen($plainLetters) < 4 && preg_match('/1234|(.)\1{3}/', $plain) === 1;
 }
 
 /**
