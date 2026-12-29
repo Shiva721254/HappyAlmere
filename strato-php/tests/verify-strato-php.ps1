@@ -922,6 +922,16 @@ try {
     $bizEnHtml = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/business") -join "`n"
     Assert-True ($bizEnHtml -match 'Featured District Partner') "/business displays transparent EN Local Partner tiers"
 
+    Assert-True ($bizNlHtml -match '€199/jaar\) excl\. btw' -and $bizEnHtml -match '€199/yr\) excl\. VAT') "Partner prices say that VAT is not included (NL and EN)"
+    $termsHtml = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/voorwaarden") -join "`n"
+    foreach ($part in @('handelsnaam van Voorbeeld Handelsnaam', 'KvK-nummer: 00000000', 'Telefoon: <a href="tel:0360000000">036 000 00 00</a>', '€ 27,00</td><td>€ 32,67', '€ 199,00</td><td>€ 240,79', 'tot en met 14 dagen na de start', 'Mollie B\.V\.')) {
+        Assert-True ($termsHtml -match $part) "Terms of sale show: $part"
+    }
+    Assert-True (((& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/voorwaarden") -join '') -match 'the Dutch text is binding') "The English site says that the terms are in Dutch"
+    Assert-True ($termsHtml -match 'Partnervoorwaarden</a>') "The footer links to the terms"
+    Assert-True ($bizNlHtml -match 'Liever bellen\? <a href="tel:0360000000">' -and $bizEnHtml -match 'Prefer to call\? <a href="tel:' -and ((& $Curl -sS "$BaseUrl/privacy") -join '') -match 'Telefoon: <a href="tel:0360000000">') "The phone number is on the pages for businesses and the privacy page"
+    $termsPdf = Get-Pdf $userJar '/voorwaarden.pdf'
+    Assert-True ($termsPdf -match '^%PDF-1\.4' -and $termsPdf -match '%%EOF\s*$' -and $termsPdf -match 'Versie 1\.0, pagina 1 van [2-9]' -and $termsPdf -match '14\.4') "The terms can be saved as a PDF of several pages"
     $mollieCode = & $Curl -sS -o $NullDevice -w '%{http_code}' -X POST -d "id=tr_test12345" "$BaseUrl/webhooks/mollie"
     Assert-True ($mollieCode -eq '503') "Mollie webhook fails closed with 503 when mollie_api_key is unset"
 
@@ -947,6 +957,11 @@ try {
     Assert-True ($noBilling -match 'de naam van je bedrijf') "Partner order without billing details is refused with a clear message"
     $badVat = Send-Form $userJar '/portal/partner' '/portal/partner' @('entrySlug=kunstlinie-almere', 'tier=featured', 'billingMonths=12', 'billingName=Test B.V.', 'billingStreet=Laan 1', 'billingCity=1315 AB Almere', 'billingVatId=12345')
     Assert-True ($badVat -match 'geldig btw-nummer') "Partner order with an invalid VAT number is refused"
+    $order = @('entrySlug=kunstlinie-almere', 'tier=featured', 'billingMonths=12', 'billingName=Test B.V.', 'billingStreet=Laan 1', 'billingCity=1315 AB Almere')
+    foreach ($terms in @(@(), @('acceptTerms=0.9'))) {
+        Assert-True ((Send-Form $userJar '/portal/partner' '/portal/partner' ($order + $terms)) -match 'Ga akkoord met de algemene voorwaarden') "Partner order is refused without the current terms ($($terms -join ''))"
+    }
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM partner_orders WHERE entry_slug = 'kunstlinie-almere'") -eq '0') "Orders without accepted terms are not stored"
     $pPostCode = & $Curl -sS -b $userJar -c $userJar -o $NullDevice -w '%{http_code}' -X POST `
         --data-urlencode "_csrf=$pCsrf" `
         --data-urlencode "entrySlug=kunstlinie-almere" `
@@ -960,6 +975,7 @@ try {
         --data-urlencode "billingStreet=Voorbeeldlaan 12" `
         --data-urlencode "billingCity=1315 AB Almere" `
         --data-urlencode "billingVatId=nl 1234.56.789.B01" `
+        --data-urlencode "acceptTerms=1.0" `
         "$BaseUrl/portal/partner"
     Assert-True ($pPostCode -eq '302') "Business user requests Featured District Partner package via /portal/partner (302)"
 
@@ -971,6 +987,7 @@ try {
     Assert-True $ordIdMatch.Success "Admin /admin/partners shows pending partner order"
     $ordId = $ordIdMatch.Groups[1].Value
     $admPCsrf = Extract-Csrf $admPartnersHtml
+    Assert-True ((Invoke-PreviewSql "SELECT terms_version FROM partner_orders WHERE id = $ordId") -eq '1.0' -and $admPartnersHtml -match 'Akkoord met voorwaarden, versie 1\.0') "The accepted version of the terms is kept with the order"
 
     # A paid order that has ended or been cancelled must not take the package of another one with it
     $otherOrder = Invoke-PreviewSql "INSERT INTO partner_orders (user_id, entry_slug, tier, billing_months, amount_cents, status, invoice_reference, paid_at, activated_until) SELECT user_id, entry_slug, tier, 3, 5700, 'paid', 'HA-TEST-OUD', '2020-01-01', '2020-04-01' FROM partner_orders WHERE id = $ordId; SELECT LAST_INSERT_ID()"

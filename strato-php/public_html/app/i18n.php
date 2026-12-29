@@ -61,6 +61,9 @@ function happy_i18n_catalog(): array
             'footer_about' => 'Over HappyAlmere',
             'footer_business' => 'Voor ondernemers',
             'footer_privacy' => 'Privacy',
+            'footer_terms' => 'Partnervoorwaarden',
+            'terms_title' => 'Algemene voorwaarden partnerpakketten',
+            'terms_download' => 'Download of bewaar als PDF',
             'home_title' => 'Haal meer uit jouw Almere',
             'hero_eyebrow' => 'JOUW STAD. JOUW BUURT.',
             'hero_h1_line1' => 'Haal meer uit',
@@ -292,6 +295,9 @@ function happy_i18n_catalog(): array
             'footer_about' => 'About HappyAlmere',
             'footer_business' => 'For Businesses',
             'footer_privacy' => 'Privacy',
+            'footer_terms' => 'Partner terms (in Dutch)',
+            'terms_title' => 'Terms of sale for partner packages',
+            'terms_download' => 'Download or save as PDF (in Dutch)',
             'home_title' => 'Get more out of your Almere',
             'hero_eyebrow' => 'YOUR CITY. YOUR NEIGHBORHOOD.',
             'hero_h1_line1' => 'Get more out of',
@@ -527,6 +533,7 @@ function happy_route_path(string $routeKey, ?string $locale = null, ?string $slu
         'about' => $loc === 'en' ? '/about' : '/over',
         'business' => $loc === 'en' ? '/business' : '/ondernemers',
         'privacy' => '/privacy',
+        'terms' => '/voorwaarden',
         default => '/',
     };
 }

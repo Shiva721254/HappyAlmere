@@ -33,6 +33,7 @@ const sql = (query) => execFileSync('docker', ['compose', '--env-file', envFile,
     await page.fill('#billingName', 'Strandpaviljoen Test');
     await page.fill('#billingStreet', 'Strandweg 1');
     await page.fill('#billingCity', '1361 AA Almere');
+    await page.check('[name=acceptTerms]');
     await page.click('main form.stack-form button[type=submit]');
     await page.waitForURL(checkout, { timeout: 10000 });
     console.log('  [PASS] The order form opens the checkout in Chromium');

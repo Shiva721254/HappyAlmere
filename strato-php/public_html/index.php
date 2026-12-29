@@ -23,6 +23,7 @@ require_once __DIR__ . '/app/twofactor.php';
 require_once __DIR__ . '/app/data_export.php';
 require_once __DIR__ . '/app/listing_edits.php';
 require_once __DIR__ . '/app/invoices.php';
+require_once __DIR__ . '/app/terms.php';
 require_once __DIR__ . '/app/events.php';
 require_once __DIR__ . '/app/map.php';
 require_once __DIR__ . '/app/photos.php';
@@ -213,7 +214,7 @@ try {
             }
             echo "</url>\n";
         };
-        foreach (['home', 'map', 'guides', 'events', 'about', 'business', 'privacy'] as $staticKey) {
+        foreach (['home', 'map', 'guides', 'events', 'about', 'business', 'privacy', 'terms'] as $staticKey) {
             $emitUrl($staticKey);
         }
         foreach (happy_guide_catalog() as $guide) {
@@ -747,6 +748,26 @@ try {
         exit;
     }
 
+    // 6b. Terms of sale for partner packages, as a page and as a PDF to keep
+    if ($path === '/voorwaarden' && ($method === 'GET' || $method === 'HEAD')) {
+        render_layout(t('terms_title'), view_terms(), [
+            'description' => happy_is_en()
+                ? 'Terms of sale for the paid partner packages of HappyAlmere: prices, term, cancelling and refunds.'
+                : 'Voorwaarden voor de betaalde partnerpakketten van HappyAlmere: prijzen, looptijd, annuleren en geld terug.',
+            'canonical_path' => '/voorwaarden',
+            'route_key' => 'terms',
+        ]);
+        exit;
+    }
+    if ($path === '/voorwaarden.pdf' && ($method === 'GET' || $method === 'HEAD')) {
+        $pdf = happy_terms_pdf();
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: attachment; filename="HappyAlmere-voorwaarden-' . HAPPY_TERMS_VERSION . '.pdf"');
+        header('Content-Length: ' . strlen($pdf));
+        echo $pdf;
+        exit;
+    }
+
     // 7. R2 Accounts: Login
     if ($path === '/account/login') {
         require_portal_enabled($cfg);
@@ -1255,6 +1276,9 @@ try {
                 $err = 'Kies een geldige looptijd (3 of 12 maanden).';
             } elseif ($billingErr !== null) {
                 $err = $billingErr;
+            } elseif (($_POST['acceptTerms'] ?? '') !== HAPPY_TERMS_VERSION) {
+                // The value is the version that the form showed, so nobody accepts a text they did not see.
+                $err = 'Ga akkoord met de algemene voorwaarden om een partnerpakket te bestellen.';
             }
             if ($err !== null) {
                 render_layout('Word lokale partner', view_portal_partner($owned, $input, $err, $withInvoice), ['noindex' => true]);
@@ -1269,7 +1293,8 @@ try {
                 $input['taglineNl'],
                 $input['taglineEn'],
                 $input['ctaLabel'],
-                $input['notes']
+                $input['notes'],
+                HAPPY_TERMS_VERSION
             );
             if ($withInvoice) {
                 repo_set_order_billing($pdo, (int) $created['id'], $billing);

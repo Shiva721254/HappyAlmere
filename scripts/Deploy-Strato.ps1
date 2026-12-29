@@ -40,6 +40,7 @@ $appFiles = @(
     (Join-Path $PublicDir 'app\listing_edits.php'),
     (Join-Path $PublicDir 'app\data_export.php'),
     (Join-Path $PublicDir 'app\invoices.php'),
+    (Join-Path $PublicDir 'app\terms.php'),
     (Join-Path $PublicDir 'app\events.php'),
     (Join-Path $PublicDir 'app\map.php'),
     (Join-Path $PublicDir 'app\photos.php'),
