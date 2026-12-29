@@ -27,6 +27,7 @@ require_once __DIR__ . '/app/terms.php';
 require_once __DIR__ . '/app/events.php';
 require_once __DIR__ . '/app/map.php';
 require_once __DIR__ . '/app/photos.php';
+require_once __DIR__ . '/app/retention.php';
 require_once __DIR__ . '/app/views.php';
 
 $cfg = happy_load_config();
@@ -1182,9 +1183,7 @@ try {
 
         require_account_password($pdo, (int) $user['id'], $confirmPass, 'Bevestig met je juiste wachtwoord om je account te verwijderen.');
 
-        repo_record_audit($pdo, null, 'account.deleted', 'Gebruiker heeft eigen account verwijderd (AVG/GDPR).');
-        $pdo->prepare('UPDATE discovery_entries SET owner_user_id = NULL, owner_verified_at = NULL WHERE owner_user_id = ?')->execute([$user['id']]);
-        $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$user['id']]);
+        repo_delete_account($pdo, (int) $user['id'], 'account.deleted', 'Gebruiker heeft eigen account verwijderd (AVG/GDPR).');
         happy_end_session();
         happy_redirect('/');
     }

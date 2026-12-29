@@ -74,6 +74,7 @@ services:
       - ../sql/22_listing_photos.sql:/docker-entrypoint-initdb.d/22_listing_photos.sql:ro
       - ../sql/23_listing_corrections.sql:/docker-entrypoint-initdb.d/23_listing_corrections.sql:ro
       - ../sql/24_order_terms.sql:/docker-entrypoint-initdb.d/24_order_terms.sql:ro
+      - ../sql/25_account_retention.sql:/docker-entrypoint-initdb.d/25_account_retention.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "healthcheck.sh --connect --innodb_initialized"]
       interval: 5s

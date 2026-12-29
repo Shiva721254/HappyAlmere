@@ -36,6 +36,7 @@ function happy_expected_schema_versions(): array
         '22_listing_photos',
         '23_listing_corrections',
         '24_order_terms',
+        '25_account_retention',
     ];
 }
 

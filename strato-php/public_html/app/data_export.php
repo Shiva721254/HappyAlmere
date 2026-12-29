@@ -23,6 +23,7 @@ function happy_data_export(PDO $pdo, int $userId): array
         . ($has('14_privacy_retention') ? ', last_login_at' : '')
         . ($has('16_admin_two_factor') ? ', totp_secret IS NOT NULL AS two_step_login' : '')
         . ($has('21_email_confirmation') ? ', email_unconfirmed, confirm_mail_sent_at' : '')
+        . ($has('25_account_retention') ? ', inactive_warned_at' : '')
         . ' FROM users WHERE id = ?'
     )[0];
 

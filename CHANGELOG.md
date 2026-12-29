@@ -1,5 +1,13 @@
 # Governance and integration chronology — 19 November 2026
 
+## Data is kept no longer than needed (28 December 2026)
+
+- Accounts without a sign-in for 24 months are deleted, 30 days after a warning e-mail (NL + EN). Signing in once keeps the account. Administrators and owners with a running partner package are left out, and without an accepted warning nothing is deleted.
+- Accounts that never confirm their e-mail address are deleted after 30 days; the confirmation e-mail says so. Declined submissions and claims are deleted 12 months after the decision.
+- Orders and invoices stay for 7 years, without a link to the account.
+- The privacy page names these periods, the backups (about 3 months), the server logs (6 weeks, error logs 5 days) and submitted events, and calls the host by its current name, STRATO GmbH.
+- New SQL `25_account_retention.sql`, which also switches the clean-up on.
+
 ## Terms of sale for partner packages (28 December 2026)
 
 - New page `/voorwaarden` and the same text as `/voorwaarden.pdf` (`app/terms.php`), with a link in the footer. Prices come from the catalogue that the order form charges. The refund rule: the full amount back until 14 days after the start of a new package, then none.
