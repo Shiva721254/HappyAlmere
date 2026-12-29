@@ -1246,6 +1246,11 @@ try {
     Invoke-PreviewSql "DELETE FROM portal_rate_limits WHERE bucket_key <> '~housekeeping'" | Out-Null
     $tfEmail = "beheer-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + "@almere.test"
     New-PortalSession $sessionAJar $tfEmail $f1Phrase -Register
+    foreach ($weak in @('Welkom123456!', 'P@ssw0rd2026', 'Welkom1Welkom1', 'Aa1234567890')) {
+        $weakHtml = Send-Form $sessionAJar '/account' '/account/wachtwoord' @("currentPassphrase=$f1Phrase", "newPassphrase=$weak", "confirmPassphrase=$weak")
+        $weakPage = (& $Curl -sS -b $sessionAJar -c $sessionAJar "$BaseUrl/account") -join "`n"
+        Assert-True (($weakHtml + $weakPage) -match 'te makkelijk te raden') "An easily guessed password is refused ($weak)"
+    }
     $tfUser404 = & $Curl -sS -b $sessionAJar -o $NullDevice -w '%{http_code}' "$BaseUrl/account/tweestaps"
     Assert-True ($tfUser404 -eq '404') "Ordinary accounts do not get the two-step set-up page"
     New-PortalSession $sessionBJar $tfEmail $f1Phrase
@@ -1266,6 +1271,8 @@ try {
     Assert-True ((Send-Form $sessionBJar '/account/login/code' '/account/login/code' @("code=$tfCode")) -match 'HTTP/1.1 302') "Password plus app code signs in"
     $tfIn = & $Curl -sS -b $sessionBJar -o $NullDevice -w '%{http_code}' "$BaseUrl/admin/moderatie"
     Assert-True ($tfIn -eq '200') "Admin pages open after both steps"
+    Assert-True ((Get-LastMail $tfEmail) -match 'Er is ingelogd op je beheerdersaccount') "An administrator gets a mail about a sign-in"
+    Assert-True ((Invoke-PreviewSql "SELECT COUNT(*) FROM portal_audit_events WHERE action = 'account.admin_login' AND actor_user_id = (SELECT id FROM users WHERE email = '$tfEmail')") -eq '1') "The sign-in is in the security log, and the first step alone is not"
     New-PortalSession $sessionBJar $tfEmail $f1Phrase
     Assert-True ((Send-Form $sessionBJar '/account/login/code' '/account/login/code' @("code=$tfCode")) -match 'al gebruikt') "The same app code does not work twice"
     Assert-True ((Send-Form $sessionBJar '/account/login/code' '/account/login/code' @("code=$($tf.Codes[0].ToUpper())")) -match 'HTTP/1.1 302') "A recovery code signs in"
@@ -1276,6 +1283,8 @@ try {
         New-PortalSession $sessionBJar $tfEmail $f1Phrase
         Send-Form $sessionBJar '/account/login/code' '/account/login/code' @('code=000000') | Out-Null
     }
+    Send-Form $sessionBJar '/account/login/code' '/account/login/code' @('code=000000') | Out-Null
+    Assert-True ((Get-LastMail $tfEmail) -match 'Mislukte inlogpogingen') "An administrator gets a mail when wrong codes lock the account"
     Assert-True ((Send-Form $sessionBJar '/account/login/code' '/account/login/code' @("code=$($tf.Codes[1])")) -match 'vergrendeld') "Five wrong codes lock the account, also when the password is repeated in between"
     Invoke-PreviewSql "UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE email = '$tfEmail'" | Out-Null
     Invoke-PreviewSql "DELETE FROM portal_rate_limits WHERE bucket_key <> '~housekeeping'" | Out-Null

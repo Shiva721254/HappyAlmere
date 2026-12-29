@@ -13,6 +13,8 @@ Reference: [OWASP ASVS 4.0.3](https://owasp.org/www-project-application-security
 | Area | What is in place | Proof |
 |---|---|---|
 | Passwords | Argon2id (bcrypt cost 12 fallback), minimum 12-character passphrase, lockout after 5 failed attempts, database rate limits per IP | `app/bootstrap.php`, code review. Registration and login are tested (harness section 4); lockout and rate limits have **no automated test yet** |
+| Guessable passwords (30 Dec 2026) | A common word with digits or symbols around it is refused as a new password | `happy_passphrase_is_guessable()`; harness 7f |
+| Administrator alerts (30 Dec 2026) | E-mail and log entry for every administrator sign-in, and when five wrong attempts lock the account | `happy_admin_login_notice()`; harness 7f |
 | Sessions | `__Host-` cookie on HTTPS, `HttpOnly`, `SameSite=Lax`, strict mode, new session id at login; role, deletion and password change are re-checked on **every** request, so a demoted or deleted account is signed out at once (F1); signed out after 30 min idle and 12 h after sign-in (S2) | `happy_current_user()`, `happy_session_within_time_limits()`; harness sections 7a-7d (9 checks) |
 | CSRF | Token on every POST form, compared with `hash_equals` | harness sections 4–7 |
 | Authorisation | Admin routes require role `admin`; business owners can only act on listings they own (F4); partner orders only for own listings | harness sections 4, 7; F4 check |

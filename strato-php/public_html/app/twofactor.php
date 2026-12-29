@@ -170,6 +170,39 @@ function happy_count_failed_login(PDO $pdo, int $userId): void
         'UPDATE users SET failed_attempts = LEAST(failed_attempts + 1, 1000), '
         . 'locked_until = IF(failed_attempts >= 5, UTC_TIMESTAMP() + INTERVAL 15 MINUTE, locked_until) WHERE id = ?'
     )->execute([$userId]);
+    // Exactly at the fifth, so one series of guesses gives one message.
+    $stmt = $pdo->prepare('SELECT failed_attempts FROM users WHERE id = ?');
+    $stmt->execute([$userId]);
+    if ((int) $stmt->fetchColumn() === 5) {
+        happy_admin_login_notice($pdo, $userId, false);
+    }
+}
+
+/**
+ * Tells an administrator by e-mail about a sign-in, or about an account locked by wrong attempts,
+ * and keeps it in the security log. Other accounts get nothing. The message has no IP address,
+ * because the site does not store those.
+ */
+function happy_admin_login_notice(PDO $pdo, int $userId, bool $signedIn): void
+{
+    $stmt = $pdo->prepare("SELECT email FROM users WHERE id = ? AND role = 'admin'");
+    $stmt->execute([$userId]);
+    $email = $stmt->fetchColumn();
+    if ($email === false) {
+        return;
+    }
+    $when = (new DateTimeImmutable('now', new DateTimeZone('Europe/Amsterdam')))->format('d-m-Y H:i');
+    repo_record_audit($pdo, $userId, $signedIn ? 'account.admin_login' : 'account.admin_locked',
+        $signedIn ? 'Beheerder ingelogd.' : 'Beheerdersaccount 15 minuten vergrendeld na vijf mislukte pogingen.');
+    happy_mail_later(
+        (string) $email,
+        $signedIn ? 'Er is ingelogd op je beheerdersaccount' : 'Mislukte inlogpogingen op je beheerdersaccount',
+        "Hallo,\n\n"
+        . ($signedIn
+            ? "Op {$when} is er ingelogd op je beheerdersaccount van HappyAlmere.\n\nWas jij dit? Dan hoef je niets te doen."
+            : "Op {$when} is je beheerdersaccount van HappyAlmere 15 minuten vergrendeld, na vijf mislukte pogingen.\n\nWas jij dit? Probeer het dan later opnieuw.")
+        . "\n\nWas jij dit niet? Wijzig dan direct je wachtwoord via Mijn account. Alle andere sessies worden daarmee uitgelogd.\n\nHappyAlmere\n"
+    );
 }
 
 /**
@@ -199,4 +232,5 @@ function happy_complete_login(PDO $pdo, array $user): void
         $pdo->prepare('UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([$user['id']]);
     }
     happy_sign_in((int) $user['id'], (string) $user['pass_hash'], $user['totp_secret'] ?? null);
+    happy_admin_login_notice($pdo, (int) $user['id'], true);
 }

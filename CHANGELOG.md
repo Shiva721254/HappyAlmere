@@ -1,5 +1,11 @@
 # Governance and integration chronology — 19 November 2026
 
+## Stronger sign-in (30 December 2026)
+
+- New passwords that are a common word with digits or symbols around it ("Welkom123456!") are refused, at sign-up, on `/account` and after a reset. Existing passwords keep working.
+- Administrators get an e-mail when someone signs in to their account, and when five wrong attempts lock it. Both are kept in the security log. The message has no IP address, because the site does not store those.
+- Files only: no SQL and no new settings.
+
 ## Data is kept no longer than needed (28 December 2026)
 
 - Accounts without a sign-in for 24 months are deleted, 30 days after a warning e-mail (NL + EN). Signing in once keeps the account. Administrators and owners with a running partner package are left out, and without an accepted warning nothing is deleted.
