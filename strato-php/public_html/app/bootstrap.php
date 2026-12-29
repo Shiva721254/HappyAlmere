@@ -407,7 +407,8 @@ function happy_is_safe_local_path(?string $path): bool
     if (str_starts_with($path, '//') || str_starts_with($path, '/\\')) {
         return false;
     }
-    if (preg_match('/[\r\n\0]/', $path)) {
+    // No control characters at all: browsers drop a tab, which turns "/<tab>/host" into "//host".
+    if (preg_match('/[\x00-\x1F\x7F]/', $path)) {
         return false;
     }
     return true;
@@ -462,26 +463,16 @@ function happy_rate_limit_allow(PDO $pdo, string $scope, int $maxHits, int $wind
     $bucket = happy_rate_limit_bucket($scope, $ip);
     $now = time();
 
-    $stmt = $pdo->prepare('SELECT window_start, hit_count FROM portal_rate_limits WHERE bucket_key = ?');
+    // Count first and decide afterwards, in one statement: requests at the same moment cannot all read
+    // the old number. Assignments run left to right, so hit_count still sees the old window_start.
+    $oldest = $now - $windowSeconds;
+    $pdo->prepare(
+        'INSERT INTO portal_rate_limits (bucket_key, window_start, hit_count) VALUES (?, ?, 1) ON DUPLICATE KEY UPDATE '
+        . 'hit_count = IF(window_start <= ?, 1, LEAST(hit_count + 1, ?)), window_start = IF(window_start <= ?, ?, window_start)'
+    )->execute([$bucket, $now, $oldest, $maxHits + 1, $oldest, $now]);
+    $stmt = $pdo->prepare('SELECT hit_count FROM portal_rate_limits WHERE bucket_key = ?');
     $stmt->execute([$bucket]);
-    $row = $stmt->fetch();
-
-    if (!$row || ($now - (int) $row['window_start']) >= $windowSeconds) {
-        $upsert = $pdo->prepare(
-            'INSERT INTO portal_rate_limits (bucket_key, window_start, hit_count) VALUES (?, ?, 1) '
-            . 'ON DUPLICATE KEY UPDATE window_start = VALUES(window_start), hit_count = 1'
-        );
-        $upsert->execute([$bucket, $now]);
-        return true;
-    }
-
-    if ((int) $row['hit_count'] >= $maxHits) {
-        return false;
-    }
-
-    $upd = $pdo->prepare('UPDATE portal_rate_limits SET hit_count = hit_count + 1 WHERE bucket_key = ?');
-    $upd->execute([$bucket]);
-    return true;
+    return (int) $stmt->fetchColumn() <= $maxHits;
 }
 
 /**

@@ -173,6 +173,13 @@ try {
     Assert-True ($back -match 'kon niet vanzelf starten' -and (Get-Alerts $lost) -match 'geen geverifieerde eigenaar meer') "A payment without a package is reported, to the customer too"
     Invoke-PreviewSql "UPDATE discovery_entries SET owner_verified_at = UTC_TIMESTAMP(), partner_tier = 'free', partner_until = NULL WHERE slug = '$slug'" | Out-Null
 
+    # The order could start now, but the money went back in the meantime
+    Set-MockPayment $lost -Refunded '68.97'
+    Send-Webhook $lost | Out-Null
+    $back = (& $Curl -sS -b $ownerJar -c $ownerJar "$BaseUrl/portal?betaling=$(Invoke-PreviewSql "SELECT invoice_reference FROM partner_orders WHERE provider_payment_id = '$lost'")") -join "`n"
+    Assert-True ($back -match 'teruggestort' -and (Invoke-PreviewSql "SELECT status FROM partner_orders WHERE provider_payment_id = '$lost'") -eq 'requested') "A refunded payment never starts a package"
+    Assert-True ((Get-Alerts $lost) -match 'voordat het pakket was gestart') "Administrators are told to cancel the refunded order"
+
     # 5. Unknown and malformed payment ids
     Assert-True ((Send-Webhook 'tr_unknown123456') -eq '200') "Unknown payment id is ignored (200)"
     Assert-True ((Send-Webhook 'not-a-payment') -eq '400') "Malformed payment id is rejected (400)"

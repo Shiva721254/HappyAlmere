@@ -2,10 +2,10 @@
 
 ## Terms of sale handover (28 December 2026)
 
-- **Base:** `main` @ `0873690`. **Branch:** `feature/partner-terms-of-sale`, pull request #110 into `main`. Not merged, not deployed.
+- **Base:** `main` @ `d6d19ee` (security fixes of PR #112 included). **Branch:** `feature/partner-terms-of-sale`, pull request #110 into `main`. Not merged, not deployed.
 - **Changes:** new `app/terms.php` (one text for page, PDF and version number) and `sql/24_order_terms.sql`; `app/invoices.php` (PDF writer now makes several pages), `index.php`, `app/repository.php`, `app/views.php`, `app/i18n.php`, `app/schema.php`, config, deploy list, tests.
 - **Design:** the checkbox sends the version that the form showed, so an order placed with an older form after an update is refused. The time of acceptance is `created_at` of the order.
-- **Results (local, Linux, Docker preview):** main harness 492 checks, Mollie billing 50, accessibility 40, checkout in Chromium 2, all passed. Accessibility ran before the last CSS change to the price table; CI repeats it.
+- **Results (local, Linux, Docker preview):** main harness 496 checks, Mollie billing 52, accessibility 40, checkout in Chromium 2, all passed after the update from `main` (29 December 2026).
 - **Owner decisions (28 December 2026):** all six choices in the terms, including the refund rule, as recommended.
 - **Open (owner):** the decision to publish (no legal adviser has read the text; the owner is satisfied with it); VAT rate by the bookkeeper; `company_phone` in the live config; check that `info@happyalmere.nl` receives mail. The site cannot make a partial credit note (needed for article 7.4).
 
