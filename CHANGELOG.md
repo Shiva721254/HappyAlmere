@@ -1,5 +1,12 @@
 # Governance and integration chronology — 19 November 2026
 
+## Who is responsible for what (30 December 2026)
+
+- New page `/verantwoordelijkheid` and `/responsibility` (`app/responsibility.php`), linked in the footer: company details and contact point, what HappyAlmere is and is not responsible for, rules for users, and how to report illegal content.
+- Sign-up and the forms for places, changes, events and photos say that the rules apply. Listings and events link to the report route.
+- An administrator must give a reason when declining, and the e-mail says how to object.
+- Texts no longer say "zonder reclame" or "ad-free", because partners can pay for a labelled, highlighted place.
+
 ## Data is kept no longer than needed (28 December 2026)
 
 - Accounts without a sign-in for 24 months are deleted, 30 days after a warning e-mail (NL + EN). Signing in once keeps the account. Administrators and owners with a running partner package are left out, and without an accepted warning nothing is deleted.

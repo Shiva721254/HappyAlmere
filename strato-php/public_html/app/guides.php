@@ -20,7 +20,7 @@ function happy_guide_catalog(): array
             'meta_nl' => 'Nieuw in Almere? Ontdek het Stadhuisplein, gratis spreekuren, International School, ziekenhuis, DUIN, cultuur en fijne plekken om snel thuis te raken.',
             'meta_en' => 'Moving to or living in Almere as an international? Discover City Hall registration, International School Almere, English-friendly cinemas, waterfront dining, and free library help desks.',
             'intro_nl' => 'Net verhuisd naar Almere of wil je de stad beter leren kennen? Deze onafhankelijke startgids bundelt de belangrijkste praktische voorzieningen, bibliotheekspreekuren, internationale scholen en geliefde ontmoetingsplekken in Almere.',
-            'intro_en' => 'New to Almere or settling in from abroad? This ad-free newcomer guide brings together essential practical services, International School Almere, free Dutch-language help desks, healthcare, and favorite local spots across the city.',
+            'intro_en' => 'New to Almere or settling in from abroad? This newcomer guide brings together essential practical services, International School Almere, free Dutch-language help desks, healthcare, and favorite local spots across the city.',
         ],
         'kids' => [
             'tag' => 'kids',

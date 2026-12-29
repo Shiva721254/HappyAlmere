@@ -1,5 +1,13 @@
 # HappyAlmere implementation handover
 
+## Responsibility page handover (30 December 2026)
+
+- **Base:** `main` @ `57b388b`. **Branch:** `feature/responsibility-statement`, pull request into `main`. Not merged, not deployed.
+- **Changes:** new `app/responsibility.php` (page, `happy_rules_hint()`, limit for organisations), route and sitemap in `index.php`, links and forms in `app/views.php`, `app/listing_edits.php` and `app/photos.php`, `app/mail.php` (how to object), advertising claims in `app/i18n.php`, `app/cities.php`, `app/districts.php`, `app/guides.php`, deploy list, tests.
+- **Design:** the page does not lean on the hosting exemption (art. 6 DSA), because editors check content before it is published. The limit of € 250 is only for organisations: excluding liability towards consumers is on the "grey list" (art. 6:237 f BW).
+- **Results (local, Linux, Docker preview):** main harness 520 checks, Mollie billing 52, accessibility 42, checkout in Chromium 2, all passed; no sideways scrolling at 360 px.
+- **Open (owner):** approve the text; have a legal adviser check it; decide whether the limit for organisations stays.
+
 ## Retention handover (28 December 2026)
 
 - **Base:** `main` @ `0873690`. **Branch:** `feature/account-retention`. Not merged, not deployed.

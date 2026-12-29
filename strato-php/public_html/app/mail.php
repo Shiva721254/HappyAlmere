@@ -390,13 +390,13 @@ function happy_mail_decision(PDO $pdo, string $kind, int $id, bool $approved): v
         'Je ' . $whatNl . ' "' . $title . '" is ' . ($approved ? 'goedgekeurd.' : 'afgewezen.'),
         $path === null ? null : $baseNl . ($kind === 'event' ? '/agenda/' : '/ontdek/') . $path,
         'Opmerking van de redactie:',
-        'Alle aanvragen staan in je portaal: ' . $baseNl . '/portal'
+        ($approved ? '' : "Niet eens met dit besluit? Mail naar info@happyalmere.nl waarom, dan bekijken we het opnieuw.\n") . 'Alle aanvragen staan in je portaal: ' . $baseNl . '/portal'
     ) . "\n---\n\n" . $build(
         'Hello,',
         'Your ' . $whatEn . ' "' . $title . '" has been ' . ($approved ? 'approved.' : 'declined.'),
         $path === null ? null : $baseEn . ($kind === 'event' ? '/events/' : '/ontdek/') . $path,
         'Note from the editors:',
-        'Your requests are listed in your portal: ' . $baseEn . '/portal'
+        ($approved ? '' : "Do you disagree? E-mail info@happyalmere.nl and explain why, and we will look at it again.\n") . 'Your requests are listed in your portal: ' . $baseEn . '/portal'
     ) . "\nHappyAlmere\n";
     happy_mail_later((string) $row['email'], ($approved ? 'Goedgekeurd: ' : 'Afgewezen: ') . $title, $body);
 }

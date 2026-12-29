@@ -20,8 +20,8 @@ function happy_city_catalog(): array
             'bg_color' => '#faf8f3',
             'pwa_name_nl' => 'HappyAlmere — Stadsgids Almere',
             'pwa_name_en' => 'HappyAlmere — Almere City Guide',
-            'pwa_desc_nl' => 'Onafhankelijke, reclamevrije stadsgids voor lokale plekken, agenda en stadsdelen in Almere.',
-            'pwa_desc_en' => 'Independent, ad-free local city guide for spots, weekly markets, events, and neighborhoods in Almere.',
+            'pwa_desc_nl' => 'Onafhankelijke stadsgids voor lokale plekken, agenda en stadsdelen in Almere.',
+            'pwa_desc_en' => 'Independent local city guide for spots, weekly markets, events, and neighborhoods in Almere.',
         ],
     ];
 }

@@ -24,6 +24,7 @@ require_once __DIR__ . '/app/data_export.php';
 require_once __DIR__ . '/app/listing_edits.php';
 require_once __DIR__ . '/app/invoices.php';
 require_once __DIR__ . '/app/terms.php';
+require_once __DIR__ . '/app/responsibility.php';
 require_once __DIR__ . '/app/events.php';
 require_once __DIR__ . '/app/map.php';
 require_once __DIR__ . '/app/photos.php';
@@ -214,7 +215,7 @@ try {
             }
             echo "</url>\n";
         };
-        foreach (['home', 'map', 'guides', 'events', 'about', 'business', 'privacy', 'terms'] as $staticKey) {
+        foreach (['home', 'map', 'guides', 'events', 'about', 'business', 'privacy', 'responsibility', 'terms'] as $staticKey) {
             $emitUrl($staticKey);
         }
         foreach (happy_guide_catalog() as $guide) {
@@ -730,8 +731,8 @@ try {
     if (in_array(strtolower($path), ['/ondernemers', '/business', '/home/business'], true) && ($method === 'GET' || $method === 'HEAD')) {
         render_layout(t('footer_business'), view_business(), [
             'description' => happy_is_en()
-                ? 'Free, independent local visibility for Almere businesses and community initiatives on HappyAlmere — zero ads or subscriptions.'
-                : 'Gratis, onafhankelijke zichtbaarheid voor Almeerse ondernemers op HappyAlmere — zonder advertenties, spam of abonnementen.',
+                ? 'Free, independent local visibility for Almere businesses and community initiatives on HappyAlmere, without subscriptions.'
+                : 'Gratis, onafhankelijke zichtbaarheid voor Almeerse ondernemers op HappyAlmere, zonder spam of abonnementen.',
             'canonical_path' => happy_route_path('business'),
             'route_key' => 'business',
         ]);
@@ -744,6 +745,17 @@ try {
                 : 'Privacy- en correctiebeleid van HappyAlmere: geen trackingcookies, volledige AVG-transparantie en gratis correcties of verwijdering.',
             'canonical_path' => '/privacy',
             'route_key' => 'privacy',
+        ]);
+        exit;
+    }
+
+    if (in_array($path, ['/verantwoordelijkheid', '/responsibility'], true) && ($method === 'GET' || $method === 'HEAD')) {
+        render_layout(t('footer_responsibility'), view_responsibility(), [
+            'description' => happy_is_en()
+                ? 'What HappyAlmere is responsible for and what not, the rules for users, our contact details and how to report illegal content.'
+                : 'Waar HappyAlmere wel en niet verantwoordelijk voor is, de regels voor gebruikers, onze contactgegevens en hoe je illegale inhoud meldt.',
+            'canonical_path' => happy_route_path('responsibility'),
+            'route_key' => 'responsibility',
         ]);
         exit;
     }
