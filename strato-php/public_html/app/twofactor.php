@@ -172,6 +172,18 @@ function happy_count_failed_login(PDO $pdo, int $userId): void
     )->execute([$userId]);
 }
 
+/**
+ * Lets one password or code check at a time run for an account, so that simultaneous requests cannot
+ * all pass the lockout before the first wrong one is counted. Read locked_until after this call. The
+ * database releases the lock when the request ends. False when it is busy: then refuse the attempt.
+ */
+function happy_login_one_at_a_time(PDO $pdo, int $userId): bool
+{
+    $stmt = $pdo->prepare('SELECT GET_LOCK(?, 5)');
+    $stmt->execute(['happy-login-' . substr(hash('sha256', (string) happy_load_config()['db_name']), 0, 12) . '-' . $userId]);
+    return (int) $stmt->fetchColumn() === 1;
+}
+
 function happy_login_locked(?string $lockedUntil): bool
 {
     return $lockedUntil !== null && $lockedUntil !== ''

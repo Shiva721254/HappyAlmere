@@ -1707,11 +1707,23 @@ function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $
                             <span class="status-pill status-pending">In behandeling</span>
                         </div>
                         <p><?= e($claim['proposed_changes']) ?></p>
+                        <?php $isOwner = $claim['owner_user_id'] !== null && (int) $claim['owner_user_id'] === (int) $claim['user_id']; ?>
+                        <p class="muted">Verzoek van <?= e($claim['sender_email']) ?>. Huidige eigenaar: <?= $claim['owner_user_id'] === null ? 'geen' : ($isOwner ? 'de indiener zelf' : e($claim['owner_email'])) ?>.</p>
                         <div class="mod-actions">
+                            <?php if (!$isOwner): ?>
                             <form method="post" action="/admin/moderatie/claim/<?= (int) $claim['id'] ?>/goedkeuren" class="mod-form">
                                 <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
-                                <input type="text" name="moderatorNote" maxlength="400" placeholder="Notitie bij goedkeuring">
-                                <button type="submit" class="button">Claim goedkeuren</button>
+                                <?php if ($claim['owner_user_id'] !== null): ?>
+                                    <label><input type="checkbox" name="replaceOwner" value="1" required> Vervang de huidige eigenaar</label>
+                                <?php endif; ?>
+                                <input type="text" name="moderatorNote" maxlength="400" aria-label="Notitie bij goedkeuring" placeholder="Notitie bij goedkeuring">
+                                <button type="submit" class="button">Goedkeuren als eigenaar</button>
+                            </form>
+                            <?php endif; ?>
+                            <form method="post" action="/admin/moderatie/claim/<?= (int) $claim['id'] ?>/verwerkt" class="mod-form">
+                                <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
+                                <input type="text" name="moderatorNote" maxlength="400" aria-label="Notitie bij de verwerkte wijziging" placeholder="Notitie bij de wijziging">
+                                <button type="submit" class="button-secondary">Alleen wijziging verwerkt</button>
                             </form>
                             <form method="post" action="/admin/moderatie/claim/<?= (int) $claim['id'] ?>/afwijzen" class="mod-form">
                                 <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
