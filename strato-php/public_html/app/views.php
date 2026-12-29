@@ -103,6 +103,7 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
                 <a href="<?= e(happy_route_path('about')) ?>"><?= e(t('footer_about')) ?></a>
                 <a href="<?= e(happy_route_path('business')) ?>"><?= e(t('footer_business')) ?></a>
                 <a href="/privacy"><?= e(t('footer_privacy')) ?></a>
+                <a href="/voorwaarden"><?= e(t('footer_terms')) ?></a>
             </div>
         </div>
     </footer>
@@ -601,6 +602,10 @@ function view_business(): string
 {
     $cfg = happy_load_config();
     $portalOn = (bool) ($cfg['portal_enabled'] ?? true);
+    $phone = happy_phone_link();
+    if ($phone !== '') {
+        $phone = '<p>' . (happy_is_en() ? 'Prefer to call? ' : 'Liever bellen? ') . $phone . '</p>';
+    }
     if (happy_is_en()) {
         $cta = $portalOn
             ? '<a class="button" href="/portal/aanmelden">Submit your spot via portal</a><a class="button-secondary" href="/">Back to overview</a>'
@@ -632,14 +637,15 @@ function view_business(): string
             <p>Full bilingual listing (.nl &amp; .com), verified owner badge, and 30-day cookieless click insights in your portal.</p>
         </article>
         <article class="info-card">
-            <h2>Local Supporter — €9/mo (€99/yr)</h2>
+            <h2>Local Supporter — €9/mo (€99/yr) excl. VAT</h2>
             <p>Transparent ★ Local partner badge, custom NL/EN highlight tagline, custom website button label, and priority updates.</p>
         </article>
         <article class="info-card">
-            <h2>Featured District Partner — €19/mo (€199/yr)</h2>
+            <h2>Featured District Partner — €19/mo (€199/yr) excl. VAT</h2>
             <p>Everything in Local Supporter plus a clearly labeled featured highlight at the top of your Almere District Hub.</p>
         </article>
     </div>
+    <p>You choose 3 or 12 months and pay in advance. A package never renews by itself. Read the <a href="/voorwaarden">terms of sale (in Dutch)</a>.</p>
     <h2>Frequently asked questions</h2>
     <div class="faq-list">
         <article class="faq-item">
@@ -651,6 +657,7 @@ function view_business(): string
             <p>Create a free account and submit your place via the business portal, or email <a href="mailto:info@happyalmere.nl">info@happyalmere.nl</a>.</p>
         </article>
     </div>
+    {$phone}
     <div class="page-actions">
         {$cta}
         <a class="reset-link" href="/privacy#correctie">Correction &amp; privacy policy</a>
@@ -690,14 +697,15 @@ HTML;
             <p>Volledige tweetalige vermelding (.nl &amp; .com), geverifieerde eigenaarsbadge en 30-dagen cookieless klikstatistieken in je portaal.</p>
         </article>
         <article class="info-card">
-            <h2>Lokale Partner — €9/mnd (€99/jaar)</h2>
+            <h2>Lokale Partner — €9/mnd (€99/jaar) excl. btw</h2>
             <p>Transparante ★ Lokale partner badge, eigen NL/EN highlight-slogan, eigen website-knoptekst en voorrang bij tekstupdates.</p>
         </article>
         <article class="info-card">
-            <h2>Stadsdeel Partner — €19/mnd (€199/jaar)</h2>
+            <h2>Stadsdeel Partner — €19/mnd (€199/jaar) excl. btw</h2>
             <p>Alles van Lokale Partner plus een duidelijk gelabelde uitgelichte plek bovenaan jouw eigen stadsdeelpagina (/wijk/... &amp; /district/...).</p>
         </article>
     </div>
+    <p>Je kiest 3 of 12 maanden en betaalt vooraf. Een pakket wordt nooit automatisch verlengd. Lees de <a href="/voorwaarden">algemene voorwaarden</a>.</p>
     <h2>Veelgestelde vragen</h2>
     <div class="faq-list">
         <article class="faq-item">
@@ -713,6 +721,7 @@ HTML;
             <p>We gaan graag in gesprek met Almeerse ondernemers om te horen wat echt helpt — altijd met behoud van rust, transparantie en privacy voor bezoekers.</p>
         </article>
     </div>
+    {$phone}
     <div class="page-actions">
         {$cta}
         <a class="reset-link" href="/privacy#correctie">Correctie- en privacybeleid</a>
@@ -745,6 +754,10 @@ function view_privacy(): string
     if ($vatId !== '') {
         $controller .= '<br>' . ($isEn ? 'VAT ID ' : 'Btw-identificatienummer ') . e($vatId);
     }
+    $phone = happy_phone_link();
+    if ($phone !== '') {
+        $phone = '<br>' . ($isEn ? 'Phone: ' : 'Telefoon: ') . $phone;
+    }
     $auditMonths = max(1, (int) ($cfg['audit_retention_months'] ?? 12));
     $tipMonths = max(1, (int) ($cfg['tip_retention_months'] ?? 12));
 
@@ -771,7 +784,7 @@ function view_privacy(): string
     <h1>Privacy and data protection</h1>
     <p class="lead">HappyAlmere is built on data minimization: we collect as little data as possible, set zero tracking cookies, and never sell personal data.</p>
     <h2>Who is responsible</h2>
-    <p>The controller for the personal data on this website is:<br>{$controller}<br>E-mail: <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a></p>
+    <p>The controller for the personal data on this website is:<br>{$controller}<br>E-mail: <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>{$phone}</p>
     <div class="info-grid">
         <article class="info-card">
             <h2>No tracking or ads</h2>
@@ -834,7 +847,7 @@ HTML;
     <h1>Privacy en gegevensbescherming</h1>
     <p class="lead">HappyAlmere is gebouwd volgens het principe van dataminimalisatie: we verzamelen zo min mogelijk gegevens, plaatsen geen trackingcookies en verkopen nooit data.</p>
     <h2>Wie is verantwoordelijk</h2>
-    <p>Verwerkingsverantwoordelijke voor de persoonsgegevens op deze website is:<br>{$controller}<br>E-mail: <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a></p>
+    <p>Verwerkingsverantwoordelijke voor de persoonsgegevens op deze website is:<br>{$controller}<br>E-mail: <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>{$phone}</p>
     <div class="info-grid">
         <article class="info-card">
             <h2>Geen tracking of advertenties</h2>
@@ -2653,6 +2666,13 @@ function view_portal_partner(array $ownedListings, array $input, ?string $error,
                 <label for="notes"><?= $withInvoice ? 'Opmerking (optioneel)' : 'Factuurgegevens of opmerking (optioneel)' ?></label>
                 <textarea id="notes" name="notes" maxlength="200"><?= e($input['notes'] ?? '') ?></textarea>
             </div>
+            <div class="form-field">
+                <label>
+                    <input type="checkbox" name="acceptTerms" value="<?= e(HAPPY_TERMS_VERSION) ?>" required>
+                    Ik bestel voor mijn bedrijf of organisatie en ga akkoord met de <a href="/voorwaarden" target="_blank">algemene voorwaarden</a>
+                </label>
+                <span class="field-hint">Opent in een nieuw tabblad. Je kunt ze ook <a href="/voorwaarden.pdf">als PDF bewaren</a>.</span>
+            </div>
             <div class="page-actions">
                 <button type="submit" class="button">Partnerpakket aanvragen</button>
                 <a class="reset-link" href="/portal">Terug naar portaal</a>
@@ -2750,6 +2770,9 @@ function view_admin_partners(array $orders, ?string $status, array $invoices = [
                             <p class="muted">Factuur aan: <?= e(implode(', ', array_filter([(string) $ord['billing_name'], (string) $ord['billing_street'], (string) $ord['billing_city'], (string) $ord['billing_vat_id']]))) ?></p>
                         <?php elseif ($withInvoice && $ord['status'] !== 'cancelled'): ?>
                             <p class="muted">Factuurgegevens ontbreken (bestelling van vóór de factuurmodule): maak deze factuur zelf.</p>
+                        <?php endif; ?>
+                        <?php if (!empty($ord['terms_version'])): ?>
+                            <p class="muted">Akkoord met voorwaarden, versie <?= e((string) $ord['terms_version']) ?></p>
                         <?php endif; ?>
                         <?= view_invoice_links($orderInvoices, '/admin/partners/factuur/') ?>
                         <?php if ($withInvoice && $ord['status'] !== 'cancelled' && $kinds === ['invoice']): ?>

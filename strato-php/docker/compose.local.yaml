@@ -30,6 +30,7 @@ services:
       HAPPY_CONTROLLER_KVK: "00000000"
       HAPPY_COMPANY_VAT_ID: "NL000000000B00"
       HAPPY_COMPANY_IBAN: "NL00 TEST 0000 0000 00"
+      HAPPY_COMPANY_PHONE: "036 000 00 00"
     depends_on:
       mail-sink:
         condition: service_started
@@ -72,6 +73,7 @@ services:
       - ../sql/21_email_confirmation.sql:/docker-entrypoint-initdb.d/21_email_confirmation.sql:ro
       - ../sql/22_listing_photos.sql:/docker-entrypoint-initdb.d/22_listing_photos.sql:ro
       - ../sql/23_listing_corrections.sql:/docker-entrypoint-initdb.d/23_listing_corrections.sql:ro
+      - ../sql/24_order_terms.sql:/docker-entrypoint-initdb.d/24_order_terms.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "healthcheck.sh --connect --innodb_initialized"]
       interval: 5s

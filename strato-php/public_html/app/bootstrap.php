@@ -67,6 +67,8 @@ function happy_load_config(): array
         // Invoices for partner packages (app/invoices.php): on when controller_* and company_vat_id are set.
         'company_vat_id' => getenv('HAPPY_COMPANY_VAT_ID') ?: '',
         'company_iban' => getenv('HAPPY_COMPANY_IBAN') ?: '',
+        // Public phone number, shown in the terms, on the pages for businesses and on the privacy page when set.
+        'company_phone' => getenv('HAPPY_COMPANY_PHONE') ?: '',
         'invoice_vat_note' => getenv('HAPPY_INVOICE_VAT_NOTE') ?: '',
     ];
 

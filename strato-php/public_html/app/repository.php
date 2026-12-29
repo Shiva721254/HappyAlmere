@@ -967,7 +967,8 @@ function repo_create_partner_order(
     ?string $taglineNl,
     ?string $taglineEn,
     ?string $ctaLabel,
-    ?string $notes
+    ?string $notes,
+    string $termsVersion
 ): array {
     $catalog = happy_partner_catalog();
     if (!isset($catalog[$tier])) {
@@ -999,6 +1000,9 @@ function repo_create_partner_order(
         // P1 (G07): keep the invoice e-mail on the order itself, so the record survives account deletion.
         $pdo->prepare('UPDATE partner_orders SET customer_email = (SELECT email FROM users WHERE id = ?) WHERE id = ?')
             ->execute([$userId, $orderId]);
+    }
+    if (happy_schema_has($pdo, '24_order_terms')) {
+        $pdo->prepare('UPDATE partner_orders SET terms_version = ? WHERE id = ?')->execute([$termsVersion, $orderId]);
     }
 
     // Keep the requested texts on the listing; visitors see them once the package is active. While a
@@ -1038,6 +1042,7 @@ function repo_admin_list_partner_orders(PDO $pdo): array
     $stmt = $pdo->query(
         'SELECT o.id, o.user_id, o.entry_slug, o.tier, o.billing_months, o.amount_cents, o.currency, o.status, '
         . (happy_schema_has($pdo, '18_partner_invoices') ? 'o.billing_name, o.billing_street, o.billing_city, o.billing_vat_id, ' : '')
+        . (happy_schema_has($pdo, '24_order_terms') ? 'o.terms_version, ' : '')
         . 'o.provider, o.provider_payment_id, o.invoice_reference, o.notes, o.created_at, o.paid_at, o.activated_until, '
         . 'COALESCE(d.title, o.entry_slug) AS entry_title, ' . $emailExpr . ' AS user_email '
         . 'FROM partner_orders o '

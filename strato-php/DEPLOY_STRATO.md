@@ -125,6 +125,14 @@ New photos wait in `/admin/moderatie`. An approved photo can be taken off the si
 ## Step 5l — Listing corrections (27 December 2026)
 Upload `app/schema.php`, then run `strato-php/sql/23_listing_corrections.sql` in phpMyAdmin (after 22, safe to re-run). It changes a value only while the old one is still there.
 
+## Step 5m — Terms of sale for partner packages (28 December 2026)
+**First let a legal adviser read `/voorwaarden`, and approve the text yourself.** Uploading the files publishes it.
+1. Make a backup, upload the files, then run `strato-php/sql/24_order_terms.sql` in phpMyAdmin (safe to re-run; adds one column). Until it has run, orders work but the accepted version is not stored.
+2. Add `'company_phone'` to `config.local.php` to show the public phone number in the terms, on `/ondernemers` and on `/privacy`. The `controller_*` lines and `company_vat_id` fill in the company details.
+3. Send a test e-mail to `info@happyalmere.nl`: customers cancel through that address.
+
+Raise `HAPPY_TERMS_VERSION` in `app/terms.php` with every change of meaning. Customers with a running package must get an e-mail at least 15 days before.
+
 ## Step 5b — Optional: Online Partner Payments via Mollie (R4)
 1. In STRATO phpMyAdmin, run `strato-php/sql/12_mollie_partner_payments.sql` (safe to re-run).
 2. In the Mollie dashboard (my.mollie.com), enable iDEAL and copy the **test** API key (`test_...`).

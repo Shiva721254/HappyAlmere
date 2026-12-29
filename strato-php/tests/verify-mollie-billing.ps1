@@ -59,7 +59,7 @@ function Request-Partner([string]$Jar, [string]$Slug, [string]$Tier, [int]$Month
         --data-urlencode "_csrf=$(Extract-Csrf $form)" --data-urlencode "entrySlug=$Slug" `
         --data-urlencode "tier=$Tier" --data-urlencode "billingMonths=$Months" `
         --data-urlencode "billingName=Strandpaviljoen Test" --data-urlencode "billingStreet=Strandweg 1" `
-        --data-urlencode "billingCity=1361 AA Almere" `
+        --data-urlencode "billingCity=1361 AA Almere" --data-urlencode "acceptTerms=1.0" `
         "$BaseUrl/portal/partner") -join "`n"
 }
 function Start-Order([string]$Tier, [int]$Months) {
@@ -158,7 +158,7 @@ try {
     Assert-True (((& $Curl -sS -b $ownerJar "$BaseUrl/portal/factuur/$renewalInvoice.pdf") -join "`n") -match 'Verlenging met 3 maanden, t/m') "The invoice calls it a renewal"
     Assert-True ((Request-Partner $ownerJar $slug 'supporter' 3) -match 'Kies hetzelfde pakket om te verlengen') "A cheaper package cannot replace a running one by accident"
     $form = (& $Curl -sS -b $ownerJar -c $ownerJar "$BaseUrl/portal/partner") -join "`n"
-    & $Curl -sS -b $ownerJar -c $ownerJar -o $NullDevice --data-urlencode "_csrf=$(Extract-Csrf $form)" -d "entrySlug=$slug&tier=featured&billingMonths=3&billingName=Test&billingStreet=Weg 1&billingCity=Almere&taglineNl=Ongekeurde tekst" "$BaseUrl/portal/partner"
+    & $Curl -sS -b $ownerJar -c $ownerJar -o $NullDevice --data-urlencode "_csrf=$(Extract-Csrf $form)" -d "entrySlug=$slug&tier=featured&billingMonths=3&billingName=Test&billingStreet=Weg 1&billingCity=Almere&acceptTerms=1.0&taglineNl=Ongekeurde tekst" "$BaseUrl/portal/partner"
     Assert-True ((Invoke-PreviewSql "SELECT partner_tagline IS NULL FROM discovery_entries WHERE slug = '$slug'") -eq '1' -and (Invoke-PreviewSql "SELECT COUNT(*) FROM partner_orders WHERE notes LIKE '%Ongekeurde tekst%'") -eq '1') "An unpaid request does not put new text on an active listing"
 
     # 4c. Money that goes back, or that comes in while the package cannot start, is reported once

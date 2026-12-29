@@ -281,7 +281,7 @@ function happy_invoice_pdf(array $d): string
         }
         $y -= 6;
     }
-    return happy_pdf_page($lines, $rules, ($credit ? 'Creditfactuur ' : 'Factuur ') . $d['number']);
+    return happy_pdf_document([[$lines, $rules]], ($credit ? 'Creditfactuur ' : 'Factuur ') . $d['number']);
 }
 
 /** @return list<string> */
@@ -302,8 +302,8 @@ function happy_pdf_wrap(string $text, int $width): array
     return $out;
 }
 
-/** One A4 page with the standard Helvetica fonts, which every PDF reader has built in. */
-function happy_pdf_page(array $lines, array $rules, string $title): string
+/** A4 pages, each [lines, rules], with the standard Helvetica fonts, which every PDF reader has built in. */
+function happy_pdf_document(array $pages, string $title): string
 {
     $encode = static function (string $s): string {
         $ansi = @iconv('UTF-8', 'Windows-1252//TRANSLIT', $s);
@@ -312,31 +312,36 @@ function happy_pdf_page(array $lines, array $rules, string $title): string
     $escape = static fn(string $s): string => strtr($s, ['\\' => '\\\\', '(' => '\\(', ')' => '\\)', "\r" => ' ', "\n" => ' ']);
     $regular = happy_pdf_widths(false);
     $bold = happy_pdf_widths(true);
-    $stream = "0.5 w\n";
-    foreach ($rules as $y) {
-        $stream .= sprintf("50 %.1F m 545 %.1F l S\n", $y, $y);
-    }
-    foreach ($lines as [$x, $y, $size, $isBold, $text, $right]) {
-        $ansi = $encode($text);
-        if ($right) {
-            $width = 0;
-            foreach (str_split($ansi) as $char) {
-                $width += ($isBold ? $bold : $regular)[ord($char)] ?? 556;
-            }
-            $x -= $width * $size / 1000;
-        }
-        $stream .= sprintf("BT /F%d %d Tf %.2F %.2F Td (%s) Tj ET\n", $isBold ? 2 : 1, $size, $x, $y, $escape($ansi));
-    }
     $font = '<< /Type /Font /Subtype /Type1 /BaseFont /%s /Encoding /WinAnsiEncoding >>';
     $objects = [
         '<< /Type /Catalog /Pages 2 0 R /Lang (nl-NL) >>',
-        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>',
-        '<< /Length ' . strlen($stream) . " >>\nstream\n" . $stream . 'endstream',
+        '', // The list of pages, filled in below.
         sprintf($font, 'Helvetica'),
         sprintf($font, 'Helvetica-Bold'),
         '<< /Title (' . $escape($encode($title)) . ') /Producer (HappyAlmere) >>',
     ];
+    $kids = [];
+    foreach ($pages as [$lines, $rules]) {
+        $stream = "0.5 w\n";
+        foreach ($rules as $y) {
+            $stream .= sprintf("50 %.1F m 545 %.1F l S\n", $y, $y);
+        }
+        foreach ($lines as [$x, $y, $size, $isBold, $text, $right]) {
+            $ansi = $encode($text);
+            if ($right) {
+                $width = 0;
+                foreach (str_split($ansi) as $char) {
+                    $width += ($isBold ? $bold : $regular)[ord($char)] ?? 556;
+                }
+                $x -= $width * $size / 1000;
+            }
+            $stream .= sprintf("BT /F%d %d Tf %.2F %.2F Td (%s) Tj ET\n", $isBold ? 2 : 1, $size, $x, $y, $escape($ansi));
+        }
+        $kids[] = (count($objects) + 1) . ' 0 R';
+        $objects[] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ' . (count($objects) + 2) . ' 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>';
+        $objects[] = '<< /Length ' . strlen($stream) . " >>\nstream\n" . $stream . 'endstream';
+    }
+    $objects[1] = '<< /Type /Pages /Kids [' . implode(' ', $kids) . '] /Count ' . count($pages) . ' >>';
     $pdf = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
     $offsets = [];
     foreach ($objects as $i => $object) {
@@ -348,7 +353,7 @@ function happy_pdf_page(array $lines, array $rules, string $title): string
     foreach ($offsets as $offset) {
         $pdf .= sprintf("%010d 00000 n \n", $offset);
     }
-    return $pdf . 'trailer << /Size ' . (count($objects) + 1) . ' /Root 1 0 R /Info 7 0 R >>' . "\nstartxref\n" . $start . "\n%%EOF\n";
+    return $pdf . 'trailer << /Size ' . (count($objects) + 1) . ' /Root 1 0 R /Info 5 0 R >>' . "\nstartxref\n" . $start . "\n%%EOF\n";
 }
 
 /** Helvetica character widths (1/1000 em) for the characters used in right-aligned text. */
