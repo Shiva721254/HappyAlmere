@@ -932,10 +932,10 @@ try {
     Assert-True ($bizNlHtml -match 'Liever bellen\? <a href="tel:0360000000">' -and $bizEnHtml -match 'Prefer to call\? <a href="tel:' -and ((& $Curl -sS "$BaseUrl/privacy") -join '') -match 'Telefoon: <a href="tel:0360000000">') "The phone number is on the pages for businesses and the privacy page"
     $respNl = (& $Curl -sS -H "Host: happyalmere.nl" "$BaseUrl/verantwoordelijkheid") -join "`n"
     $respEn = (& $Curl -sS -H "Host: happyalmere.com" "$BaseUrl/responsibility") -join "`n"
-    foreach ($part in @('Voorbeeld Handelsnaam', 'KvK-nummer 00000000', 'tel:0360000000', 'Digital Services Act', 'id="regels"', 'id="melden"', 'tot maximaal € 250', 'Deze grens geldt niet voor consumenten')) {
+    foreach ($part in @('Voorbeeld Handelsnaam', 'KvK-nummer 00000000', 'tel:0360000000', 'Digital Services Act', 'id="regels"', 'id="melden"', 'tot maximaal € 250', 'De ondernemer</strong> is verantwoordelijk', 'Deze regel geldt niet voor consumenten')) {
         Assert-True ($respNl -match $part) "The responsibility page shows: $part"
     }
-    Assert-True ($respEn -match 'Who is responsible for what' -and $respEn -match 'Report illegal content' -and $respEn -match 'does not apply to consumers') "The responsibility page is also in English"
+    Assert-True ($respEn -match 'What you can expect from us' -and $respEn -match 'Report illegal content' -and $respEn -match 'does not apply to consumers') "The responsibility page is also in English"
     Assert-True ($respNl -match 'href="/verantwoordelijkheid">Verantwoordelijkheid en contact</a>' -and $respEn -match 'href="/responsibility">Responsibility and contact</a>') "The footer links to the responsibility page"
     Assert-True (((& $Curl -sS "$BaseUrl/ontdek/kunstlinie-almere") -join '') -match '/(verantwoordelijkheid|responsibility)#melden' -and ((& $Curl -sS "$BaseUrl/sitemap.xml") -join '') -match '/verantwoordelijkheid') "A listing links to the report route, and the sitemap has the page"
     $jarNew = New-TemporaryFile

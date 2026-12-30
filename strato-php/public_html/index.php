@@ -752,8 +752,8 @@ try {
     if (in_array($path, ['/verantwoordelijkheid', '/responsibility'], true) && ($method === 'GET' || $method === 'HEAD')) {
         render_layout(t('footer_responsibility'), view_responsibility(), [
             'description' => happy_is_en()
-                ? 'What HappyAlmere is responsible for and what not, the rules for users, our contact details and how to report illegal content.'
-                : 'Waar HappyAlmere wel en niet verantwoordelijk voor is, de regels voor gebruikers, onze contactgegevens en hoe je illegale inhoud meldt.',
+                ? 'What you can expect from HappyAlmere, what you arrange with the business, the rules for users, our contact details and how to report illegal content.'
+                : 'Wat je van HappyAlmere mag verwachten, wat je met de ondernemer regelt, de regels voor gebruikers, onze contactgegevens en hoe je illegale inhoud meldt.',
             'canonical_path' => happy_route_path('responsibility'),
             'route_key' => 'responsibility',
         ]);

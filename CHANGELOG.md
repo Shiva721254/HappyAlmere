@@ -2,7 +2,7 @@
 
 ## Who is responsible for what (30 December 2026)
 
-- New page `/verantwoordelijkheid` and `/responsibility` (`app/responsibility.php`), linked in the footer: company details and contact point, what HappyAlmere is and is not responsible for, rules for users, and how to report illegal content.
+- New page `/verantwoordelijkheid` and `/responsibility` (`app/responsibility.php`), linked in the footer: what visitors can expect, what they arrange with the business or organiser, company details and contact point, rules for users, and how to report illegal content.
 - Sign-up and the forms for places, changes, events and photos say that the rules apply. Listings and events link to the report route.
 - An administrator must give a reason when declining, and the e-mail says how to object.
 - Texts no longer say "zonder reclame" or "ad-free", because partners can pay for a labelled, highlighted place.

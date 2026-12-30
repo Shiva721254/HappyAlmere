@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Who is responsible for what, the rules for people who send something in, and how to report illegal
+ * What visitors can expect, who is responsible for what, the rules for people who send something in, and how to report illegal
  * content (/verantwoordelijkheid and /responsibility). The paid packages have their own terms in terms.php.
  *
  * Raise the date with every change of meaning; Git holds the text of each version.
@@ -37,53 +37,51 @@ function view_responsibility(): string
         $phone === '' ? '' : ($isEn ? 'Phone: ' : 'Telefoon: ') . $phone,
     ]);
     $companyHtml = implode('<br>', $company);
-    $who = e($name);
     $max = HAPPY_FREE_USE_MAX_EUR;
     $date = $isEn ? date('j F Y', (int) strtotime(HAPPY_RULES_DATE)) : date('d-m-Y', (int) strtotime(HAPPY_RULES_DATE));
 
     if ($isEn) {
         return <<<HTML
 <section class="wrap section prose">
-    <p class="eyebrow page-eyebrow">Clear agreements</p>
-    <h1>Who is responsible for what</h1>
-    <p class="lead">HappyAlmere shows places and events in Almere. We are responsible for our website and for how we work. The business or organiser is responsible for what it offers you.</p>
+    <p class="eyebrow page-eyebrow">Working together</p>
+    <h1>What you can expect from us</h1>
+    <p class="lead">HappyAlmere brings the best of Almere together in one place, with care and free of charge for visitors. This page shows what we do for you and what you arrange directly with the business or organiser.</p>
+    <h2>What we do for you</h2>
+    <ul>
+        <li><strong>Checked by people.</strong> A person looks at every place, event and photo that others send in before it goes online.</li>
+        <li><strong>Kept up to date with your help.</strong> Did you spot something? Tell us, and we are happy to update it.</li>
+        <li><strong>Your privacy comes first.</strong> No tracking and no selling of data. Read more on our <a href="/privacy">privacy page</a>.</li>
+        <li><strong>Fair search results.</strong> The place that matches your search best comes first. Nobody can buy a higher place there.</li>
+        <li><strong>Open about partners.</strong> Businesses that support us carry the label "Local partner". On a district page they can have their own block above the other listings.</li>
+    </ul>
+    <h2>What you arrange with the business or organiser</h2>
+    <p>We help you find a place, and the business or organiser takes it from there:</p>
+    <ul>
+        <li><strong>The business</strong> is responsible for its products, services, prices, opening hours and safety. If you buy or book something, your agreement is with that business.</li>
+        <li><strong>The organiser</strong> is responsible for the event, the time, the entrance fee and safety.</li>
+        <li><strong>Whoever sends something in</strong> is responsible for that text or photo.</li>
+        <li><strong>Other websites</strong> are responsible for their own content and privacy.</li>
+    </ul>
+    <p><strong>Tip for a good visit:</strong> check the official website before you go. Example: on a public holiday a shop may close earlier than usual. Our information helps you on your way, and the business always has the latest details.</p>
+    <p>We work on HappyAlmere all the time, so a page may be briefly unavailable. You keep all the rights that the law gives you.</p>
     <h2 id="contact">Who we are and how to reach us</h2>
     <p>{$companyHtml}</p>
-    <p>This is also the contact point for users and for public authorities under the EU Digital Services Act. You can write to us in Dutch or English. A person reads your message.</p>
-    <h2>What we are responsible for</h2>
-    <ul>
-        <li>We put together our own texts with care, and a person checks what others send in before it is published.</li>
-        <li>We correct a mistake when we learn about it, usually within 5 working days.</li>
-        <li>We protect your account and your personal data as the law requires. See our <a href="/privacy">privacy page</a>.</li>
-        <li>We show which businesses pay us. They carry the label "Local partner".</li>
-        <li>We keep our agreements on paid packages. Those are in the <a href="/voorwaarden">terms of sale (in Dutch)</a>.</li>
-    </ul>
-    <h2>What others are responsible for</h2>
-    <ul>
-        <li><strong>The business</strong> is responsible for its products, services, prices, opening hours and safety. If you buy or book something there, your agreement is with that business and not with us.</li>
-        <li><strong>The organiser</strong> is responsible for an event: whether it takes place, the time, the entrance fee and safety.</li>
-        <li><strong>The person who sends something in</strong> is responsible for that text or photo being correct and allowed.</li>
-        <li><strong>Other websites</strong> that we link to are responsible for their own content and privacy.</li>
-    </ul>
-    <h2>What we cannot promise</h2>
-    <p>Details can change without us knowing. Example: a shop closes earlier on a public holiday, but our page still shows the normal hours. So check the official website before you go. We also cannot promise that HappyAlmere always works without interruption.</p>
-    <p>This page does not take away any rights that the law gives you. If we do something wrong and the law makes us liable for it, we remain liable.</p>
-    <h2>How we order places</h2>
-    <p>Search results are ordered by how well a place matches your search. Nobody can pay for a higher place there. On a district page, paying partners can appear in a separate block above the other listings, with a label.</p>
+    <p>Write to us in Dutch or English, and a person reads your message. This is also our contact point for users and public authorities under the EU Digital Services Act.</p>
     <h2 id="regels">Rules for users</h2>
-    <p>These rules apply when you create an account or send in a place, change, event or photo.</p>
+    <p>With these rules HappyAlmere stays pleasant and reliable for everyone. They apply when you create an account or send in a place, change, event or photo.</p>
     <ol>
-        <li>Only send in what is correct and what you are allowed to use. Do not include personal data of others without their permission.</li>
-        <li>Content that is illegal, misleading, insulting or discriminating, or that infringes the rights of others, is not allowed.</li>
-        <li>You keep the rights to your texts and photos. We may show them on HappyAlmere, and shorten or translate texts, for as long as they are on the site.</li>
-        <li>A person decides what we publish, and no automated system does this. We may refuse, change or remove content that breaks these rules or is no longer correct. In serious or repeated cases we may close your account.</li>
-        <li>We e-mail you the reason for such a decision. If you disagree, reply to info@happyalmere.nl and explain why. We then look at it again. You can always go to court.</li>
-        <li>Do you use the free functions for your business or organisation? Then we compensate direct loss only, up to € {$max}, and no lost turnover or profit. This limit does not apply to consumers, in case of intent or deliberate recklessness on our side, or where the law does not allow it.</li>
+        <li>Send in what is correct and what you are allowed to use. Only include personal data of others with their permission.</li>
+        <li>Keep it honest and respectful. Content that is illegal, misleading, insulting or discriminating, or that infringes the rights of others, has no place here.</li>
+        <li>You keep the rights to your texts and photos. We may show them on HappyAlmere free of charge, and shorten or translate texts, for as long as they are on the site.</li>
+        <li>We decide what fits HappyAlmere. A person makes that choice, not an automated system. We may refuse, change or remove content that breaks these rules, is no longer correct or does not fit the guide, and close an account in serious or repeated cases.</li>
+        <li>We e-mail you the reason. If you see it differently, e-mail info@happyalmere.nl and we look at it again. You can always go to court.</li>
+        <li>The free functions are an extra from us. We may change or stop them.</li>
+        <li>Do you use the free functions for your business or organisation? Then we compensate direct loss only, up to € {$max}, and no lost turnover or profit. If someone holds us liable for something that you sent in against these rules, you compensate our loss. This rule does not apply to consumers, in case of intent or deliberate recklessness on our side, or where the law does not allow it.</li>
         <li>If we change these rules in an important way, we tell account holders beforehand. Dutch law applies. Consumers keep the protection of the country where they live.</li>
     </ol>
     <section id="melden" class="correction-box">
         <h2>Report illegal content</h2>
-        <p>Do you see something on HappyAlmere that you think is illegal, such as a photo used without permission, fraud or discrimination? E-mail <a href="mailto:info@happyalmere.nl?subject=Report%20illegal%20content">info@happyalmere.nl</a> with:</p>
+        <p>Help us keep HappyAlmere safe. Do you see something that you think is illegal, such as a photo used without permission, fraud or discrimination? E-mail <a href="mailto:info@happyalmere.nl?subject=Report%20illegal%20content">info@happyalmere.nl</a> with:</p>
         <ul>
             <li>the web address (URL) of the page;</li>
             <li>why you think it is illegal;</li>
@@ -100,46 +98,45 @@ HTML;
 
     return <<<HTML
 <section class="wrap section prose">
-    <p class="eyebrow page-eyebrow">Duidelijke afspraken</p>
-    <h1>Wie is waarvoor verantwoordelijk</h1>
-    <p class="lead">HappyAlmere laat plekken en activiteiten in Almere zien. Wij zijn verantwoordelijk voor onze website en voor hoe wij werken. De ondernemer of organisator is verantwoordelijk voor wat die je aanbiedt.</p>
+    <p class="eyebrow page-eyebrow">Samen goed geregeld</p>
+    <h1>Wat je van ons mag verwachten</h1>
+    <p class="lead">HappyAlmere brengt het mooiste van Almere bij elkaar, met zorg en gratis voor bezoekers. Op deze pagina lees je wat wij voor je doen en wat je rechtstreeks met de ondernemer of organisator regelt.</p>
+    <h2>Wat wij voor je doen</h2>
+    <ul>
+        <li><strong>Bekeken door mensen.</strong> Elke plek, activiteit en foto die anderen insturen, bekijkt een mens voordat die online komt.</li>
+        <li><strong>Actueel met jouw hulp.</strong> Zie je iets dat anders is? Laat het weten, dan passen wij het graag aan.</li>
+        <li><strong>Jouw privacy voorop.</strong> Geen tracking en geen verkoop van gegevens. Lees meer op onze <a href="/privacy">privacypagina</a>.</li>
+        <li><strong>Eerlijke zoekresultaten.</strong> De plek die het best past bij je zoekopdracht staat bovenaan. Niemand kan daar een hogere plek kopen.</li>
+        <li><strong>Open over partners.</strong> Ondernemers die ons steunen, hebben het label "Lokale partner". Op een stadsdeelpagina kunnen zij een eigen blok boven de andere vermeldingen hebben.</li>
+    </ul>
+    <h2>Wat je met de ondernemer of organisator regelt</h2>
+    <p>Wij helpen je een plek te vinden. Daarna neemt de ondernemer of organisator het over:</p>
+    <ul>
+        <li><strong>De ondernemer</strong> is verantwoordelijk voor de eigen producten, diensten, prijzen, openingstijden en veiligheid. Koop of boek je iets, dan heb je een overeenkomst met die ondernemer.</li>
+        <li><strong>De organisator</strong> is verantwoordelijk voor de activiteit, de tijd, de toegangsprijs en de veiligheid.</li>
+        <li><strong>Wie iets instuurt</strong>, is verantwoordelijk voor die tekst of foto.</li>
+        <li><strong>Andere websites</strong> zijn verantwoordelijk voor hun eigen inhoud en privacy.</li>
+    </ul>
+    <p><strong>Tip voor een goed bezoek:</strong> kijk voor vertrek op de officiële website. Voorbeeld: op een feestdag sluit een winkel soms eerder. Onze informatie helpt je op weg, en de ondernemer heeft altijd de laatste gegevens.</p>
+    <p>Wij werken steeds aan HappyAlmere. Daardoor kan een pagina even niet bereikbaar zijn. Je houdt alle rechten die de wet je geeft.</p>
     <h2 id="contact">Wie wij zijn en hoe je ons bereikt</h2>
     <p>{$companyHtml}</p>
-    <p>Dit is ook het contactpunt voor gebruikers en voor de overheid volgens de Europese Digital Services Act. Je kunt ons schrijven in het Nederlands of Engels. Een mens leest je bericht.</p>
-    <h2>Waar wij verantwoordelijk voor zijn</h2>
-    <ul>
-        <li>Wij stellen onze eigen teksten zorgvuldig samen. Wat anderen insturen, bekijkt een mens voordat het op de site komt.</li>
-        <li>Wij herstellen een fout als we die kennen, doorgaans binnen 5 werkdagen.</li>
-        <li>Wij beveiligen je account en je persoonsgegevens zoals de wet dat eist. Zie onze <a href="/privacy">privacypagina</a>.</li>
-        <li>Wij laten zien welke ondernemers ons betalen. Zij hebben het label "Lokale partner".</li>
-        <li>Wij houden ons aan de afspraken over betaalde pakketten. Die staan in de <a href="/voorwaarden">algemene voorwaarden</a>.</li>
-    </ul>
-    <h2>Waar anderen verantwoordelijk voor zijn</h2>
-    <ul>
-        <li><strong>De ondernemer</strong> is verantwoordelijk voor de eigen producten, diensten, prijzen, openingstijden en veiligheid. Koop of boek je daar iets, dan heb je een overeenkomst met die ondernemer en niet met ons.</li>
-        <li><strong>De organisator</strong> is verantwoordelijk voor een activiteit: of die doorgaat, de tijd, de toegangsprijs en de veiligheid.</li>
-        <li><strong>Wie iets instuurt</strong>, is ervoor verantwoordelijk dat die tekst of foto klopt en mag.</li>
-        <li><strong>Andere websites</strong> waar wij naar linken, zijn verantwoordelijk voor hun eigen inhoud en privacy.</li>
-    </ul>
-    <h2>Wat wij niet kunnen beloven</h2>
-    <p>Gegevens kunnen veranderen zonder dat wij het weten. Voorbeeld: een winkel sluit op een feestdag eerder, maar bij ons staan nog de gewone tijden. Controleer daarom de officiële website voordat je gaat. Wij kunnen ook niet beloven dat HappyAlmere altijd zonder storing werkt.</p>
-    <p>Deze pagina neemt geen rechten weg die de wet je geeft. Doen wij iets fout en zijn wij daar volgens de wet aansprakelijk voor, dan blijven wij dat.</p>
-    <h2>Hoe wij plekken ordenen</h2>
-    <p>Zoekresultaten staan op volgorde van hoe goed een plek past bij je zoekopdracht. Niemand kan daar een hogere plek kopen. Op een stadsdeelpagina kunnen betalende partners in een apart blok boven de andere vermeldingen staan, met een label.</p>
+    <p>Schrijf ons in het Nederlands of Engels, en een mens leest je bericht. Dit is ook ons contactpunt voor gebruikers en overheid volgens de Europese Digital Services Act.</p>
     <h2 id="regels">Regels voor gebruikers</h2>
-    <p>Deze regels gelden als je een account maakt of een plek, wijziging, activiteit of foto instuurt.</p>
+    <p>Met deze regels blijft HappyAlmere prettig en betrouwbaar voor iedereen. Ze gelden als je een account maakt of een plek, wijziging, activiteit of foto instuurt.</p>
     <ol>
-        <li>Stuur alleen in wat klopt en wat je mag gebruiken. Zet er geen persoonsgegevens van anderen in zonder hun toestemming.</li>
-        <li>Inhoud die strafbaar, misleidend, beledigend of discriminerend is, of die rechten van anderen schendt, is niet toegestaan.</li>
-        <li>Je houdt de rechten op je teksten en foto's. Wij mogen ze op HappyAlmere tonen, en teksten inkorten of vertalen, zolang ze op de site staan.</li>
-        <li>Een mens beslist wat wij plaatsen, geen automatisch systeem. Wij mogen inhoud weigeren, aanpassen of verwijderen die niet aan deze regels voldoet of niet meer klopt. In ernstige gevallen of bij herhaling mogen wij je account sluiten.</li>
-        <li>Wij mailen je de reden van zo'n besluit. Ben je het er niet mee eens? Mail dan naar info@happyalmere.nl waarom. Wij bekijken het opnieuw. Je kunt altijd naar de rechter.</li>
-        <li>Gebruik je de gratis functies voor je bedrijf of organisatie? Dan vergoeden wij alleen directe schade, tot maximaal € {$max}, en geen gemiste omzet of winst. Deze grens geldt niet voor consumenten, niet bij opzet of bewuste roekeloosheid van ons, en niet als de wet zo'n grens verbiedt.</li>
+        <li>Stuur in wat klopt en wat je mag gebruiken. Zet er alleen persoonsgegevens van anderen in met hun toestemming.</li>
+        <li>Houd het eerlijk en respectvol. Inhoud die strafbaar, misleidend, beledigend of discriminerend is, of die rechten van anderen schendt, hoort hier niet.</li>
+        <li>Je houdt de rechten op je teksten en foto's. Wij mogen ze gratis op HappyAlmere tonen, en teksten inkorten of vertalen, zolang ze op de site staan.</li>
+        <li>Wij beslissen wat bij HappyAlmere past. Een mens maakt die keuze, geen automatisch systeem. Wij mogen inhoud weigeren, aanpassen of verwijderen die niet aan deze regels voldoet, niet meer klopt of niet bij de gids past. In ernstige gevallen of bij herhaling mogen wij een account sluiten.</li>
+        <li>Wij mailen je de reden. Zie je het anders? Mail info@happyalmere.nl, dan kijken wij er opnieuw naar. Je kunt altijd naar de rechter.</li>
+        <li>De gratis functies zijn een extra van ons. Wij mogen ze veranderen of stoppen.</li>
+        <li>Gebruik je de gratis functies voor je bedrijf of organisatie? Dan vergoeden wij alleen directe schade, tot maximaal € {$max}, en geen gemiste omzet of winst. Stelt iemand ons aansprakelijk voor iets dat jij in strijd met deze regels hebt ingestuurd, dan vergoed jij onze schade. Deze regel geldt niet voor consumenten, niet bij opzet of bewuste roekeloosheid van ons, en niet als de wet dit verbiedt.</li>
         <li>Veranderen wij deze regels op een belangrijk punt, dan laten wij dat accounthouders vooraf weten. Nederlands recht geldt. Consumenten houden de bescherming van het land waar zij wonen.</li>
     </ol>
     <section id="melden" class="correction-box">
         <h2>Illegale inhoud melden</h2>
-        <p>Zie je op HappyAlmere iets dat volgens jou niet mag van de wet, zoals een foto zonder toestemming, oplichting of discriminatie? Mail naar <a href="mailto:info@happyalmere.nl?subject=Melding%20illegale%20inhoud">info@happyalmere.nl</a> met:</p>
+        <p>Help ons HappyAlmere veilig te houden. Zie je iets dat volgens jou niet mag van de wet, zoals een foto zonder toestemming, oplichting of discriminatie? Mail naar <a href="mailto:info@happyalmere.nl?subject=Melding%20illegale%20inhoud">info@happyalmere.nl</a> met:</p>
         <ul>
             <li>het webadres (URL) van de pagina;</li>
             <li>waarom het volgens jou niet mag;</li>
