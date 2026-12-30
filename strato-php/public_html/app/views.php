@@ -104,6 +104,7 @@ function render_layout(string $title, string $contentHtml, array $opts = []): vo
                 <a href="<?= e(happy_route_path('business')) ?>"><?= e(t('footer_business')) ?></a>
                 <a href="/privacy"><?= e(t('footer_privacy')) ?></a>
                 <a href="/voorwaarden"><?= e(t('footer_terms')) ?></a>
+                <a href="<?= e(happy_route_path('responsibility')) ?>"><?= e(t('footer_responsibility')) ?></a>
             </div>
         </div>
     </footer>
@@ -462,7 +463,8 @@ function view_detail(array $item, array $related, bool $isFavorite, ?string $tip
                     <?php if ($portalOn): ?>
                         <a href="/portal/claim/<?= rawurlencode($slug) ?>"><?= e(t('detail_claim_link')) ?></a> ·
                     <?php endif; ?>
-                    <a href="/privacy#correctie"><?= e(t('detail_report_link')) ?></a>
+                    <a href="/privacy#correctie"><?= e(t('detail_report_link')) ?></a> ·
+                    <a href="<?= e(happy_route_path('responsibility')) ?>#melden"><?= e(t('report_illegal_link')) ?></a>
                 </p>
                 <?php if ($tipToken !== ''): ?>
                 <details class="tip-details">
@@ -542,7 +544,7 @@ function view_over(): string
 <section class="wrap section prose">
     <p class="eyebrow page-eyebrow">About us</p>
     <h1>About HappyAlmere</h1>
-    <p class="lead">HappyAlmere is an independent, calm city guide for everyone living, working, or visiting Almere — including internationals and expats. Without ads, tracking, or clutter, you can browse trusted local spots by category and neighborhood.</p>
+    <p class="lead">HappyAlmere is an independent, calm city guide for everyone living, working, or visiting Almere — including internationals and expats. Without banners, tracking, or clutter, you can browse trusted local spots by category and neighborhood.</p>
     <div class="info-grid">
         <article class="info-card">
             <h2>Covering every district</h2>
@@ -572,7 +574,7 @@ HTML;
 <section class="wrap section prose">
     <p class="eyebrow page-eyebrow">Over ons</p>
     <h1>Over HappyAlmere</h1>
-    <p class="lead">HappyAlmere is een onafhankelijke, rustige stadsgids voor iedereen die woont, werkt of op bezoek is in Almere. Zonder advertenties, tracking of ruis vind je per categorie en stadsdeel snel lokale plekken die de moeite waard zijn.</p>
+    <p class="lead">HappyAlmere is een onafhankelijke, rustige stadsgids voor iedereen die woont, werkt of op bezoek is in Almere. Zonder banners, tracking of ruis vind je per categorie en stadsdeel snel lokale plekken die de moeite waard zijn.</p>
     <div class="info-grid">
         <article class="info-card">
             <h2>Voor alle stadsdelen</h2>
@@ -614,7 +616,7 @@ function view_business(): string
 <section class="wrap section prose">
     <p class="eyebrow page-eyebrow">Local businesses</p>
     <h1>For businesses in Almere</h1>
-    <p class="lead">HappyAlmere helps Dutch and international residents quickly find local shops, dining, services, and community initiatives across every district of Almere — independently and without ad pressure.</p>
+    <p class="lead">HappyAlmere helps Dutch and international residents quickly find local shops, dining, services, and community initiatives across every district of Almere — independently and without banners.</p>
     <div class="info-grid">
         <article class="info-card">
             <h2>Fair local discovery</h2>
@@ -630,7 +632,7 @@ function view_business(): string
         </article>
     </div>
     <h2>Optional Local Partner Support</h2>
-    <p>Basic editorial listings are always free. Local businesses that want extra visibility — while helping keep HappyAlmere 100% ad-free and tracking-free for residents — can optionally choose a transparent Local Partner package:</p>
+    <p>Basic editorial listings are always free. Local businesses that want extra visibility — while helping keep HappyAlmere free for residents, without banners or tracking — can optionally choose a transparent Local Partner package:</p>
     <div class="info-grid">
         <article class="info-card">
             <h2>Free Listing — €0</h2>
@@ -674,7 +676,7 @@ HTML;
 <section class="wrap section prose">
     <p class="eyebrow page-eyebrow">Lokale ondernemers</p>
     <h1>Voor ondernemers in Almere</h1>
-    <p class="lead">HappyAlmere helpt inwoners en bezoekers snel lokale ondernemers, horeca, diensten en initiatieven in alle stadsdelen van Almere te vinden — overzichtelijk, onafhankelijk en zonder advertentiedruk.</p>
+    <p class="lead">HappyAlmere helpt inwoners en bezoekers snel lokale ondernemers, horeca, diensten en initiatieven in alle stadsdelen van Almere te vinden — overzichtelijk, onafhankelijk en zonder banners.</p>
     <div class="info-grid">
         <article class="info-card">
             <h2>Eerlijke vindbaarheid</h2>
@@ -690,7 +692,7 @@ HTML;
         </article>
     </div>
     <h2>Optioneel: Steun HappyAlmere als Lokale Partner</h2>
-    <p>Een vermelding op HappyAlmere is altijd gratis. Wil je als Almeerse ondernemer extra opvallen én bijdragen zodat de stadsgids voor inwoners 100% gratis, reclamevrij en zonder tracking blijft? Kies optioneel voor een transparant partnerpakket:</p>
+    <p>Een vermelding op HappyAlmere is altijd gratis. Wil je als Almeerse ondernemer extra opvallen én bijdragen zodat de stadsgids voor inwoners gratis blijft, zonder banners of tracking? Kies optioneel voor een transparant partnerpakket:</p>
     <div class="info-grid">
         <article class="info-card">
             <h2>Gratis Vermelding — €0</h2>
@@ -790,7 +792,7 @@ function view_privacy(): string
     <p>The controller for the personal data on this website is:<br>{$controller}<br>E-mail: <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>{$phone}</p>
     <div class="info-grid">
         <article class="info-card">
-            <h2>No tracking or ads</h2>
+            <h2>No tracking or ad networks</h2>
             <p>This website uses zero advertising cookies, third-party analytics trackers, or external scripts. Our security policy technically blocks all scripts. Only when you sign in do we set a strictly necessary session cookie.</p>
         </article>
         <article class="info-card">
@@ -855,7 +857,7 @@ HTML;
     <p>Verwerkingsverantwoordelijke voor de persoonsgegevens op deze website is:<br>{$controller}<br>E-mail: <a href="mailto:privacy@happyalmere.nl">privacy@happyalmere.nl</a>{$phone}</p>
     <div class="info-grid">
         <article class="info-card">
-            <h2>Geen tracking of advertenties</h2>
+            <h2>Geen tracking of advertentienetwerken</h2>
             <p>Deze website gebruikt geen advertentiecookies, analytische trackers van derden of externe scripts. Ons beveiligingsbeleid blokkeert scripts zelfs technisch. Alleen wanneer je zelf inlogt plaatsen we een strikt noodzakelijke sessiecookie.</p>
         </article>
         <article class="info-card">
@@ -1210,6 +1212,7 @@ function view_register(?string $error, string $email, string $returnUrl): string
                 <label for="confirmPassphrase"><?= e(t('field_confirm_password')) ?></label>
                 <input id="confirmPassphrase" name="confirmPassphrase" type="password" required autocomplete="new-password" minlength="12" maxlength="128">
             </div>
+            <?= happy_rules_hint(happy_is_en() ? 'By creating an account' : 'Door een account te maken') ?>
             <button type="submit" class="button"><?= e(t('register_title')) ?></button>
         </form>
         <div class="page-actions">
@@ -1593,6 +1596,7 @@ function view_portal_submit(array $input, ?string $error, bool $withDetails = fa
                 <input id="contactNote" name="contactNote" type="text" maxlength="300" aria-describedby="contactNote-hint" value="<?= e($input['contactNote'] ?? '') ?>">
                 <span class="field-hint" id="contactNote-hint">Vul geen persoonsgegevens van anderen in. Wij nemen contact op via het e-mailadres van je account.</span>
             </div>
+            <?= happy_rules_hint(happy_is_en() ? 'By sending this in' : 'Door dit in te dienen') ?>
             <div class="page-actions">
                 <button type="submit" class="button">Aanmelding indienen</button>
                 <a class="reset-link" href="/portal">Annuleren</a>
@@ -1626,6 +1630,7 @@ function view_portal_claim(array $entry, array $input, ?string $error): string
                 <textarea id="proposedChanges" name="proposedChanges" required minlength="15" maxlength="800" aria-describedby="proposedChanges-hint"><?= e($input['proposedChanges'] ?? '') ?></textarea>
                 <span class="field-hint" id="proposedChanges-hint">Noem geen persoonsgegevens van anderen, zoals namen of telefoonnummers.</span>
             </div>
+            <?= happy_rules_hint(happy_is_en() ? 'By sending this in' : 'Door dit in te dienen') ?>
             <div class="page-actions">
                 <button type="submit" class="button">Verzoek indienen</button>
                 <a class="reset-link" href="/ontdek/<?= rawurlencode($entry['slug']) ?>">Terug naar vermelding</a>
@@ -1694,7 +1699,7 @@ function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $
                             </form>
                             <form method="post" action="/admin/moderatie/aanmelding/<?= (int) $sub['id'] ?>/afwijzen" class="mod-form">
                                 <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
-                                <input type="text" name="moderatorNote" maxlength="400" placeholder="Reden van afwijzing (zichtbaar voor indiener)">
+                                <input type="text" name="moderatorNote" maxlength="400" required placeholder="Reden van afwijzing (zichtbaar voor indiener)">
                                 <button type="submit" class="button-danger">Afwijzen</button>
                             </form>
                         </div>
@@ -1740,7 +1745,7 @@ function view_admin_moderation(array $pendingSubs, array $pendingClaims, array $
                             </form>
                             <form method="post" action="/admin/moderatie/claim/<?= (int) $claim['id'] ?>/afwijzen" class="mod-form">
                                 <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
-                                <input type="text" name="moderatorNote" maxlength="400" placeholder="Reden van afwijzing">
+                                <input type="text" name="moderatorNote" maxlength="400" required placeholder="Reden van afwijzing (zichtbaar voor indiener)">
                                 <button type="submit" class="button-danger">Afwijzen</button>
                             </form>
                         </div>
@@ -2198,6 +2203,7 @@ function view_event_detail(array $ev): string
             <p class="detail-description" itemprop="description"><?= e($locEv['description']) ?></p>
             <div class="detail-notice">
                 <p class="muted"><?= e(t('events_notice')) ?></p>
+                <p class="detail-correction"><a href="<?= e(happy_route_path('responsibility')) ?>#melden"><?= e(t('report_illegal_link')) ?></a></p>
             </div>
             <div class="detail-actions">
                 <?php if ($domain !== null): ?>
@@ -2303,6 +2309,7 @@ function view_event_submit_form(string $actionPath, bool $isAdmin, array $input,
                 <label for="officialDomain">Officiële website (optioneel, alleen domeinnaam)</label>
                 <input id="officialDomain" name="officialDomain" type="text" maxlength="100" placeholder="bijvoorbeeld: almere.nl" value="<?= e($input['officialDomain'] ?? '') ?>">
             </div>
+            <?= $isAdmin ? '' : happy_rules_hint(happy_is_en() ? 'By sending this in' : 'Door dit in te dienen') ?>
             <div class="page-actions">
                 <button type="submit" class="button"><?= $event !== null ? 'Wijzigingen opslaan' : ($isAdmin ? 'Opslaan &amp; publiceren' : 'Activiteit indienen') ?></button>
                 <a class="reset-link" href="<?= $isAdmin ? '/admin/agenda' : '/portal' ?>">Annuleren</a>
@@ -2375,7 +2382,7 @@ function view_admin_events(array $events, ?string $status): string
                                     <input type="hidden" name="_csrf" value="<?= e($csrf) ?>">
                                     <input type="hidden" name="newStatus" value="rejected">
                                     <?php if (array_key_exists('moderator_note', $ev)): ?>
-                                        <input type="text" name="moderatorNote" maxlength="400" aria-label="Reden van afwijzing" placeholder="Reden van afwijzing (zichtbaar voor indiener)">
+                                        <input type="text" name="moderatorNote" maxlength="400" required aria-label="Reden van afwijzing" placeholder="Reden van afwijzing (zichtbaar voor indiener)">
                                     <?php endif; ?>
                                     <button type="submit" class="button-danger">Afwijzen</button>
                                 </form>
@@ -2611,7 +2618,7 @@ function view_portal_partner(array $ownedListings, array $input, ?string $error,
     <div class="auth-card portal-form-card">
         <p class="eyebrow page-eyebrow">Optioneel · Lokale Partner</p>
         <h1>Steun HappyAlmere als Lokale Partner</h1>
-        <p class="muted">Basisvermeldingen blijven altijd 100% gratis. Met een transparant partnerpakket valt je vermelding extra op én houd je HappyAlmere vrij van advertenties en tracking. Je ontvangt een factuurreferentie zonder automatische verlenging.</p>
+        <p class="muted">Basisvermeldingen blijven altijd 100% gratis. Met een transparant partnerpakket valt je vermelding extra op én houd je HappyAlmere vrij van banners en tracking. Je ontvangt een factuurreferentie zonder automatische verlenging.</p>
         <?php if (happy_mollie_enabled()): ?>
             <p class="muted">Na je aanvraag betaal je direct online via Mollie (iDEAL en andere methodes). Prijzen hieronder zijn excl. btw; je betaalt het bedrag incl. <?= (int) happy_vat_rate_percent() ?>% btw. Je partnerstatus wordt actief zodra Mollie de betaling bevestigt.</p>
         <?php endif; ?>

@@ -256,6 +256,7 @@ function view_listing_edit_form(array $entry, array $v, ?string $error, bool $ha
                 <textarea id="descriptionEn" name="descriptionEn" maxlength="800"><?= e($v['descriptionEn']) ?></textarea>
             </div>
             <?= $text('openingHoursNoteEn', 'Openingstijden in het Engels', 220) ?>
+            <?= happy_rules_hint(happy_is_en() ? 'By sending this in' : 'Door dit in te dienen') ?>
             <div class="page-actions">
                 <button type="submit" class="button">Wijziging indienen</button>
                 <a class="reset-link" href="/portal">Annuleren</a>
@@ -333,7 +334,7 @@ function view_moderation_listing_edits(array $edits): string
                         <?php foreach (['goedkeuren' => ['Goedkeuren &amp; doorvoeren', 'button', 'Notitie bij goedkeuring'], 'afwijzen' => ['Afwijzen', 'button-danger', 'Reden van afwijzing (zichtbaar voor eigenaar)']] as $verb => [$label, $class, $placeholder]): ?>
                             <form method="post" action="/admin/moderatie/wijziging/<?= (int) $edit['id'] ?>/<?= $verb ?>" class="mod-form">
                                 <input type="hidden" name="_csrf" value="<?= e(happy_csrf_token()) ?>">
-                                <input type="text" name="moderatorNote" maxlength="400" aria-label="<?= e($placeholder) ?>" placeholder="<?= e($placeholder) ?>">
+                                <input type="text" name="moderatorNote" maxlength="400"<?= $verb === 'afwijzen' ? ' required' : '' ?> aria-label="<?= e($placeholder) ?>" placeholder="<?= e($placeholder) ?>">
                                 <button type="submit" class="<?= $class ?>"><?= $label ?></button>
                             </form>
                         <?php endforeach; ?>

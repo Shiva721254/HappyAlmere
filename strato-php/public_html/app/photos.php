@@ -323,6 +323,7 @@ function view_portal_photos(array $entry, array $photos, string $altText, ?strin
                 <div class="form-field">
                     <label><input type="checkbox" name="consent" value="1" required> <?= e(happy_photo_consent_text()) ?></label>
                 </div>
+                <?= happy_rules_hint(happy_is_en() ? 'By sending this in' : 'Door dit in te dienen') ?>
                 <div class="page-actions">
                     <button type="submit" class="button">Foto indienen</button>
                     <a class="reset-link" href="/portal">Terug naar het portaal</a>
@@ -353,7 +354,7 @@ function view_moderation_photos(array $photos): string
         $title = (string) ($photo['entry_title'] ?? $photo['entry_slug']);
         $form = static fn(string $verb, string $label, string $class, string $hint): string => '<form method="post" action="/admin/moderatie/foto/' . $id . '/' . $verb . '" class="mod-form">'
             . '<input type="hidden" name="_csrf" value="' . e(happy_csrf_token()) . '">'
-            . '<input type="text" name="moderatorNote" maxlength="400" aria-label="' . e($hint) . '" placeholder="' . e($hint) . '">'
+            . '<input type="text" name="moderatorNote" maxlength="400"' . ($verb === 'afwijzen' ? ' required' : '') . ' aria-label="' . e($hint) . '" placeholder="' . e($hint) . '">'
             . '<button type="submit" class="' . $class . '">' . $label . '</button></form>';
         $pending = $photo['status'] === 'pending';
         return '<article class="info-card portal-item"><h3><a href="/ontdek/' . rawurlencode((string) $photo['entry_slug']) . '">' . e($title) . '</a></h3>'

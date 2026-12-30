@@ -13,7 +13,7 @@ function happy_district_catalog(): array
             'slug' => 'almere-stad',
             'title_nl' => 'Almere Stad — Plekken, Winkelen, Cultuur & Diensten',
             'title_en' => 'Almere Stad — Places, Shopping, Culture & City Center',
-            'meta_nl' => 'Ontdek de beste plekken, winkels, theater, parken, kringloop en weekmarkten in Almere Stad en het Stadshart — onafhankelijk en reclamevrij.',
+            'meta_nl' => 'Ontdek de beste plekken, winkels, theater, parken, kringloop en weekmarkten in Almere Stad en het Stadshart.',
             'meta_en' => 'Discover top local places, modern shopping, theater, city parks, thrift stores, and weekly markets in Almere Stad and City Center.',
             'intro_nl' => 'Het bruisende hart van Almere rond het Weerwater en het Stadshart: van moderne architectuur, Kunstlinie en Poppodium De Meester tot Beatrixpark, De Nieuwe Bibliotheek en de grote weekmarkt op het Stadhuisplein.',
             'intro_en' => 'The lively heart of Almere around Weerwater lake and the Stadshart pedestrian center — combining bold Dutch architecture, Kunstlinie theater, live music, city parks, public library services, and the main weekly market.',
